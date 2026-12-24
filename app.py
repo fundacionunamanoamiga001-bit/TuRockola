@@ -171,7 +171,7 @@ def tv_ended(rid):
 def page(path):
  # Cada dirección recibe solo su interfaz: el cliente nunca descarga el panel.
  html=(ROOT/'index.html').read_text(encoding='utf-8')
- for k in (('C',) if path in ('/admin','/player') else ('A','H') if path=='/cliente' else ('A',)):
+ for k in (('C',) if path in ('/admin','/player') else ('A',)):
   html=re.sub(r'<!--%s-->.*?<!--/%s-->|/\*%s\*/.*?/\*/%s\*/'%(k,k,k,k),'',html,flags=re.S)
  return html.encode()
 class Handler(BaseHTTPRequestHandler):
