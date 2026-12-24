@@ -2,6 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
+import party
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -33,6 +34,7 @@ with db() as c:
  c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
  # Sin datos personales: sirve para comprobar en los registros que la base persiste.
  print('Base de datos:',DB,'| creada:',c.execute("SELECT value FROM settings WHERE key='installed'").fetchone()[0],'| clientes:',c.execute('SELECT COUNT(*) FROM customers').fetchone()[0],flush=True)
+with db() as c: party.setup(c)
 lock=threading.Lock(); attempts={}; searches={}; signups={}
 DEVICE_AGE=31536000
 ON_RAILWAY=bool(os.environ.get('RAILWAY_ENVIRONMENT'))
@@ -131,7 +133,7 @@ class Handler(BaseHTTPRequestHandler):
      u=c.execute('SELECT name,blocked,mesa FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
      me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'credits':balance(c,d['phone']) if ok else None}
     queue=rows(c,"SELECT id,video,title,thumb,mesa,status FROM requests WHERE status IN ('queued','pending','playing') ORDER BY id")
-    data={'me':me,'admin':admin,'room':setting(c,'room'),'approval':setting(c,'approval')=='1','cost':int(setting(c,'cost')),'current':setting(c,'current'),'requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
+    data={'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':setting(c,'approval')=='1','cost':int(setting(c,'cost')),'current':setting(c,'current'),'requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
      one=lambda sql:c.execute(sql).fetchone()[0]
      data['pendingOrders']=one("SELECT COUNT(*) FROM orders WHERE status='pending'")
@@ -139,6 +141,9 @@ class Handler(BaseHTTPRequestHandler):
      data['dash']={'clients':one('SELECT COUNT(*) FROM customers'),'tables':one("SELECT COUNT(DISTINCT mesa) FROM customers WHERE mesa!=''")}
     if admin: data['waiting']=rows(c,"SELECT d.id,d.phone,u.name FROM devices d JOIN customers u ON u.phone=d.phone WHERE d.status='pending' ORDER BY d.id")
    return self.send(200,data)
+  if p.startswith('/api/party/'):
+   with db() as c: result=party.get(self,c,p)
+   return self.send(*result)
   if p=='/api/popular':
    with db() as c: items=rows(c,"SELECT video,MAX(title) AS title,MAX(thumb) AS thumb,COUNT(*) AS times FROM requests WHERE status!='rejected' AND video NOT IN (SELECT video FROM blocked) GROUP BY video ORDER BY times DESC,MAX(id) DESC LIMIT 15")
    return self.send(200,{'items':items})
@@ -201,6 +206,9 @@ class Handler(BaseHTTPRequestHandler):
    if n>8192 or n<0: raise ValueError()
    d=json.loads(self.rfile.read(n)); assert isinstance(d,dict)
   except Exception: return self.send(400,{'error':'Solicitud inválida'})
+  if p.startswith('/api/party/'):
+   with db() as c: result=party.post(self,c,p,d)
+   return self.send(*result)
   if p in ('/api/register','/api/enter'):
    register=p=='/api/register'
    phone=phone_number(d.get('phone','')); name=full_name(d.get('name',''))
@@ -358,6 +366,7 @@ class Handler(BaseHTTPRequestHandler):
     mesa=table(d.get('mesa',''))
     if not mesa: return self.send(400,{'error':'Mesa no válida.'})
     c.execute("UPDATE customers SET mesa='' WHERE mesa=?",(mesa,))
+    party.free(c,mesa)
     c.execute('INSERT OR REPLACE INTO tables VALUES(?,(SELECT COALESCE(MAX(id),0) FROM orders))',(mesa,))
    elif p=='/api/admin/block':
     phone=phone_number(d.get('phone',''))

@@ -12,6 +12,9 @@ Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fi
 - El celular queda vinculado al número. Desde otro equipo, el administrador debe aprobarlo.
 - Las notificaciones son contadores en el panel (sin sonido).
 
+## TuRockola Party
+El botón **🎮 JUEGOS** abre Trivia musical, Verdad o reto, Ruleta y Número secreto. Cada partida queda con la mesa del cliente. Trivia y Número secreto dan puntos (no se convierten en créditos). En el panel, **Juegos Party** permite activar o cerrar juegos, ajustar o reiniciar puntos, administrar actividades y ver partidas. **Liberar mesa** también pone en cero los puntos de esa mesa.
+
 ## Probar en un computador
 1. Instala Python 3 desde https://www.python.org/downloads/ .
 2. En Google Cloud crea un proyecto, habilita YouTube Data API v3 y crea una clave restringida a esa API (https://console.cloud.google.com/apis/library/youtube.googleapis.com). La búsqueda consume cuota; revisa las cuotas en Google Cloud. No compartas la clave.
