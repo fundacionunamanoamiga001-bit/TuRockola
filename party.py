@@ -109,7 +109,7 @@ def post(h,c,path,d):
   c.execute('INSERT OR IGNORE INTO contest_entries VALUES(?,?,?)',(k['id'],user['phone'],user['mesa']))
   return 200,{'ok':True}
  game={'question':'trivia','answer':'trivia','number':'numero'}.get(action)
- if action=='card': game='ruleta' if d.get('game')=='ruleta' else 'verdad'
+ if action=='card': game='verdad'
  if not game: return 404,{'error':'No encontrado'}
  if not on['on'] or not on['games'][game]: return 403,{'error':'Este juego está cerrado por ahora.'}
  phone=user['phone']
@@ -128,7 +128,7 @@ def post(h,c,path,d):
   return 200,{'right':right,'answer':q['answer']}
  if action=='card':
   kind=d.get('game')
-  if kind not in ('verdad','reto','ruleta'): return 400,{'error':'Juego no válido.'}
+  if kind not in ('verdad','reto'): return 400,{'error':'Juego no válido.'}
   if c.execute('SELECT 1 FROM party_plays WHERE phone=? AND game=? AND created>?',(phone,game,int(time.time())-3)).fetchone(): return 429,{'error':'Espera unos segundos.'}
   left=c.execute('SELECT text FROM party_cards WHERE kind=? AND active=1',(kind,)).fetchall()
   if not left: return 404,{'error':'No hay tarjetas disponibles.'}

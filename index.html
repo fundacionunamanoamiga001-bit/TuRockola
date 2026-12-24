@@ -17,6 +17,16 @@ form{display:grid;gap:10px}.card{background:#1c1630e6;border:1px solid #3d3159;b
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.stats div{background:#2a2145;border-radius:16px;padding:14px}.stats b{display:block;font-size:28px;color:#ffd166}
 #msg{position:sticky;top:8px;z-index:5;background:#ffd166;color:#1b1300;border-radius:14px;padding:12px 16px;font-weight:600}#msg:empty{display:none}
 #player{width:100%;aspect-ratio:16/9;background:#000}label{display:block;margin-bottom:6px}input[type=checkbox]{width:22px;min-height:22px;vertical-align:middle;margin-right:8px}
+#stage{position:relative;width:min(100%,440px);aspect-ratio:1;margin:6px auto 16px}#wheelCanvas{position:absolute;inset:5%;width:90%;height:90%;border-radius:50%;will-change:transform;box-shadow:0 0 30px #c026d3aa}
+#lights{position:absolute;inset:0;border-radius:50%;background:#2a1150;border:3px solid #ffd166}#lights i{position:absolute;width:3%;height:3%;margin:-1.5%;border-radius:50%;background:#ffd166;box-shadow:0 0 8px 2px #ffd166}#lights i:nth-child(even){background:#f472b6;box-shadow:0 0 8px 2px #f472b6}
+#stage.spinning #lights i:nth-child(odd){animation:blink .5s steps(1) infinite}#stage.spinning #lights i:nth-child(even){animation:blink .5s steps(1) .25s infinite}#stage.win #lights i{animation:blink .4s steps(1) 6}@keyframes blink{50%{opacity:.2}}
+#pointer{position:absolute;left:50%;top:-2px;margin-left:-18px;border-left:18px solid transparent;border-right:18px solid transparent;border-top:42px solid #ff1744;filter:drop-shadow(0 3px 3px #000a);transform-origin:50% 0;z-index:2}#pointer.tick{animation:tick .08s}@keyframes tick{50%{transform:rotate(-16deg)}}
+#hub{position:absolute;left:41%;top:41%;width:18%;height:18%;border-radius:50%;border:3px solid #ffd166;z-index:1}
+#spinBtn{display:block;width:100%;min-height:76px;font-size:30px;font-weight:900;letter-spacing:3px;background:linear-gradient(120deg,#dc2626,#f59e0b,#dc2626);color:#fff;border:3px solid #ffe08a;border-radius:40px;box-shadow:0 0 22px #f59e0b99;text-shadow:0 2px 5px #000a}#spinBtn:disabled{opacity:.6}
+#winBox{border:3px solid #ffd166;border-radius:22px;padding:14px;margin-top:14px;text-align:center;background:linear-gradient(160deg,#3b0764,#4c0519);box-shadow:0 0 28px #ffd16677;animation:appear .5s cubic-bezier(.2,1.6,.4,1)}@keyframes appear{from{transform:scale(.4);opacity:0}}
+#winTitle{font-size:32px;line-height:1.15;font-weight:900;color:#ffe08a;margin:4px 0;text-shadow:0 0 12px #f59e0b;overflow-wrap:anywhere}.winActs{display:grid;gap:10px}.winActs button{min-height:60px;font-size:18px}
+.confetti{position:fixed;top:-14px;width:9px;height:14px;z-index:20;pointer-events:none;animation:fall 2.4s linear forwards}@keyframes fall{to{transform:translateY(105vh) rotate(720deg)}}
+@media(prefers-reduced-motion:reduce){#stage #lights i{animation:none!important}.confetti{display:none}#winBox{animation:none}}
 </style></head><body>
 <header><button class="alt" id="back" hidden>← Menú</button><img class="logo" src="/logo.jpg" alt="Logo Nebula Club Bar"><div class="brand"><h1>NEBULA CLUB BAR</h1><p id="room"></p></div></header>
 <main><p id="msg" role="status"></p>
@@ -45,12 +55,25 @@ form{display:grid;gap:10px}.card{background:#1c1630e6;border:1px solid #3d3159;b
 <!--C--><section id="party" hidden><div class="card"><h2>🎉 NEBULA CLUB BAR PARTY</h2><p class="muted" id="partyMesa"></p><div class="menu" id="partyMenu"></div></div><div class="card"><h2>🎁 Concursos</h2><div id="contestBox"></div></div><div class="card"><h2>🏆 Puntos por mesa</h2><div id="rankItems"></div></div></section><!--/C-->
 <!--C--><section id="trivia" class="card" hidden><h2>🎵 Trivia musical</h2><p class="card-text" id="triviaText"></p><div class="five" id="triviaOptions"></div><p><button id="triviaNext">Siguiente pregunta</button></p></section><!--/C-->
 <!--C--><section id="dare" class="card" hidden><h2>🎭 Verdad o reto</h2><p class="card-text" id="dareText">Elige una opción.</p><div class="five"><button class="c1" id="truthBtn">🤔 VERDAD</button><button class="c3" id="dareBtn">🔥 RETO</button></div></section><!--/C-->
-<!--C--><section id="wheel" class="card" hidden><h2>🎡 Ruleta de la fiesta</h2><div class="wheel"><span id="wheelIcon">🎡</span></div><p class="card-text" id="wheelText">Gira y cumplan el reto en la mesa.</p><div class="five"><button class="c2" id="spinBtn">GIRAR</button></div></section><!--/C-->
+<!--C--><section id="wheel" class="card" hidden><h2 id="wheelTitle">RULETA LOCA</h2>
+<div id="stage"><div id="lights"></div><canvas id="wheelCanvas" role="img" aria-label="Ruleta de retos"></canvas><div id="pointer"></div><img id="hub" src="/logo.jpg" alt=""></div>
+<button id="spinBtn">GIRAR</button><p><button type="button" class="alt" id="muteBtn">🔊 Sonido activado</button></p>
+<div id="winBox" hidden><p id="winCategory" class="muted"></p><p id="winTitle"></p><p id="winText" class="card-text"></p><p id="winCode" class="big"></p>
+<div class="winActs"><button id="doneBtn" type="button">✅ RETO CUMPLIDO</button><button id="passBtn" type="button" class="alt">⏭ PASAR RETO</button></div></div>
+<div id="myPrizes"></div><p class="muted">Los retos son voluntarios: puedes pasar cuando quieras. Nadie está obligado a tomar alcohol.</p></section><!--/C-->
+<!--A--><section id="wheelAdmin" hidden>
+<div class="card"><h2>🎡 Personalizar la ruleta</h2><form id="wheelTitleForm"><input id="wheelName" maxlength="30" placeholder="Nombre de la ruleta" required><button>Guardar nombre</button></form></div>
+<div class="card"><h2>🏆 Premios ganados</h2><div id="winnerItems"></div></div>
+<div class="card"><h2>🎁 Premios en la ruleta</h2><p class="muted">Cada mesa puede ganar máximo un premio al día.</p><form id="prizeForm"><input id="prizeName" maxlength="30" placeholder="Ej. Balde de cerveza" required><input id="prizeDaily" type="number" min="1" max="100" step="1" inputmode="numeric" placeholder="Cuántos por día" required><button>Agregar premio</button></form><div id="prizeItems"></div></div>
+<div class="card"><h2>🗂 Categorías y colores</h2><div id="catItems"></div></div>
+<div class="card"><h2 id="itemHead">➕ Nuevo reto</h2><form id="itemForm"><select id="itemCat" aria-label="Categoría"></select><input id="itemTitle" maxlength="40" placeholder="Nombre del reto" required><textarea id="itemText" rows="3" maxlength="200" placeholder="Descripción del desafío" required></textarea><button>Guardar reto</button> <button type="button" class="alt" id="itemCancel" hidden>Cancelar</button></form></div>
+<div class="card"><h2 id="itemCount">📋 Retos</h2><div id="itemItems"></div></div>
+<div class="card"><h2>Giros recientes</h2><div id="spinItems"></div></div></section><!--/A-->
 <!--C--><section id="number" class="card" hidden><h2>🔢 Número secreto</h2><p class="muted">Adivina del 1 al 100 en 7 intentos. Ganar da 20 puntos.</p><p class="card-text" id="numberText">¿Cuál es el número?</p><form id="numberForm"><input id="guess" type="number" inputmode="numeric" min="1" max="100" step="1" required><button>Probar</button></form></section><!--/C-->
-<!--A--><section id="partyAdmin" hidden><div class="card"><h2>🎮 Control de juegos</h2><div id="toggles"></div></div>
+<!--A--><section id="partyAdmin" hidden><div class="card"><h2>🎮 Control de juegos</h2><div id="toggles"></div><p><button type="button" id="wheelAdminBtn">🎡 Configurar la Ruleta Loca</button></p></div>
 <div class="card"><h2>🎁 Concurso</h2><form id="contestForm"><input id="contestTitle" maxlength="80" placeholder="Ej. Sorteo de un balde de cerveza" required><button>Abrir concurso</button></form><div id="contestAdmin"></div><p><button type="button" id="drawBtn" hidden>Sortear ganador</button> <button type="button" id="cancelBtn" class="red" hidden>Cancelar</button></p></div>
 <div class="card"><h2>🏆 Puntuaciones</h2><div id="adminRank"></div><form id="pointsForm"><input id="pointsMesa" placeholder="Mesa" required><input id="pointsValue" type="number" min="-1000" max="1000" step="1" placeholder="Puntos (negativos restan)" required><button>Ajustar puntos</button></form><p><button class="red" id="resetBtn">Reiniciar puntuaciones</button></p><h2>Mejores jugadores</h2><div id="playerItems"></div></div>
-<div class="card"><h2>📋 Actividades</h2><form id="cardForm"><select id="cardKind" aria-label="Tipo de actividad"><option value="reto">Reto</option><option value="verdad">Verdad</option><option value="ruleta">Ruleta</option><option value="trivia">Pregunta de trivia</option></select><input id="cardText" maxlength="200" placeholder="Texto o pregunta" required><textarea id="cardOptions" rows="4" placeholder="Solo trivia: una respuesta por línea.&#10;La primera es la correcta." hidden></textarea><button>Agregar actividad</button></form><div id="cardItems"></div></div>
+<div class="card"><h2>📋 Actividades</h2><form id="cardForm"><select id="cardKind" aria-label="Tipo de actividad"><option value="reto">Reto</option><option value="verdad">Verdad</option><option value="trivia">Pregunta de trivia</option></select><input id="cardText" maxlength="200" placeholder="Texto o pregunta" required><textarea id="cardOptions" rows="4" placeholder="Solo trivia: una respuesta por línea.&#10;La primera es la correcta." hidden></textarea><button>Agregar actividad</button></form><div id="cardItems"></div></div>
 <div class="card"><h2>Partidas recientes</h2><div id="playItems"></div></div></section><!--/A-->
 <!--C--><section id="mine" class="card" hidden><h2>🎧 Mi cola</h2><div id="mineItems"></div></section><!--/C-->
 <!--A--><section id="login" class="card" hidden><img class="hero" src="/logo.jpg" alt="Nebula Club Bar"><h2>🔒 Acceso administrador</h2><form id="loginForm"><input id="pass" type="password" placeholder="Contraseña" required autocomplete="current-password"><button>Entrar</button></form></section><!--/A-->
@@ -75,7 +98,7 @@ form{display:grid;gap:10px}.card{background:#1c1630e6;border:1px solid #3d3159;b
 const $=id=>document.getElementById(id);let ordersTile,ordersBadge,state={},view='',player=null,active=false,last='',ready=false,refreshing=false,clients=[],mode='see';
 // El cliente usa "/"; el administrador, "/admin" (o "/player" para el reproductor).
 const staff=!['/','/cliente'].includes(location.pathname);
-const VIEWS=['welcome','register','dedicate','carta','solos','chatAdmin','waitingView','home','search','list','credits','history','now','attention','login','admin','clients','newClient','cost','stats','config','control','play','services','orders','tables','adminMusic','ask','popularView','catalogAdmin','mine','party','trivia','dare','wheel','number','partyAdmin'];
+const VIEWS=['welcome','register','dedicate','carta','solos','chatAdmin','waitingView','home','search','list','credits','history','now','attention','login','admin','clients','newClient','cost','stats','config','control','play','services','orders','tables','adminMusic','ask','popularView','catalogAdmin','mine','party','trivia','dare','wheel','number','partyAdmin','wheelAdmin'];
 const msg=t=>{$('msg').textContent=t;if(t)$('msg').scrollIntoView({block:'nearest'})};
 async function api(path,data){let r=await fetch('/api/'+path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});let j=await r.json();if(!r.ok)throw Error(j.error||'Error');return j}
 async function run(fn){try{await fn()}catch(e){msg(e.message)}}
@@ -91,7 +114,7 @@ const who=x=>(x.name||'Sin nombre')+' · +'+x.phone;
 async function open(v){msg('');show(v);await refresh()}
 function show(v){view=v;for(let id of VIEWS)if($(id))$(id).hidden=v!==id;$('queueBox').hidden=!['search','popularView','now','play'].includes(v);$('back').hidden=['welcome','home','admin','login','waitingView'].includes(v);if(v!=='play'&&active){active=false;if(player&&ready)player.pauseVideo();last=''}window.scrollTo(0,0)}
 const main_view=()=>staff?(state.admin?'admin':'login'):(state.me?(state.me.status==='ok'?'home':'waitingView'):'welcome');
-$('back').onclick=()=>run(()=>['search','popularView','dedicate','mine'].includes(view)?open('ask'):view==='carta'?attention():['trivia','dare','wheel','number'].includes(view)?openParty():open(!staff&&!state.me?'welcome':main_view()));
+$('back').onclick=()=>run(()=>['search','popularView','dedicate','mine'].includes(view)?open('ask'):view==='carta'?attention():['trivia','dare','wheel','number'].includes(view)?openParty():view==='wheelAdmin'?open('partyAdmin').then(loadParty):open(!staff&&!state.me?'welcome':main_view()));
 
 /*C*/// ---- Cliente ----
 const go=v=>()=>open(v);
@@ -193,7 +216,7 @@ async function setMesa(x){let v=prompt('Mesa de '+(x.name||x.phone),x.mesa);if(v
 $('orderForm').onsubmit=e=>{e.preventDefault();run(async()=>{let items=$('orderText').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{let m=l.match(/^(\d+)\s*(?:[x×]\s+)?(.+)$/i);return m?{qty:Number(m[1]),name:m[2]}:{qty:1,name:l}});await api('admin/order',{mesa:$('orderMesa').value,items});e.target.reset();seen='';await loadOrders();msg('✅ Pedido guardado.')})};
 /*/A*/
 // ---- TuRockola Party ----
-const GAME={trivia:'🎵 Trivia musical',verdad:'🎭 Verdad o reto',ruleta:'🎡 Ruleta',numero:'🔢 Número secreto',admin:'⭐ Ajuste del administrador'};
+const GAME={trivia:'🎵 Trivia musical',verdad:'🎭 Verdad o reto',ruleta:'🎡 Ruleta Loca',numero:'🔢 Número secreto',admin:'⭐ Ajuste del administrador'};
 const medal=(x,i)=>item((['🥇','🥈','🥉'][i]||(i+1)+'.')+' Mesa '+x.mesa,x.points+' puntos');
 /*C*/async function loadRank(){fill('rankItems',(await api('party/ranking')).tables.map(medal),'Aún no hay puntos. ¡Sean los primeros!')}
 async function openParty(){await open('party');await loadRank();await loadContest();paintParty()}
@@ -204,7 +227,7 @@ async function loadContest(){let k=(await api('party/contest')).contest,key=JSON
  if(k.status==='open'&&!k.joined)d.append(btn('PARTICIPAR',async()=>{await api('party/join',{});contestKey='';await loadContest();msg('✅ ¡Ya participas!')},''));fill('contestBox',[d],'')}
 let painted='';
 function paintParty(){let p=state.party,key=JSON.stringify(p)+(state.me&&state.me.mesa);$('partyMesa').textContent=state.me&&state.me.mesa?'Juegas como Mesa '+state.me.mesa:'Indica tu mesa en el menú principal.';if(key===painted&&$('partyMenu').hasChildNodes())return;painted=key;
- let games=[['trivia','🎵','Trivia musical','c2',openTrivia],['verdad','🎭','Verdad o reto','c3',()=>open('dare')],['ruleta','🎡','Ruleta','c4',()=>open('wheel')],['numero','🔢','Número secreto','c5',()=>open('number')]];
+ let games=[['trivia','🎵','Trivia musical','c2',openTrivia],['verdad','🎭','Verdad o reto','c3',()=>open('dare')],['ruleta','🎡','Ruleta Loca','c4',openWheel],['numero','🔢','Número secreto','c5',()=>open('number')]];
  fill('partyMenu',p.on?games.filter(g=>p.games[g[0]]).map(([,icon,text,color,fn])=>tile(icon,text,color,fn)):[],'Los juegos están cerrados por ahora. ¡Vuelve más tarde!')}
 async function openTrivia(){await open('trivia');await question()}
 async function question(){$('triviaText').textContent='';$('triviaOptions').replaceChildren();$('triviaNext').hidden=true;
@@ -212,7 +235,45 @@ async function question(){$('triviaText').textContent='';$('triviaOptions').repl
 $('triviaNext').onclick=()=>run(async()=>{msg('');await question()});
 const draw=async(game,box)=>{let r=await api('party/card',{game});$(box).textContent=r.text};
 $('truthBtn').onclick=()=>run(()=>draw('verdad','dareText'));$('dareBtn').onclick=()=>run(()=>draw('reto','dareText'));
-$('spinBtn').onclick=()=>run(async()=>{$('spinBtn').disabled=true;try{let r=await api('party/card',{game:'ruleta'});msg('');$('wheelText').textContent='Girando…';$('wheelIcon').className='spin';await new Promise(ok=>setTimeout(ok,1500));$('wheelText').textContent=r.text}finally{$('wheelIcon').className='';$('spinBtn').disabled=false}});
+// ---- Ruleta Loca ----
+let segs=[],angle=0,spinning=false,spinId=0,audio=null,muted=false;
+try{muted=localStorage.getItem('mute')==='1'}catch(e){}
+function paintMute(){$('muteBtn').textContent=muted?'🔇 Sonido apagado':'🔊 Sonido activado'}
+$('muteBtn').onclick=()=>{muted=!muted;try{localStorage.setItem('mute',muted?'1':'0')}catch(e){}paintMute()};paintMute();
+// El audio se debe activar dentro del toque del usuario (exigencia de iPhone).
+function wake(){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume()}catch(e){}}
+function beep(freq,dur,type='square',vol=.12,delay=0){if(muted||!audio)return;let t=audio.currentTime+delay,o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+dur)}
+function whoosh(ms){if(muted||!audio)return;let t=audio.currentTime,o=audio.createOscillator(),g=audio.createGain();o.type='sawtooth';o.frequency.setValueAtTime(260,t);o.frequency.exponentialRampToValueAtTime(45,t+ms/1000);g.gain.setValueAtTime(.06,t);g.gain.exponentialRampToValueAtTime(.001,t+ms/1000);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+ms/1000)}
+function drawWheel(){let cv=$('wheelCanvas'),size=880,x=cv.getContext('2d'),r=size/2,n=segs.length;cv.width=cv.height=size;if(!n)return;let a=2*Math.PI/n;
+ segs.forEach((s,i)=>{let from=-Math.PI/2+i*a;x.beginPath();x.moveTo(r,r);x.arc(r,r,r,from,from+a);x.closePath();x.fillStyle=s.color;x.fill();if(i%2){x.fillStyle='rgba(0,0,0,.22)';x.fill()}x.strokeStyle='#ffe08a';x.lineWidth=2;x.stroke();
+  x.save();x.translate(r,r);x.rotate(from+a/2);x.textBaseline='middle';x.textAlign='right';x.fillStyle='#fff';x.shadowColor='#000';x.shadowBlur=4;
+  let big=Math.min(46,Math.max(18,a*r*.62));x.font=big+'px sans-serif';x.fillText(s.icon,r-14,0);
+  if(n<=48){let f=Math.min(30,a*r*.4);x.font='bold '+f+'px sans-serif';let t=s.title.replace('PREMIO: ','★ ');while(x.measureText(t).width>r*.56&&t.length>4)t=t.slice(0,-2)+'…';x.fillText(t,r-24-big,0)}
+  x.restore()})}
+for(let i=0;i<24;i++){let d=document.createElement('i'),a=i*Math.PI/12;d.style.left=(50+47.5*Math.sin(a))+'%';d.style.top=(50-47.5*Math.cos(a))+'%';$('lights').append(d)}
+function showPrizes(list){fill('myPrizes',list.map(p=>item(p.title,'Código '+p.code+(p.delivered?' · Ya entregado':' · Muéstralo en la barra'))),'')}
+async function openWheel(){await open('wheel');let w=await api('wheel');$('wheelTitle').textContent='🎡 '+w.title;if(!spinning){segs=w.segments;drawWheel();$('winBox').hidden=true}showPrizes(w.prizes)}
+function confetti(){let colors=['#ffd166','#f472b6','#a78bfa','#ef4444','#facc15'];for(let i=0;i<70;i++){let p=el('div','confetti');p.style.left=Math.random()*100+'vw';p.style.background=colors[i%5];p.style.animationDelay=Math.random()*.6+'s';document.body.append(p);setTimeout(()=>p.remove(),3200)}}
+function animate(index,n,ms){return new Promise(done=>{let a=360/n,
+ // Ángulo de la rueda que queda bajo el puntero al parar: dentro del segmento ganador, lejos de sus bordes.
+ target=(index+.2+Math.random()*.6)*a,turns=5+Math.floor(Math.random()*3),from=angle,
+ travel=turns*360+((360-target-from%360)%360+360)%360,start=null,passed=Math.floor((360-from%360)/a),lastClick=0;
+ let frame=now=>{if(start===null)start=now;let t=Math.min(1,(now-start)/ms),p=1-Math.pow(1-t,4);angle=from+travel*p;
+  $('wheelCanvas').style.transform='rotate('+angle+'deg)';
+  let under=Math.floor(((360-angle%360)%360)/a);
+  if(under!==passed){passed=under;if(now-lastClick>45){lastClick=now;beep(1100,.03);let q=$('pointer');q.classList.remove('tick');void q.offsetWidth;q.classList.add('tick')}}
+  if(t<1)requestAnimationFrame(frame);else{angle=angle%360;$('wheelCanvas').style.transform='rotate('+angle+'deg)';done()}};
+ requestAnimationFrame(frame)})}
+$('spinBtn').onclick=()=>run(async()=>{if(spinning)return;spinning=true;$('spinBtn').disabled=true;wake();
+ try{let r=await api('wheel/spin',{});msg('');segs=r.segments;drawWheel();$('winBox').hidden=true;$('stage').className='spinning';spinId=r.spin;
+  $('stage').scrollIntoView({block:'start',behavior:'smooth'});whoosh(6000);await animate(r.index,segs.length,6000);
+  let w=segs[r.index];$('stage').className='win';[523,659,784,1047].forEach((f,i)=>beep(f,.35,'triangle',.2,i*.13));if(navigator.vibrate)navigator.vibrate([80,60,160]);
+  if(view==='wheel'){confetti();$('winCategory').textContent=w.icon+' '+w.category;$('winTitle').textContent=w.title;$('winText').textContent=w.text;$('winCode').textContent=r.code?'Código '+r.code:'';
+   $('doneBtn').hidden=$('passBtn').hidden=!!r.code;$('winBox').hidden=false;$('winBox').scrollIntoView({block:'nearest',behavior:'smooth'});if(r.code)showPrizes((await api('wheel')).prizes)}}
+ finally{spinning=false;$('spinBtn').disabled=false}});
+const answer=(result,text)=>run(async()=>{await api('wheel/result',{spin:spinId,result});$('winBox').hidden=true;msg(text)});
+$('doneBtn').onclick=()=>{wake();confetti();beep(880,.2,'triangle',.2);answer('done','🎉 ¡Reto cumplido! Puedes volver a girar.')};
+$('passBtn').onclick=()=>answer('passed','Reto pasado. Puedes volver a girar.');
 $('numberForm').onsubmit=e=>{e.preventDefault();run(async()=>{let r=await api('party/number',{guess:Number($('guess').value)});$('numberText').textContent=r.text;$('guess').value=''})};/*/C*/
 /*A*/async function partyPost(action,data){await api('party/admin/'+action,data);await loadParty()}
 async function loadParty(){let p=await api('party/admin');
@@ -220,11 +281,29 @@ async function loadParty(){let p=await api('party/admin');
  let toggle=(key,text,on)=>{let d=item(text,on?'Activo':'Cerrado');d.append(btn(on?'Cerrar':'Activar',()=>partyPost('toggle',{key,on:!on}),on?'red':''));return d};
  fill('toggles',[toggle('party','🎉 Toda la fiesta',p.on),...Object.entries(p.games).map(([g,on])=>toggle('party_'+g,GAME[g],on))],'');
  fill('adminRank',p.tables.map(medal),'Aún no hay puntos.');fill('playerItems',p.players.map(x=>item(x.name||'+'+x.phone,x.points+' puntos')),'Sin jugadores todavía.');
- fill('cardItems',p.cards.map(x=>{let d=item(x.text,x.kind+(x.options.length?' · Correcta: '+x.options[0]:''));d.append(btn('Quitar',async()=>{if(confirm('¿Quitar esta actividad?'))await partyPost('remove',{id:x.id})},'red'));return d}),'No hay actividades.');
+ fill('cardItems',p.cards.filter(x=>x.kind!=='ruleta').map(x=>{let d=item(x.text,x.kind+(x.options.length?' · Correcta: '+x.options[0]:''));d.append(btn('Quitar',async()=>{if(confirm('¿Quitar esta actividad?'))await partyPost('remove',{id:x.id})},'red'));return d}),'No hay actividades.');
  fill('playItems',p.recent.map(x=>item('Mesa '+x.mesa+' · '+GAME[x.game],[x.name,(x.points>0?'+':'')+x.points+' puntos',when(x.created)].filter(Boolean).join(' · '))),'Sin partidas todavía.')}
 $('contestForm').onsubmit=e=>{e.preventDefault();run(async()=>{await partyPost('contest_open',{title:$('contestTitle').value});e.target.reset();msg('✅ Concurso abierto.')})};
 $('drawBtn').onclick=()=>run(async()=>{if(confirm('¿Sortear el ganador ahora?'))await partyPost('contest_draw',{})});
 $('cancelBtn').onclick=()=>run(async()=>{if(confirm('¿Cancelar el concurso?'))await partyPost('contest_cancel',{})});
+let editing=0,catColors='';
+async function wheelPost(action,data){await api('wheel/admin/'+action,data);await loadWheelAdmin()}
+async function loadWheelAdmin(){let w=await api('wheel/admin');
+ if(document.activeElement!==$('wheelName'))$('wheelName').value=w.title;
+ fill('winnerItems',w.winners.map(x=>{let d=item(x.title+' · Código '+x.code,'Mesa '+x.mesa+' · '+(x.name||'')+' · '+when(x.created)+(x.delivered?' · Entregado':''));if(!x.delivered)d.append(btn('ENTREGADO',()=>wheelPost('delivered',{id:x.id}),''));return d}),'Nadie ha ganado premios todavía.');
+ fill('prizeItems',w.prizes.map(x=>{let d=item(x.name,(x.active?'Activo':'Desactivado')+' · '+x.today+' de '+x.daily+' hoy');d.append(btn(x.active?'Desactivar':'Activar',()=>wheelPost('prize_toggle',{id:x.id})),btn('Eliminar',async()=>{if(confirm('¿Eliminar este premio?'))await wheelPost('prize_delete',{id:x.id})},'red'));return d}),'Sin premios: la ruleta solo muestra retos.');
+ let key=JSON.stringify(w.categories);
+ if(key!==catColors){catColors=key;let keep=$('itemCat').value;$('itemCat').replaceChildren(...w.categories.map(k=>{let o=el('option','',k.icon+' '+k.name);o.value=k.key;return o}));if(keep)$('itemCat').value=keep;
+  fill('catItems',w.categories.map(k=>{let d=item(k.icon+' '+k.name,k.active?'Activa':'Desactivada'),c=el('input');c.type='color';c.value=k.color;c.setAttribute('aria-label','Color de '+k.name);c.style.width='64px';c.onchange=()=>run(()=>wheelPost('category',{key:k.key,color:c.value}));d.append(c,btn(k.active?'Desactivar':'Activar',()=>wheelPost('category',{key:k.key,active:!k.active}),k.active?'red':''));return d}),'')}
+ $('itemCount').textContent='📋 Retos ('+w.items.length+')';
+ fill('itemItems',w.items.map(x=>{let d=item((w.categories.find(k=>k.key===x.category)||{}).icon+' '+x.title,x.text);d.append(btn('Editar',async()=>{editing=x.id;$('itemCat').value=x.category;$('itemTitle').value=x.title;$('itemText').value=x.text;$('itemHead').textContent='✏️ Editar reto';$('itemCancel').hidden=false;$('itemForm').scrollIntoView({block:'center'})}),btn('Eliminar',async()=>{if(confirm('¿Eliminar "'+x.title+'"?'))await wheelPost('item_delete',{id:x.id})},'red'));return d}),'No hay retos.');
+ fill('spinItems',w.recent.map(x=>item('Mesa '+x.mesa+' · '+x.title,(x.name||'')+' · '+({done:'Cumplido',passed:'Pasado'}[x.result]||'Sin responder')+' · '+when(x.created))),'Sin giros todavía.')}
+function newItem(){editing=0;$('itemTitle').value=$('itemText').value='';$('itemHead').textContent='➕ Nuevo reto';$('itemCancel').hidden=true}
+$('itemCancel').onclick=newItem;
+$('itemForm').onsubmit=e=>{e.preventDefault();run(async()=>{await wheelPost('item',{id:editing||null,category:$('itemCat').value,title:$('itemTitle').value,text:$('itemText').value});newItem();msg('✅ Reto guardado.')})};
+$('prizeForm').onsubmit=e=>{e.preventDefault();run(async()=>{await wheelPost('prize',{name:$('prizeName').value,daily:Number($('prizeDaily').value)});e.target.reset();msg('✅ Premio agregado.')})};
+$('wheelTitleForm').onsubmit=e=>{e.preventDefault();run(async()=>{await wheelPost('title',{title:$('wheelName').value});msg('✅ Nombre guardado.')})};
+$('wheelAdminBtn').onclick=()=>run(async()=>{catColors='';await open('wheelAdmin');await loadWheelAdmin()});
 $('cardKind').onchange=()=>{$('cardOptions').hidden=$('cardKind').value!=='trivia'};
 $('cardForm').onsubmit=e=>{e.preventDefault();run(async()=>{await partyPost('add',{kind:$('cardKind').value,text:$('cardText').value,options:$('cardOptions').value.split('\n').map(x=>x.trim()).filter(Boolean)});$('cardText').value='';$('cardOptions').value='';msg('✅ Actividad agregada.')})};
 $('pointsForm').onsubmit=e=>{e.preventDefault();run(async()=>{await partyPost('points',{mesa:$('pointsMesa').value,points:Number($('pointsValue').value)});e.target.reset();msg('✅ Puntos ajustados.')})};
@@ -291,7 +370,7 @@ function render(){let m=state.me;/*A*/$('pause').textContent=state.paused?'▶ C
 async function refresh(){if(refreshing)return;refreshing=true;try{state=await api('state');render();
  if(staff){/*A*/if(!state.admin&&view!=='login')show('login');else if(state.admin&&view==='login')show(location.pathname==='/player'?'play':'admin')/*/A*/}
  else{/*C*/let out=['welcome','register'];if(!state.me&&!out.includes(view))show('welcome');else if(state.me&&(out.includes(view)||view==='waitingView'||state.me.status!=='ok'))show(main_view())/*/C*/}
- if(!state.key_configured)msg('El servidor aún no tiene configurada la clave de YouTube.');/*A*/if((view==='orders'||view==='services')&&state.admin)await loadOrders();if(view==='control'&&state.admin)await loadLive();if(view==='adminMusic'&&state.admin)await loadVip();if(view==='partyAdmin'&&state.admin)await loadParty();if(view==='chatAdmin'&&state.admin)await loadChatAdmin();if(view==='tables'&&state.admin)await loadTables();if(active&&!state.current&&state.requests.length)await api('control',{action:'start'});syncPlayer();/*/A*//*C*/if(view==='attention'&&state.me)await loadMine();if(view==='solos'&&state.me)await loadChat();if(view==='mine'&&state.me)await loadRequests();if(view==='party'&&state.me){paintParty();await loadRank();await loadContest()}/*/C*/}finally{refreshing=false}}
+ if(!state.key_configured)msg('El servidor aún no tiene configurada la clave de YouTube.');/*A*/if((view==='orders'||view==='services')&&state.admin)await loadOrders();if(view==='control'&&state.admin)await loadLive();if(view==='adminMusic'&&state.admin)await loadVip();if(view==='partyAdmin'&&state.admin)await loadParty();if(view==='wheelAdmin'&&state.admin)await loadWheelAdmin();if(view==='chatAdmin'&&state.admin)await loadChatAdmin();if(view==='tables'&&state.admin)await loadTables();if(active&&!state.current&&state.requests.length)await api('control',{action:'start'});syncPlayer();/*/A*//*C*/if(view==='attention'&&state.me)await loadMine();if(view==='solos'&&state.me)await loadChat();if(view==='mine'&&state.me)await loadRequests();if(view==='party'&&state.me){paintParty();await loadRank();await loadContest()}/*/C*/}finally{refreshing=false}}
 /*A*/function syncPlayer(){if(!active||!ready)return;let x=state.requests.find(x=>x.status==='playing');if(!x){if(last){player.stopVideo();last=''}$('playing').textContent='Sin canción en reproducción';return}if(last!==String(x.id)){last=String(x.id);$('playing').textContent=x.title;player.loadVideoById(x.video)}if(state.paused)player.pauseVideo();else if(player.getPlayerState&&player.getPlayerState()===2)player.playVideo()}
 window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('player',{width:'100%',height:'100%',playerVars:{playsinline:1},events:{onReady:()=>{ready=true;syncPlayer()},onStateChange:e=>{if(active&&e.data===YT.PlayerState.ENDED&&last)run(()=>control('finish',Number(last)))},onError:()=>{if(active)msg('YouTube no permite reproducir este video. Pulsa Siguiente.')}}})};
 $('activate').onclick=()=>run(async()=>{active=true;if(!window.YT){let s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.append(s)}else if(ready){last='';syncPlayer()}await control('start');msg('Si el navegador bloquea el audio, pulsa reproducir en el video.')});/*/A*/

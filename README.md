@@ -82,3 +82,8 @@ Ventas, mesas y cuentas, pedidos, productos, inventario, caja, compras y gastos,
 Dinero en pesos enteros. Los créditos de canciones no mueven la caja. El comprobante es interno: **no es factura
 electrónica** (la integración con un proveedor autorizado por la DIAN está pendiente). La base se copia a diario en
 `/data/backups` (7 copias, en el mismo volumen: descarga una de vez en cuando desde EMPLEADOS Y PERMISOS).
+
+## Ruleta Loca
+JUGAR → Ruleta Loca. El servidor elige el segmento y la pantalla gira hasta él. Se configura en `/admin` →
+Juegos y concursos → **Configurar la Ruleta Loca**: retos, categorías, colores, nombre y premios (con tope diario,
+máximo uno por mesa al día y código de verificación; márcalos como ENTREGADO al entregarlos).
