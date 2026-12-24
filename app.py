@@ -210,6 +210,7 @@ class Handler(BaseHTTPRequestHandler):
   finally: tv_slots.release()
  def do_GET(self):
   u=urllib.parse.urlparse(self.path); p=u.path; args=urllib.parse.parse_qs(u.query)
+  if p=='/logo.jpg': return self.send(200,(ROOT/'logo.jpg').read_bytes(),'image/jpeg')
   if p=='/tv': return self.send(200,(ROOT/'tv.html').read_bytes(),'text/html; charset=utf-8')
   if p=='/api/tv/state': return self.send(200,tv_state())
   if p=='/api/tv/events': return self.tv_events()
