@@ -34,6 +34,11 @@ Abre `/tv` en el televisor o computador conectado por HDMI y pulsa **Iniciar pan
 ## TuRockola Party
 El botón **🎮 JUEGOS** abre Trivia musical, Verdad o reto, Ruleta y Número secreto. Cada partida queda con la mesa del cliente. Trivia y Número secreto dan puntos (no se convierten en créditos). En el panel, **Juegos Party** permite activar o cerrar juegos, ajustar o reiniciar puntos, administrar actividades y ver partidas. **Liberar mesa** también pone en cero los puntos de esa mesa.
 
+### Ruleta Loca
+Ruleta gráfica (Canvas) con puntero fijo: da de 5 a casi 8 vueltas, desacelera y se detiene en el reto que eligió el servidor. Trae 40 retos en 9 categorías, todos voluntarios y sin obligación de beber. En cada giro muestra 12 (se puede cambiar de 8 a 20) para que se lean bien en el celular.
+
+En el panel, **Ruleta Loca** permite agregar, editar, pausar y eliminar retos; activar o desactivar categorías; poner un premio con cantidad limitada a cualquier reto; marcar premios entregados, y cambiar el nombre, los colores y los segmentos. Al pasar un reto, su premio vuelve al inventario. Todo queda en la base SQLite.
+
 ## Probar en un computador
 1. Instala Python 3 desde https://www.python.org/downloads/ .
 2. En Google Cloud crea un proyecto, habilita YouTube Data API v3 y crea una clave restringida a esa API (https://console.cloud.google.com/apis/library/youtube.googleapis.com). La búsqueda consume cuota; revisa las cuotas en Google Cloud. No compartas la clave.
