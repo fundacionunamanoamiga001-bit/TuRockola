@@ -1,6 +1,14 @@
 # TuRockola — versión web autohospedada
 
-Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fila compartida, aprobación y bloqueo, acceso administrador, reproductor y base SQLite. Un establecimiento por instalación. No incluye pagos ni facturación. Requiere Python 3.10+ y conexión a internet. No hay contraseña predeterminada.
+Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fila compartida, aprobación y bloqueo, acceso administrador, reproductor y base SQLite. Un establecimiento por instalación. Incluye créditos por número de WhatsApp cargados por el administrador. No incluye pagos en línea ni facturación. Requiere Python 3.10+ y conexión a internet. No hay contraseña predeterminada.
+
+## Créditos
+1. El cliente escribe su número de WhatsApp en la página (sin contraseña ni códigos). Su celular queda recordado.
+2. En Administrador > Créditos, elige el número, escribe la cantidad y pulsa Cargar.
+3. Cada canción cuesta 1 crédito. Si se rechaza o bloquea antes de sonar, el crédito se devuelve.
+4. Si un número registrado entra desde otro celular (o se borraron las cookies), aprueba la solicitud en el panel. El celular anterior deja de tener acceso.
+
+El número no se verifica: antes de cargar créditos o aprobar un celular, confirma que la persona sea la dueña. No se envían mensajes de WhatsApp.
 
 ## Probar en un computador
 1. Instala Python 3 desde https://www.python.org/downloads/ .
