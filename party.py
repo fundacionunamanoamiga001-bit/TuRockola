@@ -40,6 +40,8 @@ def setup(c):
  CREATE TABLE IF NOT EXISTS party_plays(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT,mesa TEXT NOT NULL,game TEXT NOT NULL,points INTEGER NOT NULL,ref TEXT NOT NULL,created INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS party_state(phone TEXT NOT NULL,game TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(phone,game));
  CREATE TABLE IF NOT EXISTS party_tables(mesa TEXT PRIMARY KEY,last_play INTEGER NOT NULL);''')
+ c.executescript('''CREATE TABLE IF NOT EXISTS contests(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,status TEXT NOT NULL,winner TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,closed INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS contest_entries(contest INTEGER NOT NULL,phone TEXT NOT NULL,mesa TEXT NOT NULL,PRIMARY KEY(contest,phone));''')
  for k in ('party',)+tuple('party_'+g for g in GAMES): c.execute('INSERT OR IGNORE INTO settings VALUES(?,?)',(k,'1'))
  c.execute("INSERT OR IGNORE INTO settings VALUES('party_reset','0')")
  if not c.execute("SELECT 1 FROM settings WHERE key='party_seeded'").fetchone():
@@ -67,14 +69,25 @@ def keep(c,phone,game,data):
  if data is None: c.execute('DELETE FROM party_state WHERE phone=? AND game=?',(phone,game))
  else: c.execute('INSERT OR REPLACE INTO party_state VALUES(?,?,?)',(phone,game,json.dumps(data,ensure_ascii=False)))
 
+def contest(c,phone=None,public=False):
+ # El ganador se anuncia durante 10 minutos.
+ k=c.execute("SELECT * FROM contests WHERE status='open' OR (status='closed' AND closed>?) ORDER BY status='open' DESC,id DESC LIMIT 1",(int(time.time())-600,)).fetchone()
+ if not k: return None
+ data={'title':k['title'],'status':k['status'],'winner':k['winner'],'count':c.execute('SELECT COUNT(*) FROM contest_entries WHERE contest=?',(k['id'],)).fetchone()[0]}
+ if not public: data['joined']=bool(c.execute('SELECT 1 FROM contest_entries WHERE contest=? AND phone=?',(k['id'],phone or '')).fetchone())
+ return data
+
 def get(h,c,path):
+ if path=='/api/party/contest':
+  d=h.device(c)
+  return 200,{'contest':contest(c,d['phone'] if d and d['active'] and d['status']=='ok' else None)}
  if path=='/api/party/ranking': return 200,{'tables':ranking(c)}
  if path=='/api/party/admin':
   if not h.auth(): return 401,{'error':'Inicia sesión como administrador.'}
   since=int(get_setting(c,'party_reset'))
   cards=rows(c,'SELECT id,kind,text,options FROM party_cards WHERE active=1 ORDER BY kind,id')
   for x in cards: x['options']=json.loads(x['options'])
-  return 200,dict(flags(c),tables=ranking(c),cards=cards,
+  return 200,dict(flags(c),contest=contest(c,public=True),tables=ranking(c),cards=cards,
    players=rows(c,'SELECT u.name,u.phone,SUM(p.points) AS points FROM party_plays p JOIN customers u ON u.phone=p.phone WHERE p.id>? GROUP BY u.phone ORDER BY points DESC LIMIT 10',since),
    recent=rows(c,'SELECT p.mesa,p.game,p.points,p.created,u.name FROM party_plays p LEFT JOIN customers u ON u.phone=p.phone ORDER BY p.id DESC LIMIT 30'))
  return 404,{'error':'No encontrado'}
@@ -90,6 +103,11 @@ def post(h,c,path,d):
  if user['blocked']: return 403,{'error':'Tu cuenta está bloqueada.'}
  if not user['mesa']: return 400,{'error':'Primero indica tu número de mesa.'}
  action=path.rsplit('/',1)[1]; on=flags(c)
+ if action=='join':
+  k=c.execute("SELECT id FROM contests WHERE status='open' ORDER BY id DESC LIMIT 1").fetchone()
+  if not k: return 404,{'error':'No hay un concurso abierto.'}
+  c.execute('INSERT OR IGNORE INTO contest_entries VALUES(?,?,?)',(k['id'],user['phone'],user['mesa']))
+  return 200,{'ok':True}
  game={'question':'trivia','answer':'trivia','number':'numero'}.get(action)
  if action=='card': game='ruleta' if d.get('game')=='ruleta' else 'verdad'
  if not game: return 404,{'error':'No encontrado'}
@@ -141,6 +159,20 @@ def admin(c,action,d):
   play(c,{'phone':None,'mesa':mesa},'admin',points,'ajuste')
  elif action=='reset':
   c.execute("UPDATE settings SET value=(SELECT COALESCE(MAX(id),0) FROM party_plays) WHERE key='party_reset'"); c.execute('DELETE FROM party_state')
+ elif action=='contest_open':
+  title=' '.join(str(d.get('title','')).split())[:80]
+  if len(title)<3: return 400,{'error':'Escribe el nombre del concurso.'}
+  if c.execute("SELECT 1 FROM contests WHERE status='open'").fetchone(): return 409,{'error':'Ya hay un concurso abierto.'}
+  c.execute("INSERT INTO contests(title,status,created) VALUES(?,'open',?)",(title,int(time.time())))
+ elif action in ('contest_draw','contest_cancel'):
+  k=c.execute("SELECT id FROM contests WHERE status='open'").fetchone()
+  if not k: return 404,{'error':'No hay un concurso abierto.'}
+  winner=''
+  if action=='contest_draw':
+   entries=c.execute('SELECT mesa FROM contest_entries WHERE contest=?',(k['id'],)).fetchall()
+   if not entries: return 400,{'error':'Nadie ha participado todavía.'}
+   winner=secrets.choice(entries)['mesa']
+  c.execute('UPDATE contests SET status=?,winner=?,closed=? WHERE id=?',('closed' if winner else 'cancelled',winner,int(time.time()),k['id']))
  elif action=='add':
   kind=d.get('kind'); text=' '.join(str(d.get('text','')).split())[:200]
   options=[' '.join(str(x).split())[:80] for x in d.get('options',[]) if str(x).strip()] if isinstance(d.get('options',[]),list) else []

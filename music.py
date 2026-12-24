@@ -7,6 +7,7 @@ def setup(c):
  CREATE TABLE IF NOT EXISTS promos(id INTEGER PRIMARY KEY AUTOINCREMENT,text TEXT NOT NULL,created INTEGER NOT NULL);''')
  columns=[r['name'] for r in c.execute('PRAGMA table_info(requests)')]
  if 'artist' not in columns: c.execute("ALTER TABLE requests ADD COLUMN artist TEXT NOT NULL DEFAULT ''")
+ if 'dedication' not in columns: c.execute("ALTER TABLE requests ADD COLUMN dedication TEXT NOT NULL DEFAULT ''")
  if 'pos' not in columns: c.execute('ALTER TABLE requests ADD COLUMN pos INTEGER')
  c.execute("INSERT OR IGNORE INTO settings VALUES('autodj','1')")
  c.execute("INSERT OR IGNORE INTO settings VALUES('show_next','1')")
@@ -37,12 +38,12 @@ def pick(c):
 
 def mine(c,phone):
  queue=[r['id'] for r in c.execute("SELECT id FROM requests WHERE status='queued' ORDER BY "+ORDER)]
- data=rows(c,'SELECT id,title,artist,thumb,status,created FROM requests WHERE phone=? ORDER BY id DESC LIMIT 30',phone)
+ data=rows(c,'SELECT id,title,artist,thumb,status,created,dedication FROM requests WHERE phone=? ORDER BY id DESC LIMIT 30',phone)
  for x in data: x['position']=queue.index(x['id'])+1 if x['id'] in queue else None
  return data
 
 def panel(c):
- queue=rows(c,"SELECT r.id,r.title,r.artist,r.mesa,r.status,r.created,u.name,r.phone FROM requests r LEFT JOIN customers u ON u.phone=r.phone WHERE r.status IN ('playing','queued') ORDER BY r.status='playing' DESC,COALESCE(r.pos,r.id),r.id")
+ queue=rows(c,"SELECT r.id,r.title,r.artist,r.mesa,r.status,r.created,r.dedication,u.name,r.phone FROM requests r LEFT JOIN customers u ON u.phone=r.phone WHERE r.status IN ('playing','queued') ORDER BY r.status='playing' DESC,COALESCE(r.pos,r.id),r.id")
  n=0
  for x in queue:
   if x['status']=='queued': n+=1; x['position']=n

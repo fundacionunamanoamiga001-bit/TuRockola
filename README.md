@@ -12,6 +12,13 @@ Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fi
 - El celular queda vinculado al número. Desde otro equipo, el administrador debe aprobarlo.
 - Las notificaciones son contadores en el panel (sin sonido).
 
+## Tres direcciones
+- `/cliente`: celulares. No incluye el panel ni el enlace de administrador.
+- `/admin`: panel privado con contraseña.
+- `/tv`: pantalla pública (solo reproducción, promociones, concursos y puntos por mesa).
+
+La portada `/` es igual a `/cliente`, con el botón Administrador. Los clientes pueden dedicar canciones (se ve en la TV; el panel puede quitar la dedicatoria) y participar en concursos que el administrador abre y sortea en **Juegos y concursos**.
+
 ## Rockola automática
 Las canciones de los clientes entran directo a la cola, sin aprobación (siguen costando los créditos configurados). En **Solicitudes musicales en tiempo real** el administrador puede eliminar, saltar, adelantar ("Reproducir ahora" la deja como la siguiente), ver el historial, manejar la lista del DJ automático y las promociones de la TV. Sin solicitudes, el DJ automático usa su lista o repasa lo ya pedido. El cliente ve el estado en **Mis solicitudes** (también en `/cliente`).
 

@@ -123,9 +123,9 @@ def tv_state():
  with db() as c:
   c.execute('BEGIN IMMEDIATE')
   if not setting(c,'current'): nextsong(c)
-  cur=c.execute("SELECT id,video,title FROM requests WHERE id=? AND status='playing'",(setting(c,'current') or 0,)).fetchone()
+  cur=c.execute("SELECT id,video,title,dedication FROM requests WHERE id=? AND status='playing'",(setting(c,'current') or 0,)).fetchone()
   nxt=c.execute("SELECT title FROM requests WHERE status='queued' ORDER BY "+music.ORDER+" LIMIT 1").fetchone() if music.on(c,'show_next') else None
-  return {'room':setting(c,'room'),'paused':setting(c,'paused')=='1','current':clean(cur),'next':nxt['title'] if nxt else None,'promos':[r['text'] for r in c.execute('SELECT text FROM promos ORDER BY id')]}
+  return {'room':setting(c,'room'),'paused':setting(c,'paused')=='1','current':clean(cur),'next':nxt['title'] if nxt else None,'promos':[r['text'] for r in c.execute('SELECT text FROM promos ORDER BY id')],'contest':party.contest(c,public=True),'ranking':party.ranking(c)[:3] if party.flags(c)['on'] else []}
 def tv_ended(rid):
  # La TV es pública: solo se acepta el final si ya pasó la duración real del video.
  with db() as c: r=c.execute("SELECT video,seconds,started FROM requests WHERE id=? AND status='playing'",(rid,)).fetchone()
@@ -141,6 +141,12 @@ def tv_ended(rid):
   if setting(c,'current')!=str(rid): return False
   advance(c)
  return True
+def page(path):
+ # Cada dirección recibe solo su interfaz: el cliente nunca descarga el panel.
+ html=(ROOT/'index.html').read_text(encoding='utf-8')
+ for k in (('C',) if path in ('/admin','/player') else ('A','H') if path=='/cliente' else ('A',)):
+  html=re.sub(r'<!--%s-->.*?<!--/%s-->|/\*%s\*/.*?/\*/%s\*/'%(k,k,k,k),'',html,flags=re.S)
+ return html.encode()
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a): pass
  def send(self,status,data,ctype='application/json; charset=utf-8',cookie=None):
@@ -181,7 +187,7 @@ class Handler(BaseHTTPRequestHandler):
   if p=='/api/tv/state': return self.send(200,tv_state())
   if p=='/api/tv/events': return self.tv_events()
   if p in ('/','/cliente','/admin','/player'):
-   return self.send(200,(ROOT/'index.html').read_bytes(),'text/html; charset=utf-8')
+   return self.send(200,page(p),'text/html; charset=utf-8')
   if p=='/api/state':
    admin=self.auth()
    with db() as c:
@@ -423,7 +429,7 @@ class Handler(BaseHTTPRequestHandler):
     if not dev or not dev['active'] or dev['status']!='ok' or c.execute('SELECT blocked FROM customers WHERE phone=?',(dev['phone'],)).fetchone()[0]: return self.send(403,{'error':'Tu cuenta no puede pedir canciones ahora.'})
     if balance(c,dev['phone'])<cost: return self.send(402,{'error':'No tienes créditos. Pídelos al administrador.'})
     rid=c.execute('INSERT INTO requests(video,title,thumb,mesa,status,created,phone,seconds) VALUES(?,?,?,?,?,?,?,?)',(video,title,thumb,mesa,status,int(time.time()),dev['phone'],info['seconds'])).lastrowid
-    c.execute('UPDATE requests SET artist=? WHERE id=?',(info['artist'],rid))
+    c.execute('UPDATE requests SET artist=?,dedication=? WHERE id=?',(info['artist'],' '.join(str(d.get('dedication','')).split())[:80],rid))
     name=c.execute('SELECT name FROM customers WHERE phone=?',(dev['phone'],)).fetchone()['name']
     music.log(c,rid,'solicitada',name or '+'+dev['phone'])
     if cost: movement(c,dev['phone'],-cost,'canción',rid)
@@ -502,6 +508,7 @@ class Handler(BaseHTTPRequestHandler):
      now=c.execute('SELECT video FROM requests WHERE id=?',(cur or 0,)).fetchone()
      if now and now['video']==r['video']: stop(c,'rejected','eliminada')
     elif action=='next': stop(c,'skipped','saltada')
+    elif action=='undedicate' and r: c.execute("UPDATE requests SET dedication='' WHERE id=?",(rid,)); music.log(c,rid,'sin dedicatoria','Administrador')
     elif action=='pause': setval(c,'paused','0' if setting(c,'paused')=='1' else '1'); music.log(c,cur or 0,'pausada' if setting(c,'paused')=='1' else 'reanudada','Administrador')
     elif action=='play' and r and r['status']=='queued':
      music.first(c,rid); music.log(c,rid,'adelantada','Administrador')
