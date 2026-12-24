@@ -3,13 +3,14 @@
 Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fila compartida, aprobación y bloqueo, acceso administrador, reproductor y base SQLite. Un establecimiento por instalación. Incluye créditos por número de WhatsApp cargados por el administrador. No incluye pagos en línea ni facturación. Requiere Python 3.10+ y conexión a internet. No hay contraseña predeterminada.
 
 ## Menús
-**Clientes** (dirección principal): registrarse con nombre y celular, ingresar solo con el celular, buscar y pedir canciones, Misma tanda (repite el último pedido confirmado de la mesa en las últimas 12 horas), Servicio (llamar al personal), mi lista, populares, mis créditos, historial, contactar (WhatsApp) y salir.
+**Clientes** (dirección principal): registro con nombre, celular y mesa; ingreso con celular y mesa, sin contraseña ni códigos. Buscar y solicitar canciones, ver lo que suena, mi lista, populares, créditos, historial de consumo y **Solicitar atención**: Misma tanda, Servicio, Cuenta, Limpieza y Otra.
 
-**Administrador** (la misma dirección terminada en `/admin`, con contraseña): clientes, registro, entregar y retirar créditos, movimientos, costo por canción, bloqueo, estadísticas, configuración, fila, reproductor y pedidos y servicio. El primer pedido de cada mesa se anota en el panel; Misma tanda no cobra ni se confirma sola.
+**Administrador** (botón "Administrador" o `/admin`): usuario `ADMIN_USER` (si no se configura, `admin`) y contraseña `ADMIN_PASSWORD`. Resumen, clientes, registro, mesas, entregar y retirar créditos, movimientos, solicitudes, pedidos, costo por canción, bloqueo, estadísticas, configuración, fila y reproductor.
 
-No se envían códigos. El celular del cliente queda recordado; si el mismo número entra desde otro equipo, el administrador debe aprobarlo desde el menú. Antes de aprobar o cargar créditos, confirma que la persona sea la dueña del número. Si una canción se rechaza o se bloquea antes de sonar, los créditos se devuelven.
-
-Para el contacto por WhatsApp escribe tu número en Configuración.
+- El primer pedido de cada mesa se anota en el panel. Misma tanda repite el último confirmado (máximo 12 horas), no cobra y no se confirma sola.
+- Al irse los clientes usa **Liberar mesa**, para que los siguientes no repitan su pedido.
+- El celular queda vinculado al número. Desde otro equipo, el administrador debe aprobarlo.
+- Las notificaciones son contadores en el panel (sin sonido).
 
 ## Probar en un computador
 1. Instala Python 3 desde https://www.python.org/downloads/ .
@@ -27,7 +28,7 @@ $env:YOUTUBE_API_KEY='tu-clave-api'
 py app.py
 ```
 4. Abre http://localhost:8000 . Para una prueba en la misma red Wi-Fi, usa http://IP-LOCAL-DEL-PC:8000 desde los celulares, si el firewall lo permite. No expongas este servidor de prueba directamente a internet.
-5. Entra en http://localhost:8000/admin con la contraseña configurada. Abre Reproductor en el equipo conectado al sonido, activa el reproductor e inicia la fila. El navegador puede requerir pulsar reproducir. Los clientes escriben mesa y buscan por nombre. Las solicitudes requieren aprobación por defecto.
+5. Entra en http://localhost:8000/admin con usuario y contraseña. Abre Reproductor en el equipo conectado al sonido, activa el reproductor e inicia la fila. El navegador puede requerir pulsar reproducir. Los clientes se registran y buscan por nombre. Las solicitudes requieren aprobación por defecto.
 
 ## Publicación
 Para acceso desde internet necesitas un servidor con Python, almacenamiento persistente para DB_PATH, dominio y HTTPS mediante un proxy inverso. Configura ADMIN_PASSWORD, YOUTUBE_API_KEY, COOKIE_SECURE=1 y PORT como variables de entorno. El servidor incluido es una base de prototipo, no un servicio endurecido para producción: antes de comercializar, migrar a un servidor de aplicación de producción, añadir protección antiabuso, gestión de secretos, copias de seguridad, monitorización y controles de acceso por establecimiento. Las sesiones duran 12 horas. La clave se mantiene en el servidor. El acceso por IP detrás de un proxy comparte límites de búsqueda e inicio de sesión; configura correctamente la protección de tráfico en el proxy.
