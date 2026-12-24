@@ -12,6 +12,9 @@ Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fi
 - El celular queda vinculado al número. Desde otro equipo, el administrador debe aprobarlo.
 - Las notificaciones son contadores en el panel (sin sonido).
 
+## Canciones populares
+El cliente entra en **Pedir canciones** y elige **Buscar** o **Canciones populares**. "Las más solicitadas" sale de las solicitudes reales; "Éxitos del momento" de la lista musical popular de YouTube en Colombia; los géneros, de búsquedas en YouTube (se actualizan máximo una vez al día para cuidar la cuota). En el panel, **Canciones populares** permite ver cifras y tendencias, destacar o quitar canciones y organizar categorías.
+
 ## Música del administrador
 Orden de reproducción: 1) lo que elige el administrador, 2) clientes por llegada, 3) DJ automático. **Reproducir ahora** pone la canción de primera (suena al terminar la actual), **Agregar a prioridad** la suma detrás de las otras del administrador y **Reemplazar** corta la actual; si era de un cliente, vuelve a la cola y suena completa después.
 

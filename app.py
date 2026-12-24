@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music
+import party, music, catalog
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -34,7 +34,7 @@ with db() as c:
  c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
  # Sin datos personales: sirve para comprobar en los registros que la base persiste.
  print('Base de datos:',DB,'| creada:',c.execute("SELECT value FROM settings WHERE key='installed'").fetchone()[0],'| clientes:',c.execute('SELECT COUNT(*) FROM customers').fetchone()[0],flush=True)
-with db() as c: party.setup(c); music.setup(c)
+with db() as c: party.setup(c); music.setup(c); catalog.setup(c)
 lock=threading.Lock(); attempts={}; searches={}; signups={}
 DEVICE_AGE=31536000
 ON_RAILWAY=bool(os.environ.get('RAILWAY_ENVIRONMENT'))
@@ -244,6 +244,20 @@ class Handler(BaseHTTPRequestHandler):
    if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
    with db() as c: data=music.panel(c)
    return self.send(200,data)
+  if p=='/api/catalog':
+   with db() as c: data={'categories':catalog.categories(c)}
+   return self.send(200,data)
+  if p=='/api/catalog/songs' or p=='/api/admin/catalog':
+   admin=p.startswith('/api/admin/')
+   if admin and not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
+   try: cid=int(args.get('id',['0'])[0])
+   except ValueError: cid=0
+   found=catalog.songs(db,cid,KEY,music.artist,youtube_error) if cid else None
+   if admin:
+    with db() as c: data={'categories':catalog.categories(c,True),'top':catalog.top(c,limit=15),'week':catalog.top(c,int(time.time())-604800,10),'songs':found['items'] if found else []}
+    return self.send(200,data)
+   if not found: return self.send(404,{'error':'Categoría no encontrada.'})
+   return self.send(200,found)
   if p=='/api/popular':
    with db() as c: items=rows(c,"SELECT video,MAX(title) AS title,MAX(thumb) AS thumb,COUNT(*) AS times FROM requests WHERE status!='rejected' AND mesa NOT IN ('DJ','Barra') AND video NOT IN (SELECT video FROM blocked) GROUP BY video ORDER BY times DESC,MAX(id) DESC LIMIT 15")
    return self.send(200,{'items':items})
@@ -316,6 +330,17 @@ class Handler(BaseHTTPRequestHandler):
    except Exception as e: return self.send(502,{'error':youtube_error(e)})
    if not info: return self.send(400,{'error':'Video no disponible para insertar.'})
    with db() as c: result=admin_song(c,video,info,mode)
+   return self.send(*result)
+  if p=='/api/admin/catalog':
+   if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
+   info=None
+   if d.get('action')=='feature':
+    video=str(d.get('video',''))
+    if not re.fullmatch(r'[A-Za-z0-9_-]{11}',video): return self.send(400,{'error':'Video inválido'})
+    try: info=video_info(video)
+    except Exception as e: return self.send(502,{'error':youtube_error(e)})
+    if not info: return self.send(400,{'error':'Video no disponible para insertar.'})
+   with db() as c: result=catalog.admin(c,d,info,music.artist)
    return self.send(*result)
   if p=='/api/admin/playlist':
    if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
@@ -455,7 +480,9 @@ class Handler(BaseHTTPRequestHandler):
     name=c.execute('SELECT name FROM customers WHERE phone=?',(dev['phone'],)).fetchone()['name']
     music.log(c,rid,'solicitada',name or '+'+dev['phone'])
     if cost: movement(c,dev['phone'],-cost,'canción',rid)
-   return self.send(200,{'ok':True,'status':status})
+   with db() as c:
+    queue=[r['id'] for r in c.execute("SELECT id FROM requests WHERE status='queued' ORDER BY "+music.ORDER)]
+   return self.send(200,{'ok':True,'status':status,'position':queue.index(rid)+1 if rid in queue else 0})
   if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
   with db() as c:
    c.execute('BEGIN IMMEDIATE')
