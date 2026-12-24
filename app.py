@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party
+import party, music
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -34,7 +34,7 @@ with db() as c:
  c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
  # Sin datos personales: sirve para comprobar en los registros que la base persiste.
  print('Base de datos:',DB,'| creada:',c.execute("SELECT value FROM settings WHERE key='installed'").fetchone()[0],'| clientes:',c.execute('SELECT COUNT(*) FROM customers').fetchone()[0],flush=True)
-with db() as c: party.setup(c)
+with db() as c: party.setup(c); music.setup(c)
 lock=threading.Lock(); attempts={}; searches={}; signups={}
 DEVICE_AGE=31536000
 ON_RAILWAY=bool(os.environ.get('RAILWAY_ENVIRONMENT'))
@@ -56,19 +56,27 @@ def refund(c,where,value):
 def setting(c,k): return c.execute('SELECT value FROM settings WHERE key=?',(k,)).fetchone()[0]
 def setval(c,k,v): c.execute('UPDATE settings SET value=? WHERE key=?',(v,k))
 def clean(row): return dict(row) if row else None
-def play(c,rid):
+def play(c,rid,actor='sistema'):
  c.execute("UPDATE requests SET status='playing',started=? WHERE id=?",(int(time.time()),rid)); setval(c,'current',str(rid)); setval(c,'paused','0')
+ mesa=c.execute('SELECT mesa FROM requests WHERE id=?',(rid,)).fetchone()['mesa']
+ music.log(c,rid,'reproducida','DJ automático' if mesa=='DJ' else actor)
+def stop(c,status,action,actor='Administrador'):
+ # Retira la canción actual (saltada o eliminada) y continúa con la siguiente.
+ cur=setting(c,'current')
+ if cur:
+  c.execute('UPDATE requests SET status=? WHERE id=?',(status,cur)); music.log(c,int(cur),action,actor); setval(c,'current','')
+ nextsong(c)
 def video_info(video):
  q=urllib.parse.urlencode({'part':'snippet,status,contentDetails','id':video,'key':KEY})
  with urllib.request.urlopen('https://www.googleapis.com/youtube/v3/videos?'+q,timeout=12) as r: items=json.load(r).get('items',[])
  if not items or not items[0]['status'].get('embeddable'): return None
  x=items[0]['snippet']; m=re.fullmatch(r'P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?',items[0].get('contentDetails',{}).get('duration','') or 'PT0S')
  d,h,mi,sec=(int(v or 0) for v in m.groups()) if m else (0,0,0,0)
- return {'title':x['title'][:250],'thumb':x['thumbnails'].get('medium',{}).get('url',''),'seconds':d*86400+h*3600+mi*60+sec}
+ return {'title':x['title'][:250],'artist':music.artist(x.get('channelTitle','')),'thumb':x['thumbnails'].get('medium',{}).get('url',''),'seconds':d*86400+h*3600+mi*60+sec}
 def nextsong(c):
- r=c.execute("SELECT id FROM requests WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
- if r:
-  play(c,r['id'])
+ r=c.execute("SELECT id FROM requests WHERE status='queued' ORDER BY "+music.ORDER+" LIMIT 1").fetchone()
+ rid=r['id'] if r else music.pick(c)
+ if rid: play(c,rid)
  else: setval(c,'current','')
 def advance(c):
  cur=setting(c,'current')
@@ -116,8 +124,8 @@ def tv_state():
   c.execute('BEGIN IMMEDIATE')
   if not setting(c,'current'): nextsong(c)
   cur=c.execute("SELECT id,video,title FROM requests WHERE id=? AND status='playing'",(setting(c,'current') or 0,)).fetchone()
-  nxt=c.execute("SELECT title FROM requests WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
-  return {'room':setting(c,'room'),'paused':setting(c,'paused')=='1','current':clean(cur),'next':nxt['title'] if nxt else None}
+  nxt=c.execute("SELECT title FROM requests WHERE status='queued' ORDER BY "+music.ORDER+" LIMIT 1").fetchone() if music.on(c,'show_next') else None
+  return {'room':setting(c,'room'),'paused':setting(c,'paused')=='1','current':clean(cur),'next':nxt['title'] if nxt else None,'promos':[r['text'] for r in c.execute('SELECT text FROM promos ORDER BY id')]}
 def tv_ended(rid):
  # La TV es pública: solo se acepta el final si ya pasó la duración real del video.
  with db() as c: r=c.execute("SELECT video,seconds,started FROM requests WHERE id=? AND status='playing'",(rid,)).fetchone()
@@ -172,7 +180,7 @@ class Handler(BaseHTTPRequestHandler):
   if p=='/tv': return self.send(200,(ROOT/'tv.html').read_bytes(),'text/html; charset=utf-8')
   if p=='/api/tv/state': return self.send(200,tv_state())
   if p=='/api/tv/events': return self.tv_events()
-  if p in ('/','/admin','/player'):
+  if p in ('/','/cliente','/admin','/player'):
    return self.send(200,(ROOT/'index.html').read_bytes(),'text/html; charset=utf-8')
   if p=='/api/state':
    admin=self.auth()
@@ -181,8 +189,8 @@ class Handler(BaseHTTPRequestHandler):
     if d and d['active']:
      u=c.execute('SELECT name,blocked,mesa FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
      me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'credits':balance(c,d['phone']) if ok else None}
-    queue=rows(c,"SELECT id,video,title,thumb,mesa,status FROM requests WHERE status IN ('queued','pending','playing') ORDER BY id")
-    data={'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':setting(c,'approval')=='1','cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
+    queue=rows(c,"SELECT id,video,title,thumb,mesa,status FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER)
+    data={'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'show_next':music.on(c,'show_next'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
      one=lambda sql:c.execute(sql).fetchone()[0]
      data['pendingOrders']=one("SELECT COUNT(*) FROM orders WHERE status='pending'")
@@ -193,8 +201,18 @@ class Handler(BaseHTTPRequestHandler):
   if p.startswith('/api/party/'):
    with db() as c: result=party.get(self,c,p)
    return self.send(*result)
+  if p=='/api/my/requests':
+   with db() as c:
+    d=self.device(c)
+    if not d or not d['active'] or d['status']!='ok': return self.send(401,{'error':'Ingresa con tu número.'})
+    items=music.mine(c,d['phone'])
+   return self.send(200,{'items':items})
+  if p=='/api/admin/music':
+   if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
+   with db() as c: data=music.panel(c)
+   return self.send(200,data)
   if p=='/api/popular':
-   with db() as c: items=rows(c,"SELECT video,MAX(title) AS title,MAX(thumb) AS thumb,COUNT(*) AS times FROM requests WHERE status!='rejected' AND video NOT IN (SELECT video FROM blocked) GROUP BY video ORDER BY times DESC,MAX(id) DESC LIMIT 15")
+   with db() as c: items=rows(c,"SELECT video,MAX(title) AS title,MAX(thumb) AS thumb,COUNT(*) AS times FROM requests WHERE status!='rejected' AND mesa!='DJ' AND video NOT IN (SELECT video FROM blocked) GROUP BY video ORDER BY times DESC,MAX(id) DESC LIMIT 15")
    return self.send(200,{'items':items})
   if p=='/api/my/table':
    with db() as c:
@@ -224,8 +242,8 @@ class Handler(BaseHTTPRequestHandler):
     elif p=='/api/admin/stats':
      one=lambda sql:c.execute(sql).fetchone()[0]
      data={'clients':one('SELECT COUNT(*) FROM customers'),'blocked':one('SELECT COUNT(*) FROM customers WHERE blocked=1'),
-      'songs':one("SELECT COUNT(*) FROM requests WHERE status!='rejected'"),
-      'today':one("SELECT COUNT(*) FROM requests WHERE status!='rejected' AND date(created,'unixepoch','-5 hours')=date('now','-5 hours')"),
+      'songs':one("SELECT COUNT(*) FROM requests WHERE status!='rejected' AND mesa!='DJ'"),
+      'today':one("SELECT COUNT(*) FROM requests WHERE status!='rejected' AND mesa!='DJ' AND date(created,'unixepoch','-5 hours')=date('now','-5 hours')"),
       'given':one("SELECT COALESCE(SUM(delta),0) FROM credits WHERE reason='administrador' AND delta>0"),
       'taken':-one("SELECT COALESCE(SUM(delta),0) FROM credits WHERE reason='administrador' AND delta<0"),
       'used':-one("SELECT COALESCE(SUM(delta),0) FROM credits WHERE request IS NOT NULL"),
@@ -267,8 +285,21 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c:
     c.execute('BEGIN IMMEDIATE')
     cur=setting(c,'current')
-    if cur: c.execute("UPDATE requests SET status='done' WHERE id=?",(cur,))
-    play(c,c.execute("INSERT INTO requests(video,title,thumb,mesa,status,created,seconds) VALUES(?,?,?,'Barra','queued',?,?)",(video,info['title'],info['thumb'],int(time.time()),info['seconds'])).lastrowid)
+    if cur:
+     c.execute("UPDATE requests SET status='skipped' WHERE id=?",(cur,)); music.log(c,int(cur),'saltada','Administrador')
+    play(c,c.execute("INSERT INTO requests(video,title,thumb,mesa,status,created,seconds) VALUES(?,?,?,'Barra','queued',?,?)",(video,info['title'],info['thumb'],int(time.time()),info['seconds'])).lastrowid,'Administrador')
+   return self.send(200,{'ok':True})
+  if p=='/api/admin/playlist':
+   if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
+   video=str(d.get('video',''))
+   if not re.fullmatch(r'[A-Za-z0-9_-]{11}',video): return self.send(400,{'error':'Video inválido'})
+   if d.get('action')=='remove':
+    with db() as c: c.execute('DELETE FROM auto_songs WHERE video=?',(video,))
+    return self.send(200,{'ok':True})
+   try: info=video_info(video)
+   except Exception as e: return self.send(502,{'error':youtube_error(e)})
+   if not info: return self.send(400,{'error':'Video no disponible para insertar.'})
+   with db() as c: c.execute('INSERT OR IGNORE INTO auto_songs VALUES(?,?,?,?,?,?)',(video,info['title'],info['artist'],info['thumb'],info['seconds'],int(time.time())))
    return self.send(200,{'ok':True})
   if p.startswith('/api/party/'):
    with db() as c: result=party.post(self,c,p,d)
@@ -382,16 +413,19 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c:
     c.execute('BEGIN IMMEDIATE')
     if c.execute('SELECT 1 FROM blocked WHERE video=?',(video,)).fetchone(): return self.send(403,{'error':'Video bloqueado por el administrador.'})
-    if c.execute("SELECT 1 FROM requests WHERE video=? AND status IN ('pending','queued','playing')",(video,)).fetchone(): return self.send(409,{'error':'Esta canción ya está solicitada.'})
+    if c.execute("SELECT 1 FROM requests WHERE video=? AND mesa!='DJ' AND status IN ('pending','queued','playing')",(video,)).fetchone(): return self.send(409,{'error':'Esta canción ya está solicitada.'})
     if c.execute("SELECT count(*) FROM requests WHERE mesa=? AND status IN ('pending','queued','playing')",(mesa,)).fetchone()[0]>=3: return self.send(429,{'error':'Máximo tres solicitudes activas por mesa.'})
-    if c.execute("SELECT count(*) FROM requests WHERE status IN ('pending','queued','playing')").fetchone()[0]>=100: return self.send(429,{'error':'La fila está llena.'})
-    status='pending' if setting(c,'approval')=='1' else 'queued'
+    if c.execute("SELECT count(*) FROM requests WHERE mesa!='DJ' AND status IN ('pending','queued','playing')").fetchone()[0]>=100: return self.send(429,{'error':'La fila está llena.'})
+    status='queued'
     # Se vuelve a validar dentro de la transacción para no gastar el mismo crédito dos veces.
     dev=self.device(c)
     cost=int(setting(c,'cost'))
     if not dev or not dev['active'] or dev['status']!='ok' or c.execute('SELECT blocked FROM customers WHERE phone=?',(dev['phone'],)).fetchone()[0]: return self.send(403,{'error':'Tu cuenta no puede pedir canciones ahora.'})
     if balance(c,dev['phone'])<cost: return self.send(402,{'error':'No tienes créditos. Pídelos al administrador.'})
     rid=c.execute('INSERT INTO requests(video,title,thumb,mesa,status,created,phone,seconds) VALUES(?,?,?,?,?,?,?,?)',(video,title,thumb,mesa,status,int(time.time()),dev['phone'],info['seconds'])).lastrowid
+    c.execute('UPDATE requests SET artist=? WHERE id=?',(info['artist'],rid))
+    name=c.execute('SELECT name FROM customers WHERE phone=?',(dev['phone'],)).fetchone()['name']
+    music.log(c,rid,'solicitada',name or '+'+dev['phone'])
     if cost: movement(c,dev['phone'],-cost,'canción',rid)
    return self.send(200,{'ok':True,'status':status})
   if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
@@ -400,11 +434,18 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/logout':
     ck=SimpleCookie(self.headers.get('Cookie','')); c.execute('DELETE FROM sessions WHERE token=?',(ck['session'].value,)); return self.send(200,{'ok':True},cookie='session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict')
    if p=='/api/settings':
-    if 'approval' in d: setval(c,'approval','1' if d['approval'] else '0')
+    for key in ('autodj','show_next'):
+     if key in d: setval(c,key,'1' if d[key] else '0')
     if 'room' in d: setval(c,'room',str(d['room']).strip()[:60] or 'TuRockola')
     if 'cost' in d:
      if type(d['cost']) is not int or not 0<=d['cost']<=100: return self.send(400,{'error':'El costo debe ser un número entre 0 y 100.'})
      setval(c,'cost',str(d['cost']))
+   elif p=='/api/admin/promo':
+    if d.get('action')=='remove': c.execute('DELETE FROM promos WHERE id=?',(d.get('id') if type(d.get('id')) is int else 0,))
+    else:
+     text=' '.join(str(d.get('text','')).split())[:120]
+     if len(text)<3 or c.execute('SELECT COUNT(*) FROM promos').fetchone()[0]>=10: return self.send(400,{'error':'Escribe la promoción (máximo 10).'})
+     c.execute('INSERT INTO promos(text,created) VALUES(?,?)',(text,int(time.time())))
    elif p=='/api/admin/order':
     mesa=table(d.get('mesa','')); items=order_items(d.get('items'))
     if not mesa or not items: return self.send(400,{'error':'Escribe la mesa y al menos un producto (cantidad de 1 a 99).'})
@@ -451,15 +492,20 @@ class Handler(BaseHTTPRequestHandler):
     action=d.get('action'); rid=d.get('id'); cur=setting(c,'current')
     r=c.execute('SELECT * FROM requests WHERE id=?',(rid,)).fetchone() if rid else None
     if action=='approve' and r and r['status']=='pending': c.execute("UPDATE requests SET status='queued' WHERE id=?",(rid,))
-    elif action=='reject' and r and r['status'] in ('pending','queued'): refund(c,'id',r['id']); c.execute("UPDATE requests SET status='rejected' WHERE id=?",(rid,))
+    elif action=='reject' and r and r['status'] in ('pending','queued','playing'):
+     if str(r['id'])==cur: stop(c,'rejected','eliminada')
+     else: refund(c,'id',r['id']); c.execute("UPDATE requests SET status='rejected' WHERE id=?",(rid,)); music.log(c,rid,'eliminada','Administrador')
     elif action=='block' and r:
-     c.execute('INSERT OR IGNORE INTO blocked VALUES(?)',(r['video'],)); refund(c,'video',r['video']); c.execute("UPDATE requests SET status='rejected' WHERE video=? AND status IN ('pending','queued')",(r['video'],))
-     if str(r['id'])==cur: advance(c)
-    elif action=='next': advance(c)
-    elif action=='pause': setval(c,'paused','0' if setting(c,'paused')=='1' else '1')
-    elif action=='play' and r and r['status'] in ('pending','queued'):
-     if cur: c.execute("UPDATE requests SET status='done' WHERE id=?",(cur,))
-     play(c,r['id'])
+     c.execute('INSERT OR IGNORE INTO blocked VALUES(?)',(r['video'],)); refund(c,'video',r['video'])
+     for x in c.execute("SELECT id FROM requests WHERE video=? AND status IN ('pending','queued')",(r['video'],)).fetchall(): music.log(c,x['id'],'eliminada','Administrador')
+     c.execute("UPDATE requests SET status='rejected' WHERE video=? AND status IN ('pending','queued')",(r['video'],))
+     now=c.execute('SELECT video FROM requests WHERE id=?',(cur or 0,)).fetchone()
+     if now and now['video']==r['video']: stop(c,'rejected','eliminada')
+    elif action=='next': stop(c,'skipped','saltada')
+    elif action=='pause': setval(c,'paused','0' if setting(c,'paused')=='1' else '1'); music.log(c,cur or 0,'pausada' if setting(c,'paused')=='1' else 'reanudada','Administrador')
+    elif action=='play' and r and r['status']=='queued':
+     music.first(c,rid); music.log(c,rid,'adelantada','Administrador')
+     if not cur: nextsong(c)
     elif action=='start' and not cur: nextsong(c)
     elif action=='finish' and str(rid)==cur and cur: advance(c)
     elif action=='priority' and r and r['status']=='queued':

@@ -1,29 +1,31 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TuRockola TV</title><style>
 html,body{margin:0;height:100%;background:#000;color:#fff;font:2.2vmin system-ui,sans-serif;overflow:hidden}[hidden]{display:none!important}
 #stage{display:flex;flex-direction:column;height:100%}#video{flex:1;min-height:0;position:relative}#video>*{position:absolute;top:0;left:0;width:100%;height:100%;border:0}
-#bar{display:flex;align-items:center;gap:2vmin;padding:1.2vmin 2vmin;background:#161022}#bar div{flex:1;min-width:0}#title,#next{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#title{font-weight:700;font-size:1.3em}#next{color:#bdb2d6}
+#bar{display:flex;align-items:center;gap:2vmin;padding:1.2vmin 2vmin;background:#161022}#bar div{flex:1;min-width:0}#promo{color:#ffd166;font-weight:700}#wait .promo{font-size:1.6em;color:#ffd166}#title,#next{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#title{font-weight:700;font-size:1.3em}#next{color:#bdb2d6}
 button{font:inherit;border:0;border-radius:1.5vmin;padding:1.5vmin 3vmin;color:#fff;background:linear-gradient(135deg,#7c3aed,#c026d3);cursor:pointer}button:focus{outline:.6vmin solid #ffd166}
 .full{position:fixed;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vmin;text-align:center;padding:4vmin;background:radial-gradient(circle at 50% 30%,#3b1d6e,#0b0912 70%)}
 svg{width:26vmin;height:26vmin;animation:float 3s ease-in-out infinite}@keyframes float{50%{transform:translateY(-2vmin) scale(1.04)}}
 h1{margin:0;font-size:9vmin;background:linear-gradient(90deg,#ffb86b,#ff6ec7,#9b8cff);-webkit-background-clip:text;background-clip:text;color:transparent}
 </style></head><body>
-<div id="stage"><div id="video"><div id="player"></div></div><div id="bar"><div><div id="title"></div><div id="next"></div></div><button id="fs">⛶ Pantalla completa</button></div></div>
-<div id="wait" class="full"><svg viewBox="0 0 48 48" aria-label="Logo TuRockola"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#ffb86b"/><stop offset=".5" stop-color="#ff6ec7"/><stop offset="1" stop-color="#7c3aed"/></linearGradient></defs><rect width="48" height="48" rx="14" fill="url(#g)"/><path d="M20 33V14l16-3v18" stroke="#fff" stroke-width="3.5" fill="none" stroke-linejoin="round"/><circle cx="15.5" cy="33" r="5" fill="#fff"/><circle cx="31.5" cy="29" r="5" fill="#fff"/></svg><h1>TUROCKOLA</h1><div id="room"></div><div id="hint">Pide tu canción desde tu celular</div><button id="start">▶ Iniciar pantalla</button></div>
+<div id="stage"><div id="video"><div id="player"></div></div><div id="bar"><div><div id="title"></div><div id="next"></div><div id="promo"></div></div><button id="fs">⛶ Pantalla completa</button></div></div>
+<div id="wait" class="full"><svg viewBox="0 0 48 48" aria-label="Logo TuRockola"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#ffb86b"/><stop offset=".5" stop-color="#ff6ec7"/><stop offset="1" stop-color="#7c3aed"/></linearGradient></defs><rect width="48" height="48" rx="14" fill="url(#g)"/><path d="M20 33V14l16-3v18" stroke="#fff" stroke-width="3.5" fill="none" stroke-linejoin="round"/><circle cx="15.5" cy="33" r="5" fill="#fff"/><circle cx="31.5" cy="29" r="5" fill="#fff"/></svg><h1>TUROCKOLA</h1><div id="room"></div><div id="hint">Pide tu canción desde tu celular</div><div class="promo" id="waitPromo"></div><button id="start">▶ Iniciar pantalla</button></div>
 <script>
 var $=function(id){return document.getElementById(id)},state=null,player=null,ready=false,started=false,loaded=0,reported=0,timer=null;
 function full(){var e=document.documentElement,f=e.requestFullscreen||e.webkitRequestFullscreen;if(document.fullscreenElement||document.webkitFullscreenElement){(document.exitFullscreen||document.webkitExitFullscreen).call(document)}else if(f){f.call(e)}}
 $('fs').onclick=full;
 $('start').onclick=function(){started=true;$('start').hidden=true;if(!document.fullscreenElement)full();var s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s);paint()};
+var turn=0;function promo(){var p=(state&&state.promos)||[],t=p.length?'📣 '+p[turn%p.length]:'';$('promo').textContent=t;$('waitPromo').textContent=t}
+setInterval(function(){turn++;promo()},8000);
 function paint(){if(!state)return;var x=state.current;$('room').textContent=state.room;$('wait').hidden=started&&!!x;
  $('title').textContent=x?(state.paused?'⏸ ':'♫ ')+x.title:'';$('next').textContent=state.next?'Sigue: '+state.next:'';
- if(!started||!ready)return;
+ promo();if(!started||!ready)return;
  if(!x){if(loaded){player.stopVideo();loaded=0}return}
  if(loaded!==x.id){loaded=x.id;player.loadVideoById(x.video)}
  if(state.paused)player.pauseVideo();else if(player.getPlayerState()===2)player.playVideo()}
 function ended(){var id=loaded;fetch('/api/tv/ended',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})}).then(function(r){return r.json()}).then(function(r){
  // Si el servidor aún no la da por terminada, se intenta de nuevo en unos segundos.
  if(!r.advanced&&state.current&&state.current.id===id)setTimeout(function(){if(loaded===id)ended()},5000)}).catch(function(){setTimeout(ended,5000)})}
-window.onYouTubeIframeAPIReady=function(){player=new YT.Player('player',{width:'100%',height:'100%',playerVars:{autoplay:1,controls:0,rel:0,playsinline:1},events:{onReady:function(){ready=true;paint()},onStateChange:function(e){if(e.data===0&&reported!==loaded){reported=loaded;ended()}},onError:function(){$('next').textContent='Este video no se puede reproducir. Cámbialo desde el panel.'}}})};
+window.onYouTubeIframeAPIReady=function(){player=new YT.Player('player',{width:'100%',height:'100%',playerVars:{autoplay:1,controls:0,rel:0,playsinline:1},events:{onReady:function(){ready=true;paint()},onStateChange:function(e){if(e.data===0&&reported!==loaded){reported=loaded;ended()}},onError:function(){$('next').textContent='Este video no se puede reproducir. En breve sigue la música…';if(reported!==loaded){reported=loaded;ended()}}}})};
 function receive(d){state=d;paint()}
 function poll(){if(!timer)timer=setInterval(function(){fetch('/api/tv/state').then(function(r){return r.json()}).then(receive).catch(function(){})},3000)}
 if(window.EventSource){var es=new EventSource('/api/tv/events');es.onmessage=function(e){clearInterval(timer);timer=null;receive(JSON.parse(e.data))};es.onerror=function(){poll();if(es.readyState===2)setTimeout(function(){location.reload()},60000)}}else poll();

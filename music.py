@@ -1,0 +1,51 @@
+"""Historial musical, DJ automático, lista automática y promociones de la TV."""
+import random, re, time
+
+def setup(c):
+ c.executescript('''CREATE TABLE IF NOT EXISTS music_log(id INTEGER PRIMARY KEY AUTOINCREMENT,request INTEGER,title TEXT NOT NULL,mesa TEXT NOT NULL,action TEXT NOT NULL,actor TEXT NOT NULL,created INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS auto_songs(video TEXT PRIMARY KEY,title TEXT NOT NULL,artist TEXT NOT NULL,thumb TEXT NOT NULL,seconds INTEGER NOT NULL,created INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS promos(id INTEGER PRIMARY KEY AUTOINCREMENT,text TEXT NOT NULL,created INTEGER NOT NULL);''')
+ columns=[r['name'] for r in c.execute('PRAGMA table_info(requests)')]
+ if 'artist' not in columns: c.execute("ALTER TABLE requests ADD COLUMN artist TEXT NOT NULL DEFAULT ''")
+ if 'pos' not in columns: c.execute('ALTER TABLE requests ADD COLUMN pos INTEGER')
+ c.execute("INSERT OR IGNORE INTO settings VALUES('autodj','1')")
+ c.execute("INSERT OR IGNORE INTO settings VALUES('show_next','1')")
+ # Ya no hay aprobación: lo que estuviera pendiente entra a la fila.
+ c.execute("UPDATE settings SET value='0' WHERE key='approval'")
+ c.execute("UPDATE requests SET status='queued' WHERE status='pending'")
+
+ORDER='COALESCE(pos,id),id'
+def rows(c,sql,*a): return [dict(r) for r in c.execute(sql,a)]
+def on(c,key): return c.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone()[0]=='1'
+def artist(channel): return re.sub(r'(\s*-\s*Topic|\s*VEVO|VEVO)$','',str(channel)).strip()[:80]
+def log(c,rid,action,actor):
+ c.execute('INSERT INTO music_log(request,title,mesa,action,actor,created) SELECT id,title,mesa,?,?,? FROM requests WHERE id=?',(action,actor,int(time.time()),rid))
+def first(c,rid):
+ c.execute("UPDATE requests SET pos=(SELECT COALESCE(MIN(COALESCE(pos,id)),0)-1 FROM requests WHERE status='queued') WHERE id=?",(rid,))
+
+def pick(c):
+ """Cuando no hay solicitudes, elige una canción para el DJ automático."""
+ if not on(c,'autodj'): return None
+ songs=rows(c,'SELECT video,title,artist,thumb,seconds FROM auto_songs WHERE video NOT IN (SELECT video FROM blocked)')
+ # Sin lista propia, repasa lo que ya pidieron los clientes.
+ if not songs: songs=rows(c,"SELECT video,MAX(title) AS title,MAX(artist) AS artist,MAX(thumb) AS thumb,MAX(seconds) AS seconds FROM requests WHERE status='done' AND phone IS NOT NULL AND video NOT IN (SELECT video FROM blocked) GROUP BY video")
+ if not songs: return None
+ recent=[r['video'] for r in c.execute("SELECT r.video FROM music_log l JOIN requests r ON r.id=l.request WHERE l.action='reproducida' ORDER BY l.id DESC LIMIT ?",(max(1,len(songs)//2),))]
+ options=[s for s in songs if s['video'] not in recent] or [s for s in songs if s['video']!=(recent or [''])[0]] or songs
+ s=random.choice(options)
+ return c.execute("INSERT INTO requests(video,title,thumb,mesa,status,created,seconds,artist) VALUES(?,?,?,'DJ','queued',?,?,?)",(s['video'],s['title'],s['thumb'],int(time.time()),s['seconds'],s['artist'])).lastrowid
+
+def mine(c,phone):
+ queue=[r['id'] for r in c.execute("SELECT id FROM requests WHERE status='queued' ORDER BY "+ORDER)]
+ data=rows(c,'SELECT id,title,artist,thumb,status,created FROM requests WHERE phone=? ORDER BY id DESC LIMIT 30',phone)
+ for x in data: x['position']=queue.index(x['id'])+1 if x['id'] in queue else None
+ return data
+
+def panel(c):
+ queue=rows(c,"SELECT r.id,r.title,r.artist,r.mesa,r.status,r.created,u.name,r.phone FROM requests r LEFT JOIN customers u ON u.phone=r.phone WHERE r.status IN ('playing','queued') ORDER BY r.status='playing' DESC,COALESCE(r.pos,r.id),r.id")
+ n=0
+ for x in queue:
+  if x['status']=='queued': n+=1; x['position']=n
+  else: x['position']=0
+ return {'queue':queue,'history':rows(c,'SELECT title,mesa,action,actor,created FROM music_log ORDER BY id DESC LIMIT 200'),
+  'playlist':rows(c,'SELECT video,title,artist FROM auto_songs ORDER BY created DESC'),'promos':rows(c,'SELECT id,text FROM promos ORDER BY id')}

@@ -12,6 +12,9 @@ Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fi
 - El celular queda vinculado al número. Desde otro equipo, el administrador debe aprobarlo.
 - Las notificaciones son contadores en el panel (sin sonido).
 
+## Rockola automática
+Las canciones de los clientes entran directo a la cola, sin aprobación (siguen costando los créditos configurados). En **Solicitudes musicales en tiempo real** el administrador puede eliminar, saltar, adelantar ("Reproducir ahora" la deja como la siguiente), ver el historial, manejar la lista del DJ automático y las promociones de la TV. Sin solicitudes, el DJ automático usa su lista o repasa lo ya pedido. El cliente ve el estado en **Mis solicitudes** (también en `/cliente`).
+
 ## Pantalla TV
 Abre `/tv` en el televisor o computador conectado por HDMI y pulsa **Iniciar pantalla** (los navegadores exigen ese toque para permitir sonido y pantalla completa). Es pública y solo muestra el video, la canción actual y la siguiente. Pasa sola a la siguiente canción. Desde el panel, en **Fila de canciones**, puedes poner una canción ahora, pausar o saltar. No inicies sesión de administrador en el televisor.
 
