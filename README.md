@@ -87,3 +87,9 @@ electrónica** (la integración con un proveedor autorizado por la DIAN está pe
 JUGAR → Ruleta Loca. El servidor elige el segmento y la pantalla gira hasta él. Se configura en `/admin` →
 Juegos y concursos → **Configurar la Ruleta Loca**: retos, categorías, colores, nombre y premios (con tope diario,
 máximo uno por mesa al día y código de verificación; márcalos como ENTREGADO al entregarlos).
+
+## Género musical automático
+En `/admin` → **Género musical automático** se elige qué suena cuando no hay solicitudes (15 géneros, Crossover y Todos).
+El cambio entra en la siguiente canción. Las canciones se buscan en YouTube, solo videos públicos, insertables y disponibles
+en Colombia, y quedan guardadas por género: se renuevan cada 3 días, con máximo 40 búsquedas diarias. Si YouTube falla,
+sigue sonando lo guardado y, si no hay nada, la lista del DJ. Un video automático que no se pueda reproducir se salta solo.

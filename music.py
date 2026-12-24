@@ -1,5 +1,6 @@
 """Historial musical, DJ automático, lista automática y promociones de la TV."""
 import random, re, time
+import radio
 
 def setup(c):
  c.executescript('''CREATE TABLE IF NOT EXISTS music_log(id INTEGER PRIMARY KEY AUTOINCREMENT,request INTEGER,title TEXT NOT NULL,mesa TEXT NOT NULL,action TEXT NOT NULL,actor TEXT NOT NULL,created INTEGER NOT NULL);
@@ -29,14 +30,19 @@ def first(c,rid):
 def pick(c):
  """Cuando no hay solicitudes, elige una canción para el DJ automático."""
  if not on(c,'autodj'): return None
- songs=rows(c,'SELECT video,title,artist,thumb,seconds FROM auto_songs WHERE video NOT IN (SELECT video FROM blocked)')
+ # Primero el género elegido; si aún no hay canciones guardadas, la lista de siempre para no quedar en silencio.
+ songs,genre=radio.songs(c)
+ if not songs: songs=rows(c,'SELECT video,title,artist,thumb,seconds FROM auto_songs WHERE video NOT IN (SELECT video FROM blocked)')
  # Sin lista propia, repasa lo que ya pidieron los clientes.
  if not songs: songs=rows(c,"SELECT video,MAX(title) AS title,MAX(artist) AS artist,MAX(thumb) AS thumb,MAX(seconds) AS seconds FROM requests WHERE status='done' AND phone IS NOT NULL AND video NOT IN (SELECT video FROM blocked) GROUP BY video")
  if not songs: return None
  recent=[r['video'] for r in c.execute("SELECT r.video FROM music_log l JOIN requests r ON r.id=l.request WHERE l.action='reproducida' ORDER BY l.id DESC LIMIT ?",(max(1,len(songs)//2),))]
  options=[s for s in songs if s['video'] not in recent] or [s for s in songs if s['video']!=(recent or [''])[0]] or songs
+ # Evita dos seguidas del mismo artista cuando hay de dónde escoger.
+ before=c.execute("SELECT r.artist FROM music_log l JOIN requests r ON r.id=l.request WHERE l.action='reproducida' ORDER BY l.id DESC LIMIT 1").fetchone()
+ if before and before['artist']: options=[s for s in options if s['artist']!=before['artist']] or options
  s=random.choice(options)
- return c.execute("INSERT INTO requests(video,title,thumb,mesa,status,created,seconds,artist) VALUES(?,?,?,'DJ','queued',?,?,?)",(s['video'],s['title'],s['thumb'],int(time.time()),s['seconds'],s['artist'])).lastrowid
+ return c.execute("INSERT INTO requests(video,title,thumb,mesa,status,created,seconds,artist,genre) VALUES(?,?,?,'DJ','queued',?,?,?,?)",(s['video'],s['title'],s['thumb'],int(time.time()),s['seconds'],s['artist'],genre)).lastrowid
 
 def move(c,rid,step):
  """Sube (-1) o baja (1) un puesto. No mezcla las del administrador con las de los clientes."""
@@ -57,7 +63,7 @@ def mine(c,phone):
  return data
 
 def panel(c):
- queue=rows(c,"SELECT r.id,r.title,r.artist,r.mesa,r.status,r.created,r.dedication,r.priority,u.name,r.phone FROM requests r LEFT JOIN customers u ON u.phone=r.phone WHERE r.status IN ('playing','queued') ORDER BY r.status='playing' DESC,r.priority DESC,COALESCE(r.pos,r.id),r.id")
+ queue=rows(c,"SELECT r.id,r.title,r.artist,r.genre,r.mesa,r.status,r.created,r.dedication,r.priority,u.name,r.phone FROM requests r LEFT JOIN customers u ON u.phone=r.phone WHERE r.status IN ('playing','queued') ORDER BY r.status='playing' DESC,r.priority DESC,COALESCE(r.pos,r.id),r.id")
  n=0
  for x in queue:
   if x['status']=='queued': n+=1; x['position']=n

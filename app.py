@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta
+import party, music, catalog, chat, pos, ruleta, radio
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -41,7 +41,7 @@ with db() as c:
  c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
  # Sin datos personales: sirve para comprobar en los registros que la base persiste.
  print('Base de datos:',DB,'| creada:',c.execute("SELECT value FROM settings WHERE key='installed'").fetchone()[0],'| clientes:',c.execute('SELECT COUNT(*) FROM customers').fetchone()[0],flush=True)
-with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c)
+with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); radio.setup(c)
 def daily_backup():
  while True:
   try: pos.backup(DB)
@@ -163,9 +163,26 @@ def tv_state():
  with db() as c:
   c.execute('BEGIN IMMEDIATE')
   if not setting(c,'current'): nextsong(c)
-  cur=c.execute("SELECT id,video,title,artist,thumb,mesa,dedication FROM requests WHERE id=? AND status='playing'",(setting(c,'current') or 0,)).fetchone()
+  cur=c.execute("SELECT id,video,title,artist,thumb,mesa,genre,dedication FROM requests WHERE id=? AND status='playing'",(setting(c,'current') or 0,)).fetchone()
   queue=rows(c,"SELECT id,title,artist,thumb,mesa,priority FROM requests WHERE status='queued' ORDER BY "+music.ORDER) if music.on(c,'show_next') else None
-  return {'room':setting(c,'room'),'paused':setting(c,'paused')=='1','current':clean(cur),'next':queue[0]['title'] if queue else None,'queue':queue,'promos':[r['text'] for r in c.execute('SELECT text FROM promos ORDER BY id')],'contest':party.contest(c,public=True),'ranking':party.ranking(c)[:3] if party.flags(c)['on'] else []}
+  return {'room':setting(c,'room'),'paused':setting(c,'paused')=='1','current':clean(cur),'next':queue[0]['title'] if queue else None,'queue':queue,'auto':radio.info(c),'promos':[r['text'] for r in c.execute('SELECT text FROM promos ORDER BY id')],'contest':party.contest(c,public=True),'ranking':party.ranking(c)[:3] if party.flags(c)['on'] else []}
+def kick():
+ # Si todo estaba en silencio, arranca apenas hay música lista.
+ with db() as c:
+  c.execute('BEGIN IMMEDIATE')
+  if not setting(c,'current'): nextsong(c)
+broken=[]
+def tv_broken(rid):
+ # YouTube no pudo mostrar un video automático: se salta. Con tope, porque la TV es pública; las solicitudes no se tocan.
+ now=time.time()
+ with db() as c:
+  c.execute('BEGIN IMMEDIATE')
+  r=c.execute("SELECT video,started FROM requests WHERE id=? AND mesa='DJ' AND status='playing'",(rid,)).fetchone()
+  if not r or setting(c,'current')!=str(rid) or now-r['started']<3: return False
+  broken[:]=[t for t in broken if now-t<600]
+  if len(broken)>=5: return False
+  broken.append(now); radio.strike(c,r['video']); stop(c,'skipped','no disponible en YouTube','sistema')
+ return True
 def tv_ended(rid):
  # La TV es pública: solo se acepta el final si ya pasó la duración real del video.
  with db() as c: r=c.execute("SELECT video,seconds,started FROM requests WHERE id=? AND status='playing'",(rid,)).fetchone()
@@ -254,8 +271,8 @@ class Handler(BaseHTTPRequestHandler):
     if d and d['active']:
      u=c.execute('SELECT name,blocked,mesa FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
      me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'credits':balance(c,d['phone']) if ok else None}
-    queue=rows(c,"SELECT id,video,title,artist,thumb,mesa,status,priority FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER)
-    data={'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'show_next':music.on(c,'show_next'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
+    queue=rows(c,"SELECT id,video,title,artist,thumb,mesa,genre,status,priority FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER)
+    data={'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
      one=lambda sql:c.execute(sql).fetchone()[0]
      data['pendingOrders']=one("SELECT COUNT(*) FROM orders WHERE status='pending'")
@@ -278,6 +295,10 @@ class Handler(BaseHTTPRequestHandler):
     if not d or not d['active'] or d['status']!='ok': return self.send(401,{'error':'Ingresa con tu número.'})
     items=music.mine(c,d['phone'])
    return self.send(200,{'items':items})
+  if p=='/api/admin/genre':
+   if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
+   with db() as c: data=radio.panel(c,KEY)
+   return self.send(200,data)
   if p=='/api/admin/music':
    if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
    with db() as c: data=music.panel(c)
@@ -381,7 +402,8 @@ class Handler(BaseHTTPRequestHandler):
    except pos.Stop as e: return self.send(e.status,{'error':str(e)})
    return self.send(200,{'ok':True,'total':total})
   if p=='/api/tv/ended':
-   return self.send(200,{'advanced':tv_ended(d.get('id') if type(d.get('id')) is int else 0)})
+   rid=d.get('id') if type(d.get('id')) is int else 0
+   return self.send(200,{'advanced':(d.get('error') is True and tv_broken(rid)) or tv_ended(rid)})
   if p=='/api/admin/play':
    if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
    video=str(d.get('video','')); mode=d.get('mode','next')
@@ -390,6 +412,11 @@ class Handler(BaseHTTPRequestHandler):
    except Exception as e: return self.send(502,{'error':youtube_error(e)})
    if not info: return self.send(400,{'error':'Video no disponible para insertar.'})
    with db() as c: result=admin_song(c,video,info,mode)
+   return self.send(*result)
+  if p=='/api/admin/genre':
+   if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
+   with db() as c: c.execute('BEGIN IMMEDIATE'); result=radio.admin(c,d)
+   if result[0]==200: radio.wake.set(); kick()
    return self.send(*result)
   if p=='/api/admin/catalog':
    if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
@@ -649,5 +676,6 @@ class Handler(BaseHTTPRequestHandler):
    else: return self.send(404,{'error':'No encontrado'})
   return self.send(200,{'ok':True})
 if __name__=='__main__':
+ radio.start(db,KEY,music.artist,youtube_error,kick)
  print('TuRockola: http://localhost:'+os.environ.get('PORT','8000'),flush=True)
  ThreadingHTTPServer(('0.0.0.0',int(os.environ.get('PORT','8000'))),Handler).serve_forever()
