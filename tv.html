@@ -1,4 +1,4 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TuRockola TV</title><link rel="icon" href="/logo.jpg"><style>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NEBULA CLUB BAR TV</title><link rel="icon" href="/logo.jpg"><style>
 html,body{margin:0;height:100%;background:#000;color:#fff;font:2.2vmin system-ui,sans-serif;overflow:hidden}[hidden]{display:none!important}
 #stage{display:flex;flex-direction:column;height:100%}#video{flex:1;min-height:0;position:relative}#video>*{position:absolute;top:0;left:0;width:100%;height:100%;border:0}
 #bar{display:flex;align-items:center;gap:2vmin;padding:1.2vmin 2vmin;background:#161022}#bar div{flex:1;min-width:0}#promo{color:#ffd166;font-weight:700}.fade{animation:fade .8s ease}@keyframes fade{from{opacity:0;transform:translateY(1vmin)}}#dedication{color:#ff9bd6}#wait .promo{font-size:1.6em;color:#ffd166}#title,#next{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#title{font-weight:700;font-size:1.3em}#next{color:#bdb2d6}
@@ -8,7 +8,7 @@ button{font:inherit;border:0;border-radius:1.5vmin;padding:1.5vmin 3vmin;color:#
 h1{margin:0;font-size:6vmin;background:linear-gradient(90deg,#ffb86b,#ff6ec7,#9b8cff);-webkit-background-clip:text;background-clip:text;color:transparent}
 </style></head><body>
 <div id="stage"><div id="video"><div id="player"></div></div><div id="bar"><div><div id="title"></div><div id="dedication"></div><div id="next"></div><div id="promo"></div></div><button id="fs">⛶ Pantalla completa</button></div></div>
-<div id="wait" class="full"><img class="brandlogo" src="/logo.jpg" alt="Nebula Club Bar"><h1>TUROCKOLA</h1><div id="room"></div><div id="hint">Pide tu canción desde tu celular</div><div class="promo" id="waitPromo"></div><button id="start">▶ Iniciar pantalla</button></div>
+<div id="wait" class="full"><img class="brandlogo" src="/logo.jpg" alt="Nebula Club Bar"><h1>NEBULA CLUB BAR</h1><div id="room"></div><div id="hint">Pide tu canción desde tu celular</div><div class="promo" id="waitPromo"></div><button id="start">▶ Iniciar pantalla</button></div>
 <script>
 var $=function(id){return document.getElementById(id)},state=null,player=null,ready=false,started=false,loaded=0,reported=0,timer=null;
 function full(){var e=document.documentElement,f=e.requestFullscreen||e.webkitRequestFullscreen;if(document.fullscreenElement||document.webkitFullscreenElement){(document.exitFullscreen||document.webkitExitFullscreen).call(document)}else if(f){f.call(e)}}
@@ -20,7 +20,7 @@ function notices(){var s=state||{},list=(s.promos||[]).map(function(p){return '�
  if(s.ranking&&s.ranking.length)list.push('🏆 Juegos · '+s.ranking.map(function(x){return 'Mesa '+x.mesa+': '+x.points}).join('  ·  '));return list}
 function promo(){var p=notices(),t=p.length?p[turn%p.length]:'';if(t===shown)return;shown=t;['promo','waitPromo'].forEach(function(id){var e=$(id);e.textContent=t;e.className=e.className.replace(' fade','');void e.offsetWidth;e.className+=' fade'})}
 setInterval(function(){turn++;promo()},8000);
-function paint(){if(!state)return;var x=state.current;$('room').textContent=state.room;$('wait').hidden=started&&!!x;
+function paint(){if(!state)return;var x=state.current;$('room').textContent=/^(turockola|nebula)/i.test(state.room)?'':state.room;$('wait').hidden=started&&!!x;
  $('title').textContent=x?(state.paused?'⏸ ':'♫ ')+x.title:'';$('dedication').textContent=x&&x.dedication?'💌 '+x.dedication:'';$('next').textContent=state.next?'Sigue: '+state.next:'';
  promo();if(!started||!ready)return;
  if(!x){if(loaded){player.stopVideo();loaded=0}return}
