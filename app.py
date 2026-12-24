@@ -357,7 +357,8 @@ class Handler(BaseHTTPRequestHandler):
   if p.startswith('/api/party/'):
    with db() as c: result=party.post(self,c,p,d)
    return self.send(*result)
-  if p in ('/api/register','/api/enter'):
+  if p in ('/api/access','/api/register','/api/enter'):
+   # access: botón único; registra si el número es nuevo, si no, entra.
    register=p=='/api/register'
    phone=phone_number(d.get('phone','')); name=full_name(d.get('name',''))
    if not phone: return self.send(400,{'error':'Escribe un número de celular válido, por ejemplo 300 123 4567.'})
@@ -374,8 +375,9 @@ class Handler(BaseHTTPRequestHandler):
     c.execute('BEGIN IMMEDIATE')
     old=self.device(c)
     user=c.execute('SELECT name FROM customers WHERE phone=?',(phone,)).fetchone()
-    if not user and not register: return self.send(404,{'error':'Ese número no está registrado. Toca Registrarme.'})
-    if old and old['phone']==phone:
+    if not user and p=='/api/enter': return self.send(404,{'error':'Ese número no está registrado.'})
+    if not user and not name: return self.send(400,{'error':'Es tu primera vez: escribe también tu nombre.'})
+    if user and old and old['phone']==phone:
      # Este celular ya estaba vinculado: vuelve a entrar sin aprobación.
      c.execute('UPDATE devices SET active=1 WHERE id=?',(old['id'],))
      if name and old['status']=='ok' and not user['name']: c.execute('UPDATE customers SET name=? WHERE phone=?',(name,phone))

@@ -3,7 +3,7 @@
 Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fila compartida, aprobación y bloqueo, acceso administrador, reproductor y base SQLite. Un establecimiento por instalación. Incluye créditos por número de WhatsApp cargados por el administrador. No incluye pagos en línea ni facturación. Requiere Python 3.10+ y conexión a internet. No hay contraseña predeterminada.
 
 ## Menús
-**Clientes** (dirección principal): registro con nombre, celular y mesa; ingreso con celular y mesa, sin contraseña ni códigos. Buscar y solicitar canciones, ver lo que suena, mi lista, populares, créditos, historial de consumo y **Solicitar atención**: Misma tanda, Servicio, Cuenta, Limpieza y Otra.
+**Clientes** (dirección principal): un solo botón REGISTRO / ENTRAR, sin contraseña ni códigos; menú Pedir servicios, Jugar y Pedir canciones. Buscar y solicitar canciones, ver lo que suena, mi lista, populares, créditos, historial de consumo y **Solicitar atención**: Misma tanda, Servicio, Cuenta, Limpieza y Otra.
 
 **Administrador** (botón "Administrador" o `/admin`): solo la contraseña `ADMIN_PASSWORD`. Resumen, clientes, registro, mesas, entregar y retirar créditos, movimientos, solicitudes, pedidos, costo por canción, bloqueo, estadísticas, configuración, fila y reproductor.
 
@@ -60,3 +60,8 @@ La API no concede derechos de ejecución pública ni autorización comercial de 
 
 ## Celulares y PC
 La interfaz web se adapta a pantallas pequeñas y grandes. No requiere instalar una app en el celular. Para acceder desde otros equipos usa la IP local del PC y el puerto 8000 en la misma red; para acceso desde otras redes se requiere alojamiento HTTPS. El reproductor debe mantenerse abierto en un equipo autorizado.
+
+## Entrada de clientes
+Un solo botón **REGISTRO / ENTRAR**. El número de celular identifica al cliente (no hay cuentas repetidas).
+La primera vez pide nombre; después basta celular y mesa. Si el cliente entra desde otro celular o borra los datos
+del navegador, el administrador debe aprobarlo en /admin.
