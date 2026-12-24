@@ -38,6 +38,7 @@ def yt_message(code,reason):
  if r in ('api_key_invalid','keyinvalid','keyexpired','api_key_expired'): return 502,'La clave de YouTube no es válida o venció.'
  if r in ('accessnotconfigured','service_disabled'): return 502,'YouTube Data API v3 no está habilitada en el proyecto de Google de esta clave.'
  if r.startswith('api_key_') or r=='iprefererblocked': return 502,'Las restricciones de la clave de YouTube bloquean este servidor.'
+ if code==401: return 502,'El valor configurado no es una clave de API que YouTube acepte. Crea una clave de API estándar (empieza por AIza).'
  if code==400: return 502,'YouTube rechazó la consulta (error 400). Revisa la clave.'
  if code==403: return 502,'YouTube negó el acceso (error 403). Revisa la clave y sus permisos.'
  return 502,'YouTube no respondió correctamente. Intenta de nuevo.'
