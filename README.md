@@ -5,7 +5,7 @@ Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fi
 ## Menús
 **Clientes** (dirección principal): registro con nombre, celular y mesa; ingreso con celular y mesa, sin contraseña ni códigos. Buscar y solicitar canciones, ver lo que suena, mi lista, populares, créditos, historial de consumo y **Solicitar atención**: Misma tanda, Servicio, Cuenta, Limpieza y Otra.
 
-**Administrador** (botón "Administrador" o `/admin`): usuario `ADMIN_USER` (si no se configura, `admin`) y contraseña `ADMIN_PASSWORD`. Resumen, clientes, registro, mesas, entregar y retirar créditos, movimientos, solicitudes, pedidos, costo por canción, bloqueo, estadísticas, configuración, fila y reproductor.
+**Administrador** (botón "Administrador" o `/admin`): solo la contraseña `ADMIN_PASSWORD`. Resumen, clientes, registro, mesas, entregar y retirar créditos, movimientos, solicitudes, pedidos, costo por canción, bloqueo, estadísticas, configuración, fila y reproductor.
 
 - El primer pedido de cada mesa se anota en el panel. Misma tanda repite el último confirmado (máximo 12 horas), no cobra y no se confirma sola.
 - Al irse los clientes usa **Liberar mesa**, para que los siguientes no repitan su pedido.
@@ -31,7 +31,7 @@ $env:YOUTUBE_API_KEY='tu-clave-api'
 py app.py
 ```
 4. Abre http://localhost:8000 . Para una prueba en la misma red Wi-Fi, usa http://IP-LOCAL-DEL-PC:8000 desde los celulares, si el firewall lo permite. No expongas este servidor de prueba directamente a internet.
-5. Entra en http://localhost:8000/admin con usuario y contraseña. Abre Reproductor en el equipo conectado al sonido, activa el reproductor e inicia la fila. El navegador puede requerir pulsar reproducir. Los clientes se registran y buscan por nombre. Las solicitudes requieren aprobación por defecto.
+5. Entra en http://localhost:8000/admin con la contraseña. Abre Reproductor en el equipo conectado al sonido, activa el reproductor e inicia la fila. El navegador puede requerir pulsar reproducir. Los clientes se registran y buscan por nombre. Las solicitudes requieren aprobación por defecto.
 
 ## Publicación
 Para acceso desde internet necesitas un servidor con Python, almacenamiento persistente para DB_PATH, dominio y HTTPS mediante un proxy inverso. Configura ADMIN_PASSWORD, YOUTUBE_API_KEY, COOKIE_SECURE=1 y PORT como variables de entorno. El servidor incluido es una base de prototipo, no un servicio endurecido para producción: antes de comercializar, migrar a un servidor de aplicación de producción, añadir protección antiabuso, gestión de secretos, copias de seguridad, monitorización y controles de acceso por establecimiento. Las sesiones duran 12 horas. La clave se mantiene en el servidor. El acceso por IP detrás de un proxy comparte límites de búsqueda e inicio de sesión; configura correctamente la protección de tráfico en el proxy.

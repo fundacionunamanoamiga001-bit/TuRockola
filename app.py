@@ -7,7 +7,6 @@ ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
 PASSWORD=os.environ.get('ADMIN_PASSWORD','')
-ADMIN_USER=os.environ.get('ADMIN_USER','admin').strip().lower() or 'admin'
 SECURE=os.environ.get('COOKIE_SECURE','0')=='1'
 if len(PASSWORD)<8: raise SystemExit('Configura ADMIN_PASSWORD con al menos 8 caracteres.')
 def db():
@@ -290,9 +289,8 @@ class Handler(BaseHTTPRequestHandler):
    with lock:
     a=[t for t in attempts.get(ip,[]) if now-t<300]; attempts[ip]=a
     if len(a)>=10: return self.send(429,{'error':'Espera cinco minutos.'})
-    user_ok=hmac.compare_digest(str(d.get('user','')).strip().lower().encode(),ADMIN_USER.encode())
-    if not hmac.compare_digest(str(d.get('password','')).encode(),PASSWORD.encode()) or not user_ok:
-     a.append(now); return self.send(403,{'error':'Usuario o contraseña incorrectos'})
+    if not hmac.compare_digest(str(d.get('password','')).encode(),PASSWORD.encode()):
+     a.append(now); return self.send(403,{'error':'Contraseña incorrecta'})
     attempts.pop(ip,None)
    token=secrets.token_urlsafe(32)
    with db() as c:
