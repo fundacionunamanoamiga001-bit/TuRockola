@@ -8,6 +8,7 @@ def setup(c):
  columns=[r['name'] for r in c.execute('PRAGMA table_info(requests)')]
  if 'artist' not in columns: c.execute("ALTER TABLE requests ADD COLUMN artist TEXT NOT NULL DEFAULT ''")
  if 'dedication' not in columns: c.execute("ALTER TABLE requests ADD COLUMN dedication TEXT NOT NULL DEFAULT ''")
+ if 'priority' not in columns: c.execute('ALTER TABLE requests ADD COLUMN priority INTEGER NOT NULL DEFAULT 0')
  if 'pos' not in columns: c.execute('ALTER TABLE requests ADD COLUMN pos INTEGER')
  c.execute("INSERT OR IGNORE INTO settings VALUES('autodj','1')")
  c.execute("INSERT OR IGNORE INTO settings VALUES('show_next','1')")
@@ -15,7 +16,8 @@ def setup(c):
  c.execute("UPDATE settings SET value='0' WHERE key='approval'")
  c.execute("UPDATE requests SET status='queued' WHERE status='pending'")
 
-ORDER='COALESCE(pos,id),id'
+# Primero lo que elige el administrador; después los clientes en orden de llegada.
+ORDER='priority DESC,COALESCE(pos,id),id'
 def rows(c,sql,*a): return [dict(r) for r in c.execute(sql,a)]
 def on(c,key): return c.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone()[0]=='1'
 def artist(channel): return re.sub(r'(\s*-\s*Topic|\s*VEVO|VEVO)$','',str(channel)).strip()[:80]
@@ -43,7 +45,7 @@ def mine(c,phone):
  return data
 
 def panel(c):
- queue=rows(c,"SELECT r.id,r.title,r.artist,r.mesa,r.status,r.created,r.dedication,u.name,r.phone FROM requests r LEFT JOIN customers u ON u.phone=r.phone WHERE r.status IN ('playing','queued') ORDER BY r.status='playing' DESC,COALESCE(r.pos,r.id),r.id")
+ queue=rows(c,"SELECT r.id,r.title,r.artist,r.mesa,r.status,r.created,r.dedication,r.priority,u.name,r.phone FROM requests r LEFT JOIN customers u ON u.phone=r.phone WHERE r.status IN ('playing','queued') ORDER BY r.status='playing' DESC,r.priority DESC,COALESCE(r.pos,r.id),r.id")
  n=0
  for x in queue:
   if x['status']=='queued': n+=1; x['position']=n

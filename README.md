@@ -12,6 +12,9 @@ Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fi
 - El celular queda vinculado al número. Desde otro equipo, el administrador debe aprobarlo.
 - Las notificaciones son contadores en el panel (sin sonido).
 
+## Música del administrador
+Orden de reproducción: 1) lo que elige el administrador, 2) clientes por llegada, 3) DJ automático. **Reproducir ahora** pone la canción de primera (suena al terminar la actual), **Agregar a prioridad** la suma detrás de las otras del administrador y **Reemplazar** corta la actual; si era de un cliente, vuelve a la cola y suena completa después.
+
 ## Tres direcciones
 - `/cliente`: celulares. No incluye el panel ni el enlace de administrador.
 - `/admin`: panel privado con contraseña.
