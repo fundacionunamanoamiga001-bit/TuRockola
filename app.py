@@ -22,10 +22,11 @@ with db() as c:
  c.executescript('''CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY AUTOINCREMENT,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,mesa TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,expires INTEGER); CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE IF NOT EXISTS blocked(video TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS customers(phone TEXT PRIMARY KEY,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY AUTOINCREMENT,token TEXT UNIQUE NOT NULL,phone TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS credits(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT NOT NULL,delta INTEGER NOT NULL,reason TEXT NOT NULL,request INTEGER,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS favorites(phone TEXT NOT NULL,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,PRIMARY KEY(phone,video)); CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT,mesa TEXT NOT NULL,items TEXT NOT NULL,status TEXT NOT NULL,origin TEXT NOT NULL,phone TEXT,created INTEGER NOT NULL,accepted INTEGER,closed INTEGER); CREATE TABLE IF NOT EXISTS services(id INTEGER PRIMARY KEY AUTOINCREMENT,mesa TEXT NOT NULL,status TEXT NOT NULL,phone TEXT,created INTEGER NOT NULL,closed INTEGER); CREATE TABLE IF NOT EXISTS tables(mesa TEXT PRIMARY KEY,last_order INTEGER NOT NULL);''')
  # Bases creadas antes de los créditos: se agrega la columna sin borrar datos.
  if 'phone' not in [r['name'] for r in c.execute('PRAGMA table_info(requests)')]: c.execute('ALTER TABLE requests ADD COLUMN phone TEXT')
- for table,column,kind in (('customers','name',"TEXT NOT NULL DEFAULT ''"),('customers','blocked','INTEGER NOT NULL DEFAULT 0'),('devices','active','INTEGER NOT NULL DEFAULT 1'),('customers','mesa',"TEXT NOT NULL DEFAULT ''"),('services','kind',"TEXT NOT NULL DEFAULT 'servicio'"),('services','message',"TEXT NOT NULL DEFAULT ''")):
+ for table,column,kind in (('customers','name',"TEXT NOT NULL DEFAULT ''"),('customers','blocked','INTEGER NOT NULL DEFAULT 0'),('devices','active','INTEGER NOT NULL DEFAULT 1'),('customers','mesa',"TEXT NOT NULL DEFAULT ''"),('services','kind',"TEXT NOT NULL DEFAULT 'servicio'"),('services','message',"TEXT NOT NULL DEFAULT ''"),('requests','seconds','INTEGER NOT NULL DEFAULT 0'),('requests','started','INTEGER NOT NULL DEFAULT 0')):
   if column not in [r['name'] for r in c.execute('PRAGMA table_info(%s)'%table)]: c.execute('ALTER TABLE %s ADD COLUMN %s %s'%(table,column,kind))
  c.execute("INSERT OR IGNORE INTO settings VALUES('cost','1')")
  c.execute("INSERT OR IGNORE INTO settings VALUES('contact','')")
+ c.execute("INSERT OR IGNORE INTO settings VALUES('paused','0')")
  c.execute("INSERT OR IGNORE INTO settings VALUES('current','')")
  c.execute("INSERT OR IGNORE INTO settings VALUES('approval','1')")
  c.execute("INSERT OR IGNORE INTO settings VALUES('room','TuRockola')")
@@ -55,10 +56,19 @@ def refund(c,where,value):
 def setting(c,k): return c.execute('SELECT value FROM settings WHERE key=?',(k,)).fetchone()[0]
 def setval(c,k,v): c.execute('UPDATE settings SET value=? WHERE key=?',(v,k))
 def clean(row): return dict(row) if row else None
+def play(c,rid):
+ c.execute("UPDATE requests SET status='playing',started=? WHERE id=?",(int(time.time()),rid)); setval(c,'current',str(rid)); setval(c,'paused','0')
+def video_info(video):
+ q=urllib.parse.urlencode({'part':'snippet,status,contentDetails','id':video,'key':KEY})
+ with urllib.request.urlopen('https://www.googleapis.com/youtube/v3/videos?'+q,timeout=12) as r: items=json.load(r).get('items',[])
+ if not items or not items[0]['status'].get('embeddable'): return None
+ x=items[0]['snippet']; m=re.fullmatch(r'P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?',items[0].get('contentDetails',{}).get('duration','') or 'PT0S')
+ d,h,mi,sec=(int(v or 0) for v in m.groups()) if m else (0,0,0,0)
+ return {'title':x['title'][:250],'thumb':x['thumbnails'].get('medium',{}).get('url',''),'seconds':d*86400+h*3600+mi*60+sec}
 def nextsong(c):
  r=c.execute("SELECT id FROM requests WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
  if r:
-  c.execute("UPDATE requests SET status='playing' WHERE id=?",(r['id'],)); setval(c,'current',str(r['id']))
+  play(c,r['id'])
  else: setval(c,'current','')
 def advance(c):
  cur=setting(c,'current')
@@ -99,6 +109,30 @@ def yt(q):
  p=urllib.parse.urlencode({'part':'snippet','type':'video','videoEmbeddable':'true','videoSyndicated':'true','maxResults':15,'q':q,'key':KEY})
  with urllib.request.urlopen('https://www.googleapis.com/youtube/v3/search?'+p,timeout=12) as r: data=json.load(r)
  return [{'video':x['id']['videoId'],'title':x['snippet']['title'],'thumb':x['snippet']['thumbnails'].get('medium',{}).get('url','')} for x in data.get('items',[]) if 'videoId' in x.get('id',{})]
+tv_slots=threading.Semaphore(20)
+def tv_state():
+ # Solo datos de reproducción: nada de clientes, mesas, créditos ni claves.
+ with db() as c:
+  c.execute('BEGIN IMMEDIATE')
+  if not setting(c,'current'): nextsong(c)
+  cur=c.execute("SELECT id,video,title FROM requests WHERE id=? AND status='playing'",(setting(c,'current') or 0,)).fetchone()
+  nxt=c.execute("SELECT title FROM requests WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
+  return {'room':setting(c,'room'),'paused':setting(c,'paused')=='1','current':clean(cur),'next':nxt['title'] if nxt else None}
+def tv_ended(rid):
+ # La TV es pública: solo se acepta el final si ya pasó la duración real del video.
+ with db() as c: r=c.execute("SELECT video,seconds,started FROM requests WHERE id=? AND status='playing'",(rid,)).fetchone()
+ if not r: return False
+ seconds=r['seconds']
+ if not seconds:
+  try: seconds=(video_info(r['video']) or {}).get('seconds',0)
+  except Exception as e: youtube_error(e); return False
+  with db() as c: c.execute('UPDATE requests SET seconds=? WHERE id=?',(seconds,rid))
+ if not seconds or time.time()-r['started']<seconds-5: return False
+ with db() as c:
+  c.execute('BEGIN IMMEDIATE')
+  if setting(c,'current')!=str(rid): return False
+  advance(c)
+ return True
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a): pass
  def send(self,status,data,ctype='application/json; charset=utf-8',cookie=None):
@@ -120,8 +154,24 @@ class Handler(BaseHTTPRequestHandler):
    ck=SimpleCookie(self.headers.get('Cookie','')); token=ck['session'].value
    with db() as c: return bool(c.execute('SELECT 1 FROM sessions WHERE token=? AND expires>?',(token,int(time.time()))).fetchone())
   except (KeyError,ValueError): return False
+ def tv_events(self):
+  if not tv_slots.acquire(blocking=False): return self.send(503,{'error':'Demasiadas pantallas conectadas.'})
+  try:
+   self.send_response(200); self.send_header('Content-Type','text/event-stream; charset=utf-8'); self.send_header('Cache-Control','no-store'); self.send_header('X-Accel-Buffering','no'); self.end_headers()
+   last=None; quiet=0
+   # La conexión se renueva cada 10 minutos; el navegador reconecta solo.
+   for _ in range(600):
+    data=json.dumps(tv_state(),ensure_ascii=False)
+    if data!=last: self.wfile.write(('data: '+data+'\n\n').encode()); last=data; quiet=0
+    elif quiet>=15: self.wfile.write(b': ok\n\n'); quiet=0
+    self.wfile.flush(); time.sleep(1); quiet+=1
+  except (BrokenPipeError,ConnectionResetError): pass
+  finally: tv_slots.release()
  def do_GET(self):
   u=urllib.parse.urlparse(self.path); p=u.path; args=urllib.parse.parse_qs(u.query)
+  if p=='/tv': return self.send(200,(ROOT/'tv.html').read_bytes(),'text/html; charset=utf-8')
+  if p=='/api/tv/state': return self.send(200,tv_state())
+  if p=='/api/tv/events': return self.tv_events()
   if p in ('/','/admin','/player'):
    return self.send(200,(ROOT/'index.html').read_bytes(),'text/html; charset=utf-8')
   if p=='/api/state':
@@ -132,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
      u=c.execute('SELECT name,blocked,mesa FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
      me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'credits':balance(c,d['phone']) if ok else None}
     queue=rows(c,"SELECT id,video,title,thumb,mesa,status FROM requests WHERE status IN ('queued','pending','playing') ORDER BY id")
-    data={'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':setting(c,'approval')=='1','cost':int(setting(c,'cost')),'current':setting(c,'current'),'requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
+    data={'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':setting(c,'approval')=='1','cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
      one=lambda sql:c.execute(sql).fetchone()[0]
      data['pendingOrders']=one("SELECT COUNT(*) FROM orders WHERE status='pending'")
@@ -205,6 +255,21 @@ class Handler(BaseHTTPRequestHandler):
    if n>8192 or n<0: raise ValueError()
    d=json.loads(self.rfile.read(n)); assert isinstance(d,dict)
   except Exception: return self.send(400,{'error':'Solicitud inválida'})
+  if p=='/api/tv/ended':
+   return self.send(200,{'advanced':tv_ended(d.get('id') if type(d.get('id')) is int else 0)})
+  if p=='/api/admin/play':
+   if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
+   video=str(d.get('video',''))
+   if not re.fullmatch(r'[A-Za-z0-9_-]{11}',video): return self.send(400,{'error':'Video inválido'})
+   try: info=video_info(video)
+   except Exception as e: return self.send(502,{'error':youtube_error(e)})
+   if not info: return self.send(400,{'error':'Video no disponible para insertar.'})
+   with db() as c:
+    c.execute('BEGIN IMMEDIATE')
+    cur=setting(c,'current')
+    if cur: c.execute("UPDATE requests SET status='done' WHERE id=?",(cur,))
+    play(c,c.execute("INSERT INTO requests(video,title,thumb,mesa,status,created,seconds) VALUES(?,?,?,'Barra','queued',?,?)",(video,info['title'],info['thumb'],int(time.time()),info['seconds'])).lastrowid)
+   return self.send(200,{'ok':True})
   if p.startswith('/api/party/'):
    with db() as c: result=party.post(self,c,p,d)
    return self.send(*result)
@@ -310,10 +375,9 @@ class Handler(BaseHTTPRequestHandler):
    if not KEY: return self.send(503,{'error':'Falta configurar YouTube.'})
    # Verify metadata and embedding availability on the server, not from client input.
    try:
-    query=urllib.parse.urlencode({'part':'snippet,status','id':video,'key':KEY})
-    with urllib.request.urlopen('https://www.googleapis.com/youtube/v3/videos?'+query,timeout=12) as r: items=json.load(r).get('items',[])
-    if not items or not items[0]['status'].get('embeddable'): return self.send(400,{'error':'Video no disponible para insertar.'})
-    x=items[0]['snippet']; title=x['title'][:250]; thumb=x['thumbnails'].get('medium',{}).get('url','')
+    info=video_info(video)
+    if not info: return self.send(400,{'error':'Video no disponible para insertar.'})
+    title,thumb=info['title'],info['thumb']
    except Exception as e: return self.send(502,{'error':youtube_error(e)})
    with db() as c:
     c.execute('BEGIN IMMEDIATE')
@@ -327,7 +391,7 @@ class Handler(BaseHTTPRequestHandler):
     cost=int(setting(c,'cost'))
     if not dev or not dev['active'] or dev['status']!='ok' or c.execute('SELECT blocked FROM customers WHERE phone=?',(dev['phone'],)).fetchone()[0]: return self.send(403,{'error':'Tu cuenta no puede pedir canciones ahora.'})
     if balance(c,dev['phone'])<cost: return self.send(402,{'error':'No tienes créditos. Pídelos al administrador.'})
-    rid=c.execute('INSERT INTO requests(video,title,thumb,mesa,status,created,phone) VALUES(?,?,?,?,?,?,?)',(video,title,thumb,mesa,status,int(time.time()),dev['phone'])).lastrowid
+    rid=c.execute('INSERT INTO requests(video,title,thumb,mesa,status,created,phone,seconds) VALUES(?,?,?,?,?,?,?,?)',(video,title,thumb,mesa,status,int(time.time()),dev['phone'],info['seconds'])).lastrowid
     if cost: movement(c,dev['phone'],-cost,'canción',rid)
    return self.send(200,{'ok':True,'status':status})
   if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
@@ -392,6 +456,10 @@ class Handler(BaseHTTPRequestHandler):
      c.execute('INSERT OR IGNORE INTO blocked VALUES(?)',(r['video'],)); refund(c,'video',r['video']); c.execute("UPDATE requests SET status='rejected' WHERE video=? AND status IN ('pending','queued')",(r['video'],))
      if str(r['id'])==cur: advance(c)
     elif action=='next': advance(c)
+    elif action=='pause': setval(c,'paused','0' if setting(c,'paused')=='1' else '1')
+    elif action=='play' and r and r['status'] in ('pending','queued'):
+     if cur: c.execute("UPDATE requests SET status='done' WHERE id=?",(cur,))
+     play(c,r['id'])
     elif action=='start' and not cur: nextsong(c)
     elif action=='finish' and str(rid)==cur and cur: advance(c)
     elif action=='priority' and r and r['status']=='queued':

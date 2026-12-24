@@ -12,6 +12,9 @@ Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fi
 - El celular queda vinculado al número. Desde otro equipo, el administrador debe aprobarlo.
 - Las notificaciones son contadores en el panel (sin sonido).
 
+## Pantalla TV
+Abre `/tv` en el televisor o computador conectado por HDMI y pulsa **Iniciar pantalla** (los navegadores exigen ese toque para permitir sonido y pantalla completa). Es pública y solo muestra el video, la canción actual y la siguiente. Pasa sola a la siguiente canción. Desde el panel, en **Fila de canciones**, puedes poner una canción ahora, pausar o saltar. No inicies sesión de administrador en el televisor.
+
 ## TuRockola Party
 El botón **🎮 JUEGOS** abre Trivia musical, Verdad o reto, Ruleta y Número secreto. Cada partida queda con la mesa del cliente. Trivia y Número secreto dan puntos (no se convierten en créditos). En el panel, **Juegos Party** permite activar o cerrar juegos, ajustar o reiniciar puntos, administrar actividades y ver partidas. **Liberar mesa** también pone en cero los puntos de esa mesa.
 
