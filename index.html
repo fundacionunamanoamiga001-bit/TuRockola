@@ -9,7 +9,7 @@ input{background:#140f22;color:#fff;width:100%;min-width:0}button.alt{background
 form{display:grid;gap:10px}.card{background:#1c1630e6;border:1px solid #3d3159;border-radius:20px;padding:16px;margin:12px 0}
 .menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}@media(min-width:650px){.menu{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .tile{position:relative;flex-direction:column;min-height:112px;border-radius:22px;font-size:16px;box-shadow:0 8px 20px #0006}.tile i{font-style:normal;font-size:38px;line-height:1}
-.c1{background:linear-gradient(135deg,#7c3aed,#4f46e5)}.c2{background:linear-gradient(135deg,#db2777,#9333ea)}.c3{background:linear-gradient(135deg,#ea580c,#db2777)}.c4{background:linear-gradient(135deg,#0891b2,#2563eb)}.c5{background:linear-gradient(135deg,#059669,#0891b2)}.c6{background:#4b4067}
+.c1{background:linear-gradient(135deg,#7c3aed,#4f46e5)}.c2{background:linear-gradient(135deg,#db2777,#9333ea)}.c3{background:linear-gradient(135deg,#ea580c,#db2777)}.c4{background:linear-gradient(135deg,#0891b2,#2563eb)}.c5{background:linear-gradient(135deg,#059669,#0891b2)}.c6{background:#4b4067}textarea{font:inherit;width:100%;border-radius:14px;border:1px solid #4a3b6b;background:#140f22;color:#fff;padding:12px}.huge{min-height:96px;font-size:22px}
 .badge{position:absolute;top:8px;right:8px;background:#ffd166;color:#1b1300;border-radius:20px;padding:2px 9px;font-size:13px}
 .item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid #3d3159;padding:12px 0}.item:last-child{border:0}.item img{width:88px;border-radius:10px}.name{flex:1;min-width:130px;overflow-wrap:anywhere}.name small{display:block;color:#bdb2d6}.item button{min-height:44px;font-size:14px;padding:8px 12px}
 .muted{color:#bdb2d6;font-size:14px}.hello{display:flex;justify-content:space-between;align-items:center;gap:10px}.big{font-size:34px;font-weight:800;color:#ffd166}
@@ -31,6 +31,9 @@ form{display:grid;gap:10px}.card{background:#1c1630e6;border:1px solid #3d3159;b
 <section id="history" class="card" hidden><h2 id="historyTitle"></h2><div id="historyItems"></div></section>
 <section id="contact" class="card" hidden><h2>💬 Contactar al administrador</h2><p id="contactText"></p><a class="btn" id="contactLink" target="_blank" rel="noopener">Escribir por WhatsApp</a></section>
 
+<section id="tanda" class="card" hidden><h2>🍻 Misma tanda</h2><p class="muted">Pide otra vez los mismos productos de tu mesa. El personal debe confirmarlo.</p><form id="tandaForm"><input id="tandaMesa" maxlength="24" placeholder="Tu mesa (ej. 5)" required><button class="huge">🍻 MISMA TANDA</button></form><div id="tandaItems"></div></section>
+<section id="service" class="card" hidden><h2>🛎️ Servicio</h2><p class="muted">Llama al personal a tu mesa.</p><form id="serviceForm"><input id="serviceMesa" maxlength="24" placeholder="Tu mesa (ej. 5)" required><button class="huge">🛎️ SERVICIO</button></form><div id="serviceItems"></div></section>
+<section id="orders" hidden><div class="card"><h2>🧾 Pedidos y servicio</h2><div id="openItems"></div></div><div class="card"><h2>Anotar pedido de una mesa</h2><form id="orderForm"><input id="orderMesa" maxlength="24" placeholder="Mesa" required><textarea id="orderText" rows="4" placeholder="Un producto por línea:&#10;4 Cerveza Águila&#10;1 Agua" required></textarea><button>Guardar pedido</button></form></div><div class="card"><h2>Historial</h2><div id="doneItems"></div></div></section>
 <section id="login" class="card" hidden><h2>🔒 Acceso administrador</h2><form id="loginForm"><input id="pass" type="password" placeholder="Contraseña" required autocomplete="current-password"><button>Entrar</button></form></section>
 <section id="admin" hidden><div id="waiting"></div><div class="menu" id="adminMenu"></div></section>
 <section id="clients" class="card" hidden><h2 id="clientsTitle"></h2><input id="filter" placeholder="Buscar por nombre o celular"><div id="clientItems"></div></section>
@@ -43,10 +46,10 @@ form{display:grid;gap:10px}.card{background:#1c1630e6;border:1px solid #3d3159;b
 <section id="queueBox" class="card" hidden><h2>Fila de canciones</h2><div id="queue"></div></section>
 </main>
 <script>
-const $=id=>document.getElementById(id);let state={},view='',player=null,active=false,last='',ready=false,refreshing=false,clients=[],mode='see';
+const $=id=>document.getElementById(id);let ordersTile,state={},view='',player=null,active=false,last='',ready=false,refreshing=false,clients=[],mode='see';
 // El cliente usa "/"; el administrador, "/admin" (o "/player" para el reproductor).
 const staff=location.pathname!=='/';
-const VIEWS=['welcome','register','enter','waitingView','home','search','list','credits','history','contact','login','admin','clients','newClient','cost','stats','config','control','play'];
+const VIEWS=['welcome','register','enter','waitingView','home','search','list','credits','history','contact','tanda','service','orders','login','admin','clients','newClient','cost','stats','config','control','play'];
 const msg=t=>{$('msg').textContent=t;if(t)$('msg').scrollIntoView({block:'nearest'})};
 async function api(path,data){let r=await fetch('/api/'+path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});let j=await r.json();if(!r.ok)throw Error(j.error||'Error');return j}
 async function run(fn){try{await fn()}catch(e){msg(e.message)}}
@@ -67,7 +70,7 @@ $('back').onclick=()=>run(()=>open(!staff&&!state.me?'welcome':main_view()));
 // ---- Cliente ----
 const needUser=v=>()=>open(v);
 $('welcomeMenu').append(tile('📝','Registrarme','c2',()=>open('register')),tile('🔑','Ingresar','c1',()=>open('enter')),tile('💬','Contactar','c5',()=>open('contact')));
-$('homeMenu').append(tile('🔎','Buscar y pedir','c2',needUser('search')),tile('🎼','Mi lista','c1',()=>songs('mine')),tile('🔥','Populares','c3',()=>songs('popular')),tile('💳','Mis créditos','c5',needUser('credits')),tile('🧾','Historial','c4',myHistory),tile('💬','Contactar','c5',needUser('contact')),tile('🚪','Salir','c6',leave));
+$('homeMenu').append(tile('🍻','Misma tanda','c3',()=>myTable('tanda')),tile('🛎️','Servicio','c4',()=>myTable('service')),tile('🔎','Buscar y pedir','c2',needUser('search')),tile('🎼','Mi lista','c1',()=>songs('mine')),tile('🔥','Populares','c3',()=>songs('popular')),tile('💳','Mis créditos','c5',needUser('credits')),tile('🧾','Historial','c4',myHistory),tile('💬','Contactar','c5',needUser('contact')),tile('🚪','Salir','c6',leave));
 async function leave(){await api('leave',{});await open('welcome')}
 $('waitLeave').onclick=()=>run(leave);
 async function access(path,data){let r=await api(path,data);await refresh();show(main_view());msg(r.status==='ok'?'¡Bienvenido!':'')}
@@ -81,8 +84,29 @@ function movementRow(x,name){let d=item((x.delta>0?'+':'')+x.delta+' · '+label(
 async function myHistory(){await open('history');$('historyTitle').textContent='🧾 Historial de consumo';let r=await api('my/history');fill('historyItems',r.items.map(x=>movementRow(x)),'Aún no tienes movimientos.')}
 $('askCredits').onclick=()=>run(()=>open('contact'));
 
+// ---- Mesa: misma tanda y servicio ----
+const STATUS={pending:'⏳ Esperando confirmación',accepted:'✅ Confirmado',served:'✔️ Atendido',rejected:'❌ Rechazado'};
+const products=x=>x.items.map(i=>i.qty+' × '+i.name).join(', ');
+function savedMesa(v){try{if(v!==undefined)localStorage.setItem('mesa',v);return localStorage.getItem('mesa')||''}catch(e){return ''}}
+async function loadMine(){let r=await api('my/table');
+ fill('tandaItems',r.orders.map(x=>item('Mesa '+x.mesa+' · '+STATUS[x.status],products(x)+' · '+when(x.created))),'');
+ fill('serviceItems',r.services.map(x=>item('Mesa '+x.mesa+' · '+(x.status==='pending'?'⏳ Personal avisado':'✔️ Atendido'),when(x.created))),'')}
+async function myTable(v){$(v+'Mesa').value=savedMesa();await open(v);await loadMine()}
+$('tandaForm').onsubmit=e=>{e.preventDefault();run(async()=>{let mesa=$('tandaMesa').value;savedMesa(mesa);let r=await api('repeat',{mesa});await loadMine();msg('Enviado, falta que lo confirmen: '+products(r))})};
+$('serviceForm').onsubmit=e=>{e.preventDefault();run(async()=>{let mesa=$('serviceMesa').value;savedMesa(mesa);await api('service',{mesa});await loadMine();msg('🛎️ Personal avisado.')})};
+let ordersSeen='';
+async function loadOrders(){let r=await api('admin/orders'),key=JSON.stringify(r);if(key===ordersSeen&&$('openItems').hasChildNodes())return;ordersSeen=key;
+ const act=(kind,id,action)=>async()=>{try{await api('admin/attend',{kind,id,action})}finally{await loadOrders();await refresh()}};
+ const times=x=>['Pedido '+when(x.created),x.accepted&&'confirmado '+when(x.accepted),x.closed&&'cerrado '+when(x.closed)].filter(Boolean).join(' · ');
+ const calls=r.services.map(x=>({x,open:x.status==='pending',row:item('🛎️ Mesa '+x.mesa+' · Servicio'+(x.status==='served'?' atendido':''),[x.name,times(x)].filter(Boolean).join(' · ')),buttons:[['Atendido','service','serve','']]}));
+ const list=r.orders.map(x=>({x,open:x.status==='pending'||x.status==='accepted',row:item((x.origin==='tanda'?'🍻 ':'🧾 ')+'Mesa '+x.mesa+' · '+STATUS[x.status],products(x)+' · '+times(x)),buttons:x.status==='pending'?[['Confirmar','order','accept',''],['Rechazar','order','reject','red']]:[['Atendido','order','serve','']]}));
+ const all=[...calls,...list];
+ fill('openItems',all.filter(o=>o.open).map(o=>{for(let [t,kind,action,cls] of o.buttons)o.row.append(btn(t,act(kind,o.x.id,action),cls));return o.row}),'No hay pedidos pendientes.');
+ fill('doneItems',all.filter(o=>!o.open).sort((a,b)=>b.x.created-a.x.created).map(o=>o.row),'Todavía no hay historial.')}
+$('orderForm').onsubmit=e=>{e.preventDefault();run(async()=>{let items=$('orderText').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{let m=l.match(/^(\d+)\s*(?:[x×]\s+)?(.+)$/i);return m?{qty:Number(m[1]),name:m[2]}:{qty:1,name:l}});await api('admin/order',{mesa:$('orderMesa').value,items});e.target.reset();await loadOrders();msg('✅ Pedido guardado.')})};
+
 // ---- Administrador ----
-$('adminMenu').append(tile('👥','Ver clientes','c1',()=>people('see')),tile('➕','Registrar cliente','c2',()=>open('newClient')),tile('💰','Entregar créditos','c5',()=>people('give')),tile('➖','Retirar créditos','c3',()=>people('take')),tile('🧾','Movimientos','c4',allHistory),tile('🏷️','Costo de canciones','c2',openCost),tile('⛔','Bloquear / desbloquear','c3',()=>people('block')),tile('📊','Estadísticas','c4',stats),tile('⚙️','Configuración','c6',openConfig),tile('🎵','Fila de canciones','c1',()=>open('control')),tile('🔊','Reproductor','c5',()=>open('play')),tile('🚪','Salir','c6',async()=>{await api('logout',{});await refresh();show('login')}));
+$('adminMenu').append(ordersTile=tile('🛎️','Pedidos y servicio','c3',async()=>{await open('orders');await loadOrders()}),tile('👥','Ver clientes','c1',()=>people('see')),tile('➕','Registrar cliente','c2',()=>open('newClient')),tile('💰','Entregar créditos','c5',()=>people('give')),tile('➖','Retirar créditos','c3',()=>people('take')),tile('🧾','Movimientos','c4',allHistory),tile('🏷️','Costo de canciones','c2',openCost),tile('⛔','Bloquear / desbloquear','c3',()=>people('block')),tile('📊','Estadísticas','c4',stats),tile('⚙️','Configuración','c6',openConfig),tile('🎵','Fila de canciones','c1',()=>open('control')),tile('🔊','Reproductor','c5',()=>open('play')),tile('🚪','Salir','c6',async()=>{await api('logout',{});await refresh();show('login')}));
 $('loginForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('login',{password:$('pass').value});$('pass').value='';await refresh();show('admin');msg('')})};
 async function people(m){mode=m;await open('clients');$('clientsTitle').textContent={see:'👥 Clientes',give:'💰 Entregar créditos',take:'➖ Retirar créditos',block:'⛔ Bloquear y desbloquear'}[m];$('filter').value='';clients=(await api('admin/clients')).items;paint()}
 function paint(){let f=$('filter').value.toLowerCase();fill('clientItems',clients.filter(x=>(x.name+' '+x.phone).toLowerCase().includes(f)).map(x=>{let d=item((x.blocked?'⛔ ':'')+(x.name||'Sin nombre'),'+'+x.phone+' · Créditos: '+x.credits);if(mode==='give'||mode==='take')d.append(btn(mode==='give'?'Entregar':'Retirar',()=>move(x),mode==='give'?'':'red'));if(mode==='block')d.append(btn(x.blocked?'Desbloquear':'Bloquear',()=>block(x),x.blocked?'':'red'));return d}),'No hay clientes.')}
@@ -107,12 +131,13 @@ function render(){let m=state.me;$('room').textContent='♫ '+state.room;
  $('contactText').textContent=state.contact?'Escríbenos para pedir créditos o resolver dudas.':'El administrador aún no ha configurado su WhatsApp. Acércate a la barra.';
  $('contactLink').hidden=!state.contact;if(state.contact)$('contactLink').href='https://wa.me/'+state.contact+'?text='+encodeURIComponent('Hola, escribo desde TuRockola'+(m?' (mi número: +'+m.phone+')':''));
  if(m){$('hello').textContent='Hola, '+(m.name||'+'+m.phone);$('homeCredits').textContent=m.credits===null?'':'💳 '+m.credits;$('myCredits').textContent=m.credits;$('homeNote').textContent=m.blocked?'Tu cuenta está bloqueada.':'Tus créditos';$('waitText').textContent='Este número ya está registrado. Pide al administrador que apruebe este celular (solicitud '+m.ref+').'}
+ if(staff&&state.admin){ordersTile.querySelector('.badge')?.remove();if(state.pendingOrders)ordersTile.append(el('span','badge',state.pendingOrders))}
  $('waiting').replaceChildren(...(state.waiting||[]).map(x=>{let d=el('div','card');let r=item('📱 '+(x.name||'+'+x.phone)+' quiere entrar','+'+x.phone+' · solicitud '+x.id);r.append(btn('Aprobar',()=>device(x.id,'approve'),''),btn('Rechazar',()=>device(x.id,'reject'),'red'));d.append(r);return d}));
  fill('queue',state.requests.map(x=>{let d=item(x.title,'Mesa '+x.mesa+' · '+({pending:'Pendiente',queued:'En fila',playing:'Sonando'})[x.status],x.thumb);if(staff&&state.admin){if(x.status==='pending')d.append(btn('Aprobar',()=>control('approve',x.id),''));if(x.status!=='playing')d.append(btn('Rechazar',()=>control('reject',x.id),'red'));d.append(btn('Bloquear video',()=>control('block',x.id),'red'))}return d}),'No hay canciones en la fila.')}
 async function refresh(){if(refreshing)return;refreshing=true;try{state=await api('state');render();
  if(staff){if(!state.admin&&view!=='login')show('login');else if(state.admin&&view==='login')show(location.pathname==='/player'?'play':'admin')}
  else{let out=['welcome','register','enter','contact'];if(!state.me&&!out.includes(view))show('welcome');else if(state.me&&(out.slice(0,3).includes(view)||view==='waitingView'||state.me.status!=='ok'))show(main_view())}
- if(!state.key_configured)msg('El servidor aún no tiene configurada la clave de YouTube.');syncPlayer()}finally{refreshing=false}}
+ if(!state.key_configured)msg('El servidor aún no tiene configurada la clave de YouTube.');if(view==='orders'&&state.admin)await loadOrders();if((view==='tanda'||view==='service')&&state.me)await loadMine();syncPlayer()}finally{refreshing=false}}
 function syncPlayer(){if(!active||!ready)return;let x=state.requests.find(x=>x.status==='playing');if(!x){if(last){player.stopVideo();last=''}$('playing').textContent='Sin canción en reproducción';return}if(last!==String(x.id)){last=String(x.id);$('playing').textContent=x.title;player.loadVideoById(x.video)}}
 window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('player',{width:'100%',height:'100%',playerVars:{playsinline:1},events:{onReady:()=>{ready=true;syncPlayer()},onStateChange:e=>{if(active&&e.data===YT.PlayerState.ENDED&&last)run(()=>control('finish',Number(last)))},onError:()=>{if(active)msg('YouTube no permite reproducir este video. Pulsa Siguiente.')}}})};
 $('activate').onclick=()=>run(async()=>{active=true;if(!window.YT){let s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.append(s)}else if(ready){last='';syncPlayer()}await control('start');msg('Si el navegador bloquea el audio, pulsa reproducir en el video.')});

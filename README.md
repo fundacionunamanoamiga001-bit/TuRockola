@@ -3,9 +3,9 @@
 Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fila compartida, aprobación y bloqueo, acceso administrador, reproductor y base SQLite. Un establecimiento por instalación. Incluye créditos por número de WhatsApp cargados por el administrador. No incluye pagos en línea ni facturación. Requiere Python 3.10+ y conexión a internet. No hay contraseña predeterminada.
 
 ## Menús
-**Clientes** (dirección principal): registrarse con nombre y celular, ingresar solo con el celular, buscar y pedir canciones, mi lista, populares, mis créditos, historial, contactar (WhatsApp) y salir.
+**Clientes** (dirección principal): registrarse con nombre y celular, ingresar solo con el celular, buscar y pedir canciones, Misma tanda (repite el último pedido confirmado de la mesa en las últimas 12 horas), Servicio (llamar al personal), mi lista, populares, mis créditos, historial, contactar (WhatsApp) y salir.
 
-**Administrador** (la misma dirección terminada en `/admin`, con contraseña): clientes, registro, entregar y retirar créditos, movimientos, costo por canción, bloqueo, estadísticas, configuración, fila y reproductor.
+**Administrador** (la misma dirección terminada en `/admin`, con contraseña): clientes, registro, entregar y retirar créditos, movimientos, costo por canción, bloqueo, estadísticas, configuración, fila, reproductor y pedidos y servicio. El primer pedido de cada mesa se anota en el panel; Misma tanda no cobra ni se confirma sola.
 
 No se envían códigos. El celular del cliente queda recordado; si el mismo número entra desde otro equipo, el administrador debe aprobarlo desde el menú. Antes de aprobar o cargar créditos, confirma que la persona sea la dueña del número. Si una canción se rechaza o se bloquea antes de sonar, los créditos se devuelven.
 

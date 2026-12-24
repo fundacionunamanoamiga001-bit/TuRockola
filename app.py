@@ -11,7 +11,7 @@ if len(PASSWORD)<8: raise SystemExit('Configura ADMIN_PASSWORD con al menos 8 ca
 def db():
  c=sqlite3.connect(DB,timeout=15); c.row_factory=sqlite3.Row; return c
 with db() as c:
- c.executescript('''CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY AUTOINCREMENT,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,mesa TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,expires INTEGER); CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE IF NOT EXISTS blocked(video TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS customers(phone TEXT PRIMARY KEY,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY AUTOINCREMENT,token TEXT UNIQUE NOT NULL,phone TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS credits(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT NOT NULL,delta INTEGER NOT NULL,reason TEXT NOT NULL,request INTEGER,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS favorites(phone TEXT NOT NULL,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,PRIMARY KEY(phone,video));''')
+ c.executescript('''CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY AUTOINCREMENT,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,mesa TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,expires INTEGER); CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE IF NOT EXISTS blocked(video TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS customers(phone TEXT PRIMARY KEY,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY AUTOINCREMENT,token TEXT UNIQUE NOT NULL,phone TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS credits(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT NOT NULL,delta INTEGER NOT NULL,reason TEXT NOT NULL,request INTEGER,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS favorites(phone TEXT NOT NULL,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,PRIMARY KEY(phone,video)); CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT,mesa TEXT NOT NULL,items TEXT NOT NULL,status TEXT NOT NULL,origin TEXT NOT NULL,phone TEXT,created INTEGER NOT NULL,accepted INTEGER,closed INTEGER); CREATE TABLE IF NOT EXISTS services(id INTEGER PRIMARY KEY AUTOINCREMENT,mesa TEXT NOT NULL,status TEXT NOT NULL,phone TEXT,created INTEGER NOT NULL,closed INTEGER);''')
  # Bases creadas antes de los créditos: se agrega la columna sin borrar datos.
  if 'phone' not in [r['name'] for r in c.execute('PRAGMA table_info(requests)')]: c.execute('ALTER TABLE requests ADD COLUMN phone TEXT')
  for table,column,kind in (('customers','name',"TEXT NOT NULL DEFAULT ''"),('customers','blocked','INTEGER NOT NULL DEFAULT 0'),('devices','active','INTEGER NOT NULL DEFAULT 1')):
@@ -64,6 +64,24 @@ def youtube_error(e):
  if reason in ('keyInvalid','badRequest','forbidden','accessNotConfigured'): return 'YouTube rechazó la clave del servidor. Avisa al administrador.'
  return 'No se pudo conectar con YouTube. Intenta de nuevo.'
 def rows(c,sql,*a): return [dict(r) for r in c.execute(sql,a)]
+def table(v):
+ # "Mesa 05", "05" y "5" son la misma mesa.
+ n=' '.join(str(v).split()).lower()
+ n=re.sub(r'^mesa\s*','',n)
+ return (n.lstrip('0') or n)[:24]
+def order_items(v):
+ if not isinstance(v,list) or not 1<=len(v)<=30: return None
+ out=[]
+ for x in v:
+  if not isinstance(x,dict): return None
+  name=' '.join(str(x.get('name','')).split())[:60]; qty=x.get('qty')
+  if not name or type(qty) is not int or not 1<=qty<=99: return None
+  out.append({'name':name,'qty':qty})
+ return out
+def orders(c,where='',*a):
+ data=rows(c,'SELECT * FROM orders '+where+' ORDER BY id DESC LIMIT 100',*a)
+ for x in data: x['items']=json.loads(x['items'])
+ return data
 def yt(q):
  p=urllib.parse.urlencode({'part':'snippet','type':'video','videoEmbeddable':'true','videoSyndicated':'true','maxResults':15,'q':q,'key':KEY})
  with urllib.request.urlopen('https://www.googleapis.com/youtube/v3/search?'+p,timeout=12) as r: data=json.load(r)
@@ -102,11 +120,18 @@ class Handler(BaseHTTPRequestHandler):
      me={'phone':d['phone'],'name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'credits':balance(c,d['phone']) if ok else None}
     queue=rows(c,"SELECT id,video,title,thumb,mesa,status FROM requests WHERE status IN ('queued','pending','playing') ORDER BY id")
     data={'me':me,'admin':admin,'room':setting(c,'room'),'approval':setting(c,'approval')=='1','cost':int(setting(c,'cost')),'contact':setting(c,'contact'),'current':setting(c,'current'),'requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
+    if admin: data['pendingOrders']=c.execute("SELECT (SELECT COUNT(*) FROM orders WHERE status='pending')+(SELECT COUNT(*) FROM services WHERE status='pending')").fetchone()[0]
     if admin: data['waiting']=rows(c,"SELECT d.id,d.phone,u.name FROM devices d JOIN customers u ON u.phone=d.phone WHERE d.status='pending' ORDER BY d.id")
    return self.send(200,data)
   if p=='/api/popular':
    with db() as c: items=rows(c,"SELECT video,MAX(title) AS title,MAX(thumb) AS thumb,COUNT(*) AS times FROM requests WHERE status!='rejected' AND video NOT IN (SELECT video FROM blocked) GROUP BY video ORDER BY times DESC,MAX(id) DESC LIMIT 15")
    return self.send(200,{'items':items})
+  if p=='/api/my/table':
+   with db() as c:
+    d=self.device(c)
+    if not d or not d['active'] or d['status']!='ok': return self.send(401,{'error':'Ingresa con tu número.'})
+    data={'orders':orders(c,'WHERE phone=? AND created>?',d['phone'],int(time.time())-43200)[:5],'services':rows(c,'SELECT * FROM services WHERE phone=? AND created>? ORDER BY id DESC LIMIT 5',d['phone'],int(time.time())-43200)}
+   return self.send(200,data)
   if p in ('/api/my/history','/api/my/songs'):
    with db() as c:
     d=self.device(c)
@@ -118,6 +143,7 @@ class Handler(BaseHTTPRequestHandler):
    if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
    with db() as c:
     if p=='/api/admin/clients': data={'items':rows(c,'SELECT phone,name,blocked,(SELECT COALESCE(SUM(delta),0) FROM credits m WHERE m.phone=u.phone) AS credits FROM customers u ORDER BY name COLLATE NOCASE,phone')}
+    elif p=='/api/admin/orders': data={'orders':orders(c),'services':rows(c,"SELECT s.*,u.name FROM services s LEFT JOIN customers u ON u.phone=s.phone ORDER BY s.id DESC LIMIT 100")}
     elif p=='/api/admin/history': data={'items':rows(c,'SELECT m.delta,m.reason,m.created,m.phone,u.name,r.title FROM credits m JOIN customers u ON u.phone=m.phone LEFT JOIN requests r ON r.id=m.request ORDER BY m.id DESC LIMIT 200')}
     elif p=='/api/admin/stats':
      one=lambda sql:c.execute(sql).fetchone()[0]
@@ -185,6 +211,25 @@ class Handler(BaseHTTPRequestHandler):
     old=self.device(c)
     if old: c.execute('UPDATE devices SET active=0 WHERE id=?',(old['id'],))
    return self.send(200,{'ok':True})
+  if p in ('/api/repeat','/api/service'):
+   mesa=table(d.get('mesa',''))
+   if not mesa: return self.send(400,{'error':'Escribe tu número de mesa.'})
+   now=int(time.time())
+   with db() as c:
+    c.execute('BEGIN IMMEDIATE')
+    dev=self.device(c)
+    if not dev or not dev['active'] or dev['status']!='ok': return self.send(401,{'error':'Regístrate o ingresa con tu número.'})
+    if c.execute('SELECT blocked FROM customers WHERE phone=?',(dev['phone'],)).fetchone()[0]: return self.send(403,{'error':'Tu cuenta está bloqueada. Habla con el administrador.'})
+    if p=='/api/service':
+     if c.execute("SELECT 1 FROM services WHERE mesa=? AND status='pending'",(mesa,)).fetchone(): return self.send(409,{'error':'Ya avisamos al personal. Van en camino.'})
+     c.execute("INSERT INTO services(mesa,status,phone,created) VALUES(?,'pending',?,?)",(mesa,dev['phone'],now))
+     return self.send(200,{'ok':True})
+    if c.execute("SELECT 1 FROM orders WHERE mesa=? AND status='pending'",(mesa,)).fetchone(): return self.send(409,{'error':'Ya hay una tanda de esta mesa esperando confirmación.'})
+    # Solo pedidos confirmados de las últimas 12 horas, para no repetir los de otro día.
+    prev=c.execute("SELECT items FROM orders WHERE mesa=? AND status IN ('accepted','served') AND created>? ORDER BY id DESC LIMIT 1",(mesa,now-43200)).fetchone()
+    if not prev: return self.send(404,{'error':'La mesa '+mesa+' no tiene un pedido anterior. Toca Servicio para pedir al personal.'})
+    c.execute("INSERT INTO orders(mesa,items,status,origin,phone,created) VALUES(?,?,'pending','tanda',?,?)",(mesa,prev['items'],dev['phone'],now))
+   return self.send(200,{'ok':True,'items':json.loads(prev['items'])})
   if p=='/api/my/songs':
    video=str(d.get('video',''))
    if not re.fullmatch(r'[A-Za-z0-9_-]{11}',video): return self.send(400,{'error':'Video inválido'})
@@ -257,6 +302,18 @@ class Handler(BaseHTTPRequestHandler):
      contact=phone_number(d['contact']) if str(d['contact']).strip() else ''
      if str(d['contact']).strip() and not contact: return self.send(400,{'error':'Número de contacto no válido.'})
      setval(c,'contact',contact)
+   elif p=='/api/admin/order':
+    mesa=table(d.get('mesa','')); items=order_items(d.get('items'))
+    if not mesa or not items: return self.send(400,{'error':'Escribe la mesa y al menos un producto (cantidad de 1 a 99).'})
+    c.execute("INSERT INTO orders(mesa,items,status,origin,created,accepted) VALUES(?,?,'accepted','barra',?,?)",(mesa,json.dumps(items,ensure_ascii=False),int(time.time()),int(time.time())))
+   elif p=='/api/admin/attend':
+    kind=d.get('kind'); action=d.get('action'); rid=d.get('id') if type(d.get('id')) is int else 0; now=int(time.time())
+    if kind=='order' and action=='accept': n=c.execute("UPDATE orders SET status='accepted',accepted=? WHERE id=? AND status='pending'",(now,rid)).rowcount
+    elif kind=='order' and action=='reject': n=c.execute("UPDATE orders SET status='rejected',closed=? WHERE id=? AND status='pending'",(now,rid)).rowcount
+    elif kind=='order' and action=='serve': n=c.execute("UPDATE orders SET status='served',closed=? WHERE id=? AND status='accepted'",(now,rid)).rowcount
+    elif kind=='service' and action=='serve': n=c.execute("UPDATE services SET status='served',closed=? WHERE id=? AND status='pending'",(now,rid)).rowcount
+    else: n=0
+    if not n: return self.send(409,{'error':'Ese pedido ya cambió de estado.'})
    elif p=='/api/admin/client':
     phone=phone_number(d.get('phone','')); name=full_name(d.get('name',''))
     if not phone or not name: return self.send(400,{'error':'Escribe nombre completo y un celular válido.'})
