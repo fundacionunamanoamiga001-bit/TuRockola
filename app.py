@@ -1,10 +1,11 @@
-import os, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urllib.parse, threading
+import os, sys, html, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urllib.parse, urllib.error, threading
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
-KEY=os.environ.get('YOUTUBE_API_KEY','')
+# Se quitan espacios y comillas que suelen colarse al pegar la clave.
+KEY=os.environ.get('YOUTUBE_API_KEY','').strip().strip('"\'').strip()
 PASSWORD=os.environ.get('ADMIN_PASSWORD','')
 SECURE=os.environ.get('COOKIE_SECURE','0')=='1'
 if len(PASSWORD)<8: raise SystemExit('Configura ADMIN_PASSWORD con al menos 8 caracteres.')
@@ -28,10 +29,41 @@ def advance(c):
  cur=setting(c,'current')
  if cur: c.execute("UPDATE requests SET status='done' WHERE id=?",(cur,))
  nextsong(c)
+class YouTubeError(Exception):
+ def __init__(self,status,message): super().__init__(message); self.status=status; self.message=message
+def yt_message(code,reason):
+ r=reason.lower()
+ if 'quota' in r or 'dailylimit' in r: return 429,'Se agotó la cuota diaria de YouTube. Se renueva a medianoche, hora del Pacífico.'
+ if code==429 or 'ratelimit' in r: return 429,'YouTube recibió demasiadas consultas. Espera un momento e intenta de nuevo.'
+ if r in ('api_key_invalid','keyinvalid','keyexpired','api_key_expired'): return 502,'La clave de YouTube no es válida o venció.'
+ if r in ('accessnotconfigured','service_disabled'): return 502,'YouTube Data API v3 no está habilitada en el proyecto de Google de esta clave.'
+ if r.startswith('api_key_') or r=='iprefererblocked': return 502,'Las restricciones de la clave de YouTube bloquean este servidor.'
+ if code==400: return 502,'YouTube rechazó la consulta (error 400). Revisa la clave.'
+ if code==403: return 502,'YouTube negó el acceso (error 403). Revisa la clave y sus permisos.'
+ return 502,'YouTube no respondió correctamente. Intenta de nuevo.'
+def yt_get(resource,params):
+ # La clave viaja en un encabezado para que nunca aparezca en una URL.
+ req=urllib.request.Request('https://www.googleapis.com/youtube/v3/'+resource+'?'+urllib.parse.urlencode(params),headers={'X-goog-api-key':KEY,'Accept':'application/json'})
+ try:
+  with urllib.request.urlopen(req,timeout=12) as r: return json.load(r)
+ except urllib.error.HTTPError as e:
+  reason=detail=''
+  try:
+   err=json.load(e)['error']; detail=str(err.get('message',''))
+   # details[].reason (p. ej. API_KEY_INVALID) es más preciso que errors[].reason (badRequest).
+   for x in list(err.get('details',[]))+list(err.get('errors',[])):
+    if x.get('reason'): reason=str(x['reason']); break
+  except Exception: pass
+  if KEY: detail=detail.replace(KEY,'[oculta]')
+  print('YouTube %s: HTTP %s reason=%s message=%s'%(resource,e.code,reason or '-',detail[:300]),file=sys.stderr,flush=True)
+  raise YouTubeError(*yt_message(e.code,reason))
+ except (OSError,ValueError) as e:
+  print('YouTube %s: fallo de conexión (%s)'%(resource,type(e).__name__),file=sys.stderr,flush=True)
+  raise YouTubeError(502,'No se pudo conectar con YouTube. Intenta de nuevo.')
 def yt(q):
- p=urllib.parse.urlencode({'part':'snippet','type':'video','videoEmbeddable':'true','videoSyndicated':'true','maxResults':15,'q':q,'key':KEY})
- with urllib.request.urlopen('https://www.googleapis.com/youtube/v3/search?'+p,timeout=12) as r: data=json.load(r)
- return [{'video':x['id']['videoId'],'title':x['snippet']['title'],'thumb':x['snippet']['thumbnails'].get('medium',{}).get('url','')} for x in data.get('items',[]) if 'videoId' in x.get('id',{})]
+ data=yt_get('search',{'part':'snippet','type':'video','videoEmbeddable':'true','videoSyndicated':'true','maxResults':15,'q':q})
+ # search.list entrega los títulos con entidades HTML (&amp;, &#39;).
+ return [{'video':x['id']['videoId'],'title':html.unescape(x['snippet']['title']),'thumb':x['snippet']['thumbnails'].get('medium',{}).get('url','')} for x in data.get('items',[]) if 'videoId' in x.get('id',{})]
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a): pass
  def send(self,status,data,ctype='application/json; charset=utf-8',cookie=None):
@@ -63,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
     if len(old)>=12: return self.send(429,{'error':'Demasiadas búsquedas. Espera un minuto.'})
     old.append(now)
    try: return self.send(200,{'items':yt(q)})
-   except Exception: return self.send(502,{'error':'No se pudo consultar YouTube. Revisa la clave, cuota y conexión.'})
+   except YouTubeError as e: return self.send(e.status,{'error':e.message})
   return self.send(404,{'error':'No encontrado'})
  def do_POST(self):
   p=urllib.parse.urlparse(self.path).path
@@ -93,10 +125,10 @@ class Handler(BaseHTTPRequestHandler):
    if not KEY: return self.send(503,{'error':'Falta configurar YouTube.'})
    # Verify metadata and embedding availability on the server, not from client input.
    try:
-    query=urllib.parse.urlencode({'part':'snippet,status','id':video,'key':KEY})
-    with urllib.request.urlopen('https://www.googleapis.com/youtube/v3/videos?'+query,timeout=12) as r: items=json.load(r).get('items',[])
+    items=yt_get('videos',{'part':'snippet,status','id':video}).get('items',[])
     if not items or not items[0]['status'].get('embeddable'): return self.send(400,{'error':'Video no disponible para insertar.'})
     x=items[0]['snippet']; title=x['title'][:250]; thumb=x['thumbnails'].get('medium',{}).get('url','')
+   except YouTubeError as e: return self.send(e.status,{'error':e.message})
    except Exception: return self.send(502,{'error':'No se pudo verificar el video.'})
    with db() as c:
     c.execute('BEGIN IMMEDIATE')
