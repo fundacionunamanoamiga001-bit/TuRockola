@@ -6,7 +6,7 @@ Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fi
 El cliente usa la dirección principal. El administrador entra en la misma dirección terminada en `/admin`.
 
 1. El cliente escribe su número de WhatsApp en la página (sin contraseña ni códigos). Su celular queda recordado.
-2. En Administrador > Créditos, elige el número, escribe la cantidad y pulsa Cargar.
+2. En el menú del administrador > Créditos, elige el número, escribe la cantidad y pulsa Cargar.
 3. Cada canción cuesta 1 crédito. Si se rechaza o bloquea antes de sonar, el crédito se devuelve.
 4. Si un número registrado entra desde otro celular (o se borraron las cookies), aprueba la solicitud en el panel. El celular anterior deja de tener acceso.
 
