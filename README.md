@@ -2,15 +2,14 @@
 
 Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fila compartida, aprobación y bloqueo, acceso administrador, reproductor y base SQLite. Un establecimiento por instalación. Incluye créditos por número de WhatsApp cargados por el administrador. No incluye pagos en línea ni facturación. Requiere Python 3.10+ y conexión a internet. No hay contraseña predeterminada.
 
-## Créditos
-El cliente usa la dirección principal. El administrador entra en la misma dirección terminada en `/admin`.
+## Menús
+**Clientes** (dirección principal): registrarse con nombre y celular, ingresar solo con el celular, buscar y pedir canciones, mi lista, populares, mis créditos, historial, contactar (WhatsApp) y salir.
 
-1. El cliente escribe su número de WhatsApp en la página (sin contraseña ni códigos). Su celular queda recordado.
-2. En el menú del administrador > Créditos, elige el número, escribe la cantidad y pulsa Cargar.
-3. Cada canción cuesta 1 crédito. Si se rechaza o bloquea antes de sonar, el crédito se devuelve.
-4. Si un número registrado entra desde otro celular (o se borraron las cookies), aprueba la solicitud en el panel. El celular anterior deja de tener acceso.
+**Administrador** (la misma dirección terminada en `/admin`, con contraseña): clientes, registro, entregar y retirar créditos, movimientos, costo por canción, bloqueo, estadísticas, configuración, fila y reproductor.
 
-El número no se verifica: antes de cargar créditos o aprobar un celular, confirma que la persona sea la dueña. No se envían mensajes de WhatsApp.
+No se envían códigos. El celular del cliente queda recordado; si el mismo número entra desde otro equipo, el administrador debe aprobarlo desde el menú. Antes de aprobar o cargar créditos, confirma que la persona sea la dueña del número. Si una canción se rechaza o se bloquea antes de sonar, los créditos se devuelven.
+
+Para el contacto por WhatsApp escribe tu número en Configuración.
 
 ## Probar en un computador
 1. Instala Python 3 desde https://www.python.org/downloads/ .
