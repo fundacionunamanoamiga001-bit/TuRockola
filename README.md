@@ -71,3 +71,14 @@ Chat privado y voluntario para mayores de 18. Viene **desactivado**: actívalo e
 Desde ahí se ven participantes y reportes, se bloquea, desbloquea, expulsa por minutos, se eliminan mensajes
 y queda el historial de moderación. Los mensajes duran 24 horas y nunca salen en /tv.
 El bloqueo va ligado al número y al celular usado; borrando los datos del navegador y usando otro número se podría evadir.
+
+## TuRockola POS (`/pos`)
+Ventas, mesas y cuentas, pedidos, productos, inventario, caja, compras y gastos, reportes y empleados.
+
+1. Entra a `/admin` y toca **POS – PUNTO DE VENTA**.
+2. Crea los productos (PRODUCTOS) y abre la caja (CAJA). Sin caja abierta no se puede cobrar.
+3. Crea los empleados: cada uno entra en `/pos` con su propia clave.
+
+Dinero en pesos enteros. Los créditos de canciones no mueven la caja. El comprobante es interno: **no es factura
+electrónica** (la integración con un proveedor autorizado por la DIAN está pendiente). La base se copia a diario en
+`/data/backups` (7 copias, en el mismo volumen: descarga una de vez en cuando desde EMPLEADOS Y PERMISOS).

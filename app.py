@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat
+import party, music, catalog, chat, pos
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -18,6 +18,13 @@ def backup():
   if 'mesa' in [r['name'] for r in c.execute('PRAGMA table_info(customers)')]: return
   copy=sqlite3.connect(DB+'.antes-mesas.bak'); c.backup(copy); copy.close()
 backup()
+def backup_pos():
+ # Copia única antes de agregar el punto de venta a una base existente.
+ if not os.path.exists(DB) or os.path.exists(DB+'.antes-pos.bak'): return
+ with db() as c:
+  if c.execute("SELECT 1 FROM sqlite_master WHERE name='pos_sales'").fetchone() or not c.execute("SELECT 1 FROM sqlite_master WHERE name='orders'").fetchone(): return
+  copy=sqlite3.connect(DB+'.antes-pos.bak'); c.backup(copy); copy.close()
+backup_pos()
 with db() as c:
  c.executescript('''CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY AUTOINCREMENT,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,mesa TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,expires INTEGER); CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE IF NOT EXISTS blocked(video TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS customers(phone TEXT PRIMARY KEY,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY AUTOINCREMENT,token TEXT UNIQUE NOT NULL,phone TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS credits(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT NOT NULL,delta INTEGER NOT NULL,reason TEXT NOT NULL,request INTEGER,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS favorites(phone TEXT NOT NULL,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,PRIMARY KEY(phone,video)); CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT,mesa TEXT NOT NULL,items TEXT NOT NULL,status TEXT NOT NULL,origin TEXT NOT NULL,phone TEXT,created INTEGER NOT NULL,accepted INTEGER,closed INTEGER); CREATE TABLE IF NOT EXISTS services(id INTEGER PRIMARY KEY AUTOINCREMENT,mesa TEXT NOT NULL,status TEXT NOT NULL,phone TEXT,created INTEGER NOT NULL,closed INTEGER); CREATE TABLE IF NOT EXISTS tables(mesa TEXT PRIMARY KEY,last_order INTEGER NOT NULL);''')
  # Bases creadas antes de los créditos: se agrega la columna sin borrar datos.
@@ -34,7 +41,13 @@ with db() as c:
  c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
  # Sin datos personales: sirve para comprobar en los registros que la base persiste.
  print('Base de datos:',DB,'| creada:',c.execute("SELECT value FROM settings WHERE key='installed'").fetchone()[0],'| clientes:',c.execute('SELECT COUNT(*) FROM customers').fetchone()[0],flush=True)
-with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c)
+with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c)
+def daily_backup():
+ while True:
+  try: pos.backup(DB)
+  except Exception as e: print('No se pudo hacer la copia de seguridad:',type(e).__name__,flush=True)
+  time.sleep(3600)
+threading.Thread(target=daily_backup,daemon=True).start()
 lock=threading.Lock(); attempts={}; searches={}; signups={}
 DEVICE_AGE=31536000
 ON_RAILWAY=bool(os.environ.get('RAILWAY_ENVIRONMENT'))
@@ -210,6 +223,24 @@ class Handler(BaseHTTPRequestHandler):
   finally: tv_slots.release()
  def do_GET(self):
   u=urllib.parse.urlparse(self.path); p=u.path; args=urllib.parse.parse_qs(u.query)
+  if p=='/pos': return self.send(200,(ROOT/'pos.html').read_bytes(),'text/html; charset=utf-8')
+  if p=='/api/pos/backup':
+   if not self.auth(): return self.send(401,{'error':'Solo el administrador.'})
+   import tempfile
+   with tempfile.NamedTemporaryFile(suffix='.db') as f:
+    with db() as c:
+     copy=sqlite3.connect(f.name); c.backup(copy); copy.close()
+    data=Path(f.name).read_bytes()
+   self.send_response(200); self.send_header('Content-Type','application/octet-stream'); self.send_header('Content-Disposition','attachment; filename="copia-turockola.db"'); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.end_headers(); self.wfile.write(data); return
+  if p.startswith('/api/pos/'):
+   with db() as c: result=pos.get(self,c,p,args)
+   return self.send(*result)
+  if p=='/api/menu':
+   with db() as c:
+    d=self.device(c)
+    if not d or not d['active'] or d['status']!='ok': return self.send(401,{'error':'Ingresa con tu número.'})
+    items=pos.menu(c)
+   return self.send(200,{'items':items})
   if p=='/logo.jpg': return self.send(200,(ROOT/'logo.jpg').read_bytes(),'image/jpeg')
   if p=='/tv': return self.send(200,(ROOT/'tv.html').read_bytes(),'text/html; charset=utf-8')
   if p=='/api/tv/state': return self.send(200,tv_state())
@@ -324,6 +355,28 @@ class Handler(BaseHTTPRequestHandler):
    if n>8192 or n<0: raise ValueError()
    d=json.loads(self.rfile.read(n)); assert isinstance(d,dict)
   except Exception: return self.send(400,{'error':'Solicitud inválida'})
+  if p=='/api/pos/login':
+   ip=self.ip(); now=time.time()
+   with lock:
+    a=[t for t in attempts.get(ip,[]) if now-t<300]; attempts[ip]=a
+    if len(a)>=10: return self.send(429,{'error':'Espera cinco minutos.'})
+  if p.startswith('/api/pos/'):
+   with db() as c: result=pos.post(self,c,p,d,PASSWORD)
+   if p=='/api/pos/login' and result[0]==403:
+    with lock: attempts.setdefault(self.ip(),[]).append(time.time())
+   return self.send(result[0],result[1],cookie=(result[2]+('; Secure' if SECURE else '')) if len(result)>2 else None)
+  if p=='/api/menu/order':
+   try:
+    with db() as c:
+     c.execute('BEGIN IMMEDIATE')
+     dev=self.device(c)
+     if not dev or not dev['active'] or dev['status']!='ok': return self.send(401,{'error':'Ingresa con tu número.'})
+     user=c.execute('SELECT blocked,mesa FROM customers WHERE phone=?',(dev['phone'],)).fetchone()
+     if user['blocked']: return self.send(403,{'error':'Tu cuenta está bloqueada.'})
+     if not user['mesa']: return self.send(400,{'error':'Primero indica tu número de mesa.'})
+     total=pos.client_order(c,dev['phone'],user['mesa'],d.get('items'))
+   except pos.Stop as e: return self.send(e.status,{'error':str(e)})
+   return self.send(200,{'ok':True,'total':total})
   if p=='/api/tv/ended':
    return self.send(200,{'advanced':tv_ended(d.get('id') if type(d.get('id')) is int else 0)})
   if p=='/api/admin/play':
@@ -493,6 +546,9 @@ class Handler(BaseHTTPRequestHandler):
     queue=[r['id'] for r in c.execute("SELECT id FROM requests WHERE status='queued' ORDER BY "+music.ORDER)]
    return self.send(200,{'ok':True,'status':status,'position':queue.index(rid)+1 if rid in queue else 0})
   if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
+  try: return self.admin_post(p,d)
+  except pos.Stop as e: return self.send(e.status,{'error':str(e)})
+ def admin_post(self,p,d):
   with db() as c:
    c.execute('BEGIN IMMEDIATE')
    if p=='/api/logout':
@@ -514,6 +570,7 @@ class Handler(BaseHTTPRequestHandler):
     mesa=table(d.get('mesa','')); items=order_items(d.get('items'))
     if not mesa or not items: return self.send(400,{'error':'Escribe la mesa y al menos un producto (cantidad de 1 a 99).'})
     c.execute("INSERT INTO orders(mesa,items,status,origin,created,accepted) VALUES(?,?,'accepted','barra',?,?)",(mesa,json.dumps(items,ensure_ascii=False),int(time.time()),int(time.time())))
+    pos.sync_order(c,c.execute('SELECT last_insert_rowid()').fetchone()[0])
    elif p=='/api/admin/attend':
     kind=d.get('kind'); action=d.get('action'); rid=d.get('id') if type(d.get('id')) is int else 0; now=int(time.time())
     if kind=='order' and action=='accept': n=c.execute("UPDATE orders SET status='accepted',accepted=? WHERE id=? AND status='pending'",(now,rid)).rowcount
@@ -522,6 +579,7 @@ class Handler(BaseHTTPRequestHandler):
     elif kind=='service' and action=='serve': n=c.execute("UPDATE services SET status='served',closed=? WHERE id=? AND status='pending'",(now,rid)).rowcount
     else: n=0
     if not n: return self.send(409,{'error':'Ese pedido ya cambió de estado.'})
+    if kind=='order': pos.sync_order(c,rid)
    elif p=='/api/admin/client':
     phone=phone_number(d.get('phone','')); name=full_name(d.get('name',''))
     if not phone or not name: return self.send(400,{'error':'Escribe nombre completo y un celular válido.'})
@@ -532,6 +590,7 @@ class Handler(BaseHTTPRequestHandler):
    elif p=='/api/admin/free':
     mesa=table(d.get('mesa',''))
     if not mesa: return self.send(400,{'error':'Mesa no válida.'})
+    if pos.busy(c,mesa): return self.send(409,{'error':'La mesa tiene una cuenta sin pagar en el POS.'})
     c.execute("UPDATE customers SET mesa='' WHERE mesa=?",(mesa,))
     party.free(c,mesa)
     c.execute('INSERT OR REPLACE INTO tables VALUES(?,(SELECT COALESCE(MAX(id),0) FROM orders))',(mesa,))
