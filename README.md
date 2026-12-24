@@ -1,0 +1,30 @@
+# TuRockola — versión web autohospedada
+
+Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fila compartida, aprobación y bloqueo, acceso administrador, reproductor y base SQLite. Un establecimiento por instalación. No incluye pagos ni facturación. Requiere Python 3.10+ y conexión a internet. No hay contraseña predeterminada.
+
+## Probar en un computador
+1. Instala Python 3 desde https://www.python.org/downloads/ .
+2. En Google Cloud crea un proyecto, habilita YouTube Data API v3 y crea una clave restringida a esa API (https://console.cloud.google.com/apis/library/youtube.googleapis.com). La búsqueda consume cuota; revisa las cuotas en Google Cloud. No compartas la clave.
+3. En la carpeta descomprimida ejecuta (Linux/macOS):
+```
+export ADMIN_PASSWORD='elige-una-clave-larga-y-unica'
+export YOUTUBE_API_KEY='tu-clave-api'
+python3 app.py
+```
+En Windows PowerShell:
+```
+$env:ADMIN_PASSWORD='elige-una-clave-larga-y-unica'
+$env:YOUTUBE_API_KEY='tu-clave-api'
+py app.py
+```
+4. Abre http://localhost:8000 . Para una prueba en la misma red Wi-Fi, usa http://IP-LOCAL-DEL-PC:8000 desde los celulares, si el firewall lo permite. No expongas este servidor de prueba directamente a internet.
+5. Entra como administrador con la contraseña configurada. Abre Reproductor en el equipo conectado al sonido, activa el reproductor e inicia la fila. El navegador puede requerir pulsar reproducir. Los clientes escriben mesa y buscan por nombre. Las solicitudes requieren aprobación por defecto.
+
+## Publicación
+Para acceso desde internet necesitas un servidor con Python, almacenamiento persistente para DB_PATH, dominio y HTTPS mediante un proxy inverso. Configura ADMIN_PASSWORD, YOUTUBE_API_KEY, COOKIE_SECURE=1 y PORT como variables de entorno. El servidor incluido es una base de prototipo, no un servicio endurecido para producción: antes de comercializar, migrar a un servidor de aplicación de producción, añadir protección antiabuso, gestión de secretos, copias de seguridad, monitorización y controles de acceso por establecimiento. Las sesiones duran 12 horas. La clave se mantiene en el servidor. El acceso por IP detrás de un proxy comparte límites de búsqueda e inicio de sesión; configura correctamente la protección de tráfico en el proxy.
+
+## Derechos y restricciones
+La API no concede derechos de ejecución pública ni autorización comercial de YouTube. Verifica las condiciones de YouTube, la disponibilidad de videos insertables y las licencias aplicables en Colombia antes de usarlo en un bar. No todos los videos se pueden reproducir. Si no es posible obtener autorización, utiliza un proveedor de música comercial autorizado. No se garantiza la reproducción automática: depende del navegador y del video.
+
+## Celulares y PC
+La interfaz web se adapta a pantallas pequeñas y grandes. No requiere instalar una app en el celular. Para acceder desde otros equipos usa la IP local del PC y el puerto 8000 en la misma red; para acceso desde otras redes se requiere alojamiento HTTPS. El reproductor debe mantenerse abierto en un equipo autorizado.
