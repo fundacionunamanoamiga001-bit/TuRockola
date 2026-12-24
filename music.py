@@ -38,6 +38,18 @@ def pick(c):
  s=random.choice(options)
  return c.execute("INSERT INTO requests(video,title,thumb,mesa,status,created,seconds,artist) VALUES(?,?,?,'DJ','queued',?,?,?)",(s['video'],s['title'],s['thumb'],int(time.time()),s['seconds'],s['artist'])).lastrowid
 
+def move(c,rid,step):
+ """Sube (-1) o baja (1) un puesto. No mezcla las del administrador con las de los clientes."""
+ r=c.execute('SELECT priority FROM requests WHERE id=?',(rid,)).fetchone()
+ group=rows(c,"SELECT id,COALESCE(pos,id) AS place FROM requests WHERE status='queued' AND priority=? ORDER BY "+ORDER,r['priority'])
+ ids=[x['id'] for x in group]; i=ids.index(rid); j=i+step
+ if not 0<=j<len(ids): return False
+ places=[x['place'] for x in group]; ids[i],ids[j]=ids[j],ids[i]
+ # Puestos distintos y nunca mayores que antes: lo que se pida después sigue entrando al final.
+ for k in range(len(places)-2,-1,-1): places[k]=min(places[k],places[k+1]-1)
+ for x,place in zip(ids,places): c.execute('UPDATE requests SET pos=? WHERE id=?',(place,x))
+ return True
+
 def mine(c,phone):
  queue=[r['id'] for r in c.execute("SELECT id FROM requests WHERE status='queued' ORDER BY "+ORDER)]
  data=rows(c,'SELECT id,title,artist,thumb,status,created,dedication FROM requests WHERE phone=? ORDER BY id DESC LIMIT 30',phone)

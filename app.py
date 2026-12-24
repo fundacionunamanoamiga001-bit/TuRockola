@@ -159,13 +159,13 @@ def admin_song(c,video,info,mode):
  return 200,{'ok':True,'playing':setting(c,'current')==str(rid)}
 tv_slots=threading.Semaphore(20)
 def tv_state():
- # Solo datos de reproducción: nada de clientes, mesas, créditos ni claves.
+ # Solo reproducción y mesa de cada solicitud: nada de nombres, celulares, créditos ni claves.
  with db() as c:
   c.execute('BEGIN IMMEDIATE')
   if not setting(c,'current'): nextsong(c)
-  cur=c.execute("SELECT id,video,title,dedication FROM requests WHERE id=? AND status='playing'",(setting(c,'current') or 0,)).fetchone()
-  nxt=c.execute("SELECT title FROM requests WHERE status='queued' ORDER BY "+music.ORDER+" LIMIT 1").fetchone() if music.on(c,'show_next') else None
-  return {'room':setting(c,'room'),'paused':setting(c,'paused')=='1','current':clean(cur),'next':nxt['title'] if nxt else None,'promos':[r['text'] for r in c.execute('SELECT text FROM promos ORDER BY id')],'contest':party.contest(c,public=True),'ranking':party.ranking(c)[:3] if party.flags(c)['on'] else []}
+  cur=c.execute("SELECT id,video,title,artist,thumb,mesa,dedication FROM requests WHERE id=? AND status='playing'",(setting(c,'current') or 0,)).fetchone()
+  queue=rows(c,"SELECT id,title,artist,thumb,mesa,priority FROM requests WHERE status='queued' ORDER BY "+music.ORDER) if music.on(c,'show_next') else None
+  return {'room':setting(c,'room'),'paused':setting(c,'paused')=='1','current':clean(cur),'next':queue[0]['title'] if queue else None,'queue':queue,'promos':[r['text'] for r in c.execute('SELECT text FROM promos ORDER BY id')],'contest':party.contest(c,public=True),'ranking':party.ranking(c)[:3] if party.flags(c)['on'] else []}
 def tv_ended(rid):
  # La TV es pública: solo se acepta el final si ya pasó la duración real del video.
  with db() as c: r=c.execute("SELECT video,seconds,started FROM requests WHERE id=? AND status='playing'",(rid,)).fetchone()
@@ -254,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
     if d and d['active']:
      u=c.execute('SELECT name,blocked,mesa FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
      me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'credits':balance(c,d['phone']) if ok else None}
-    queue=rows(c,"SELECT id,video,title,thumb,mesa,status FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER)
+    queue=rows(c,"SELECT id,video,title,artist,thumb,mesa,status,priority FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER)
     data={'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'show_next':music.on(c,'show_next'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
      one=lambda sql:c.execute(sql).fetchone()[0]
@@ -636,6 +636,8 @@ class Handler(BaseHTTPRequestHandler):
     elif action=='play' and r and r['status']=='queued':
      music.first(c,rid); music.log(c,rid,'adelantada','Administrador')
      if not cur: nextsong(c)
+    elif action in ('up','down') and r and r['status']=='queued':
+     if music.move(c,rid,-1 if action=='up' else 1): music.log(c,rid,'subida un puesto' if action=='up' else 'bajada un puesto','Administrador')
     elif action=='start' and not cur: nextsong(c)
     elif action=='finish' and str(rid)==cur and cur: advance(c)
     elif action=='priority' and r and r['status']=='queued':
