@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog
+import party, music, catalog, chat
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -34,7 +34,7 @@ with db() as c:
  c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
  # Sin datos personales: sirve para comprobar en los registros que la base persiste.
  print('Base de datos:',DB,'| creada:',c.execute("SELECT value FROM settings WHERE key='installed'").fetchone()[0],'| clientes:',c.execute('SELECT COUNT(*) FROM customers').fetchone()[0],flush=True)
-with db() as c: party.setup(c); music.setup(c); catalog.setup(c)
+with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c)
 lock=threading.Lock(); attempts={}; searches={}; signups={}
 DEVICE_AGE=31536000
 ON_RAILWAY=bool(os.environ.get('RAILWAY_ENVIRONMENT'))
@@ -232,6 +232,9 @@ class Handler(BaseHTTPRequestHandler):
      data['dash']={'clients':one('SELECT COUNT(*) FROM customers'),'tables':one("SELECT COUNT(DISTINCT mesa) FROM customers WHERE mesa!=''")}
     if admin: data['waiting']=rows(c,"SELECT d.id,d.phone,u.name FROM devices d JOIN customers u ON u.phone=d.phone WHERE d.status='pending' ORDER BY d.id")
    return self.send(200,data)
+  if p.startswith('/api/chat/'):
+   with db() as c: result=chat.get(self,c,p)
+   return self.send(*result)
   if p.startswith('/api/party/'):
    with db() as c: result=party.get(self,c,p)
    return self.send(*result)
@@ -355,6 +358,9 @@ class Handler(BaseHTTPRequestHandler):
    if not info: return self.send(400,{'error':'Video no disponible para insertar.'})
    with db() as c: c.execute('INSERT OR IGNORE INTO auto_songs VALUES(?,?,?,?,?,?)',(video,info['title'],info['artist'],info['thumb'],info['seconds'],int(time.time())))
    return self.send(200,{'ok':True})
+  if p.startswith('/api/chat/'):
+   with db() as c: result=chat.post(self,c,p,d)
+   return self.send(result[0],result[1],cookie=(result[2]+('; Secure' if SECURE else '')) if len(result)>2 else None)
   if p.startswith('/api/party/'):
    with db() as c: result=party.post(self,c,p,d)
    return self.send(*result)

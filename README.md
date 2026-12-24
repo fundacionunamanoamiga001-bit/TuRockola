@@ -65,3 +65,9 @@ La interfaz web se adapta a pantallas pequeñas y grandes. No requiere instalar 
 Un solo botón **REGISTRO / ENTRAR**. El número de celular identifica al cliente (no hay cuentas repetidas).
 La primera vez pide nombre; después basta celular y mesa. Si el cliente entra desde otro celular o borra los datos
 del navegador, el administrador debe aprobarlo en /admin.
+
+## SOLOS Y SOLAS (chat)
+Chat privado y voluntario para mayores de 18. Viene **desactivado**: actívalo en /admin → Solos y solas.
+Desde ahí se ven participantes y reportes, se bloquea, desbloquea, expulsa por minutos, se eliminan mensajes
+y queda el historial de moderación. Los mensajes duran 24 horas y nunca salen en /tv.
+El bloqueo va ligado al número y al celular usado; borrando los datos del navegador y usando otro número se podría evadir.
