@@ -3,13 +3,13 @@
 Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fila compartida, aprobación y bloqueo, acceso administrador, reproductor y base SQLite. Un establecimiento por instalación. Incluye créditos cargados por el administrador. No incluye pagos en línea ni facturación. Requiere Python 3.10+ y conexión a internet. No hay contraseña predeterminada.
 
 ## Menús
-**Clientes** (dirección principal): un solo botón REGISTRO / ENTRAR (correo o celular y contraseña; acceso inmediato, sin aprobación); menú Pedir servicios, Jugar y Pedir canciones. Buscar y solicitar canciones, ver lo que suena, mi lista, populares, créditos, historial de consumo y **Solicitar atención**: Misma tanda, Servicio, Cuenta, Limpieza y Otra.
+**Clientes** (dirección principal): un solo botón REGISTRO / ENTRAR (número, nombre y mesa; sin contraseña ni aprobación); menú Pedir servicios, Jugar y Pedir canciones. Buscar y solicitar canciones, ver lo que suena, mi lista, populares, créditos, historial de consumo y **Solicitar atención**: Misma tanda, Servicio, Cuenta, Limpieza y Otra.
 
 **Administrador** (botón "Administrador" o `/admin`): solo la contraseña `ADMIN_PASSWORD`. Resumen, clientes, registro, mesas, entregar y retirar créditos, movimientos, solicitudes, pedidos, costo por canción, bloqueo, estadísticas, configuración, fila y reproductor.
 
 - El primer pedido de cada mesa se anota en el panel. Misma tanda repite el último confirmado (máximo 12 horas), no cobra y no se confirma sola.
 - Al irse los clientes usa **Liberar mesa**, para que los siguientes no repitan su pedido.
-- La sesión se recuerda en el celular. El administrador puede bloquear, desbloquear o restablecer la contraseña de un cliente.
+- La sesión se recuerda en el celular. El administrador puede bloquear o desbloquear a un cliente.
 - Las notificaciones son contadores en el panel (sin sonido).
 
 ## Canciones populares
@@ -62,9 +62,8 @@ La API no concede derechos de ejecución pública ni autorización comercial de 
 La interfaz web se adapta a pantallas pequeñas y grandes. No requiere instalar una app en el celular. Para acceder desde otros equipos usa la IP local del PC y el puerto 8000 en la misma red; para acceso desde otras redes se requiere alojamiento HTTPS. El reproductor debe mantenerse abierto en un equipo autorizado.
 
 ## Entrada de clientes
-Un solo botón **REGISTRO / ENTRAR**. El número de celular identifica al cliente (no hay cuentas repetidas).
-La primera vez pide nombre; después basta celular y mesa. Si el cliente entra desde otro celular o borra los datos
-del navegador, el cliente vuelve a iniciar sesión con su contraseña.
+Un solo botón **REGISTRO / ENTRAR**: número de celular, nombre y mesa. Sin contraseña, sin correo y sin aprobación.
+El número identifica al cliente (no hay cuentas repetidas). El administrador puede bloquear y desbloquear.
 
 ## SOLOS Y SOLAS (chat)
 Chat privado y voluntario para mayores de 18. Viene **desactivado**: actívalo en /admin → Solos y solas.
