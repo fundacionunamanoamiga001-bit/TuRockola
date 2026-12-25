@@ -1,5 +1,6 @@
 """SOLOS Y SOLAS: chat privado y voluntario. Todo permiso y bloqueo se valida en el servidor."""
 import secrets, time, hashlib
+import clientes
 
 SUSPENDED='Tu acceso a SOLOS Y SOLAS ha sido suspendido por el administrador'
 ONLINE=20        # segundos sin consultar para darlo por desconectado
@@ -40,6 +41,7 @@ def state(h,c,user):
  me=one(c,'SELECT * FROM chat_members WHERE phone=?',user['phone'])
  if me: out['alias']=me['alias']
  notice=suspension(c,user,h.cookie('chatmark'))
+ if not notice and 'solos' in clientes.off(one(c,'SELECT off FROM customers WHERE phone=?',user['phone'])['off']): notice='El administrador deshabilitó SOLOS Y SOLAS para tu cuenta.'
  if notice: return dict(out,status='banned',notice=notice)
  if not out['on']: return dict(out,status='off',notice='El chat SOLOS Y SOLAS está desactivado en este momento.')
  if not me or not me['inside']: return out

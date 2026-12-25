@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, radio
+import party, music, catalog, chat, pos, ruleta, clientes, radio
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -53,7 +53,7 @@ with db() as c:
  c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
  # Sin datos personales: sirve para comprobar en los registros que la base persiste.
  print('Base de datos:',DB,'| creada:',c.execute("SELECT value FROM settings WHERE key='installed'").fetchone()[0],'| clientes:',c.execute('SELECT COUNT(*) FROM customers').fetchone()[0],flush=True)
-with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); radio.setup(c)
+with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); radio.setup(c)
 def daily_backup():
  while True:
   try: pos.backup(DB)
@@ -310,8 +310,9 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c:
     d=self.device(c); me=None
     if d and d['active']:
-     u=c.execute('SELECT name,blocked,mesa FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
-     me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'credits':balance(c,d['phone']) if ok else None}
+     clientes.touch(c,d['phone'])
+     u=c.execute('SELECT name,blocked,mesa,off FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
+     me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'off':clientes.off(u['off']),'credits':balance(c,d['phone']) if ok else None}
     queue=rows(c,"SELECT id,video,title,artist,thumb,mesa,genre,status,priority FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER)
     data={'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
@@ -324,6 +325,8 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c: result=chat.get(self,c,p)
    return self.send(*result)
   if p=='/api/wheel' or p.startswith('/api/wheel/'):
+   with db() as c: reason=clientes.denied(c,self.device(c),p,{})
+   if reason: return self.send(403,{'error':reason})
    with db() as c: result=ruleta.get(self,c,p)
    return self.send(*result)
   if p.startswith('/api/party/'):
@@ -382,7 +385,10 @@ class Handler(BaseHTTPRequestHandler):
   if p.startswith('/api/admin/'):
    if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
    with db() as c:
-    if p=='/api/admin/clients': data={'items':rows(c,'SELECT phone,name,blocked,mesa,(SELECT COALESCE(SUM(delta),0) FROM credits m WHERE m.phone=u.phone) AS credits FROM customers u ORDER BY name COLLATE NOCASE,phone')}
+    if p=='/api/admin/clients': data=clientes.listing(c)
+    elif p=='/api/admin/client_detail':
+     data=clientes.detail(c,phone_number(args.get('phone',[''])[0]))
+     if not data: return self.send(404,{'error':'Cliente no encontrado.'})
     elif p=='/api/admin/orders': data={'orders':orders(c),'services':rows(c,"SELECT s.*,u.name FROM services s LEFT JOIN customers u ON u.phone=s.phone ORDER BY s.id DESC LIMIT 100")}
     elif p=='/api/admin/history': data={'items':rows(c,'SELECT m.delta,m.reason,m.created,m.phone,u.name,r.title FROM credits m JOIN customers u ON u.phone=m.phone LEFT JOIN requests r ON r.id=m.request ORDER BY m.id DESC LIMIT 200')}
     elif p=='/api/admin/stats':
@@ -419,6 +425,9 @@ class Handler(BaseHTTPRequestHandler):
    if n>8192 or n<0: raise ValueError()
    d=json.loads(self.rfile.read(n)); assert isinstance(d,dict)
   except Exception: return self.send(400,{'error':'Solicitud inválida'})
+  if p.startswith('/api/') and clientes.needed(p,d):
+   with db() as c: reason=clientes.denied(c,self.device(c),p,d)
+   if reason: return self.send(403,{'error':reason})
   if p=='/api/pos/login':
    ip=self.ip(); now=time.time()
    with lock:
@@ -494,7 +503,7 @@ class Handler(BaseHTTPRequestHandler):
   if p=='/api/leave':
    with db() as c:
     old=self.device(c)
-    if old: c.execute('DELETE FROM devices WHERE id=?',(old['id'],))
+    if old: c.execute('DELETE FROM devices WHERE id=?',(old['id'],)); c.execute('UPDATE customers SET seen=0 WHERE phone=?',(old['phone'],))
    return self.send(200,{'ok':True},cookie='device=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'+('; Secure' if SECURE else ''))
   if p in ('/api/repeat','/api/service','/api/my/mesa'):
    now=int(time.time())
@@ -627,8 +636,24 @@ class Handler(BaseHTTPRequestHandler):
     if not phone or not name: return self.send(400,{'error':'Escribe nombre completo y un celular válido.'})
     if c.execute('SELECT 1 FROM customers WHERE phone=?',(phone,)).fetchone(): return self.send(409,{'error':'Ese número ya está registrado.'})
     c.execute('INSERT INTO customers(phone,created,name,mesa) VALUES(?,?,?,?)',(phone,int(time.time()),name,table(d.get('mesa',''))))
+    clientes.log(c,phone,'Registró al cliente',name)
+   elif p=='/api/admin/functions':
+    if not isinstance(d.get('off'),list): return self.send(400,{'error':'Solicitud no válida.'})
+    if not clientes.set_functions(c,phone_number(d.get('phone','')),d['off']): return self.send(404,{'error':'Cliente no encontrado.'})
+   elif p=='/api/admin/enable':
+    # Habilitar cliente: quita el bloqueo y activa todas sus funciones.
+    phone=phone_number(d.get('phone',''))
+    if not c.execute('UPDATE customers SET blocked=0 WHERE phone=?',(phone,)).rowcount: return self.send(404,{'error':'Cliente no encontrado.'})
+    clientes.set_functions(c,phone,[]); clientes.log(c,phone,'Habilitó la cuenta')
+   elif p=='/api/admin/credits_set':
+    phone=phone_number(d.get('phone','')); total=d.get('total')
+    if type(total) is not int or not 0<=total<=100000: return self.send(400,{'error':'Escribe un número entero entre 0 y 100000.'})
+    if not c.execute('SELECT 1 FROM customers WHERE phone=?',(phone,)).fetchone(): return self.send(404,{'error':'Cliente no encontrado.'})
+    have=balance(c,phone)
+    if total!=have: movement(c,phone,total-have,'administrador'); clientes.log(c,phone,'Fijó créditos','%d → %d'%(have,total))
    elif p=='/api/admin/mesa':
     if not c.execute('UPDATE customers SET mesa=? WHERE phone=?',(table(d.get('mesa','')),phone_number(d.get('phone','')))).rowcount: return self.send(404,{'error':'Cliente no encontrado.'})
+    clientes.log(c,phone_number(d.get('phone','')),'Cambió la mesa',table(d.get('mesa','')) or 'sin mesa')
    elif p=='/api/admin/free':
     mesa=table(d.get('mesa',''))
     if not mesa: return self.send(400,{'error':'Mesa no válida.'})
@@ -643,12 +668,13 @@ class Handler(BaseHTTPRequestHandler):
      # Cierra sus sesiones de inmediato.
      c.execute('UPDATE devices SET active=0 WHERE phone=?',(phone,))
      refund(c,'phone',phone); c.execute("UPDATE requests SET status='rejected' WHERE phone=? AND status IN ('pending','queued')",(phone,))
+    clientes.log(c,phone,'Bloqueó' if d.get('blocked') else 'Desbloqueó')
    elif p=='/api/credits':
     phone=phone_number(d.get('phone','')); amount=d.get('amount')
     if type(amount) is not int or amount==0 or abs(amount)>1000: return self.send(400,{'error':'La cantidad debe ser un número entero entre -1000 y 1000, distinto de cero.'})
     if not c.execute('SELECT 1 FROM customers WHERE phone=?',(phone,)).fetchone(): return self.send(404,{'error':'Cliente no encontrado.'})
     if balance(c,phone)+amount<0: return self.send(400,{'error':'El saldo no puede quedar negativo.'})
-    movement(c,phone,amount,'administrador')
+    movement(c,phone,amount,'administrador'); clientes.log(c,phone,'Agregó créditos' if amount>0 else 'Descontó créditos','%+d · saldo %d'%(amount,balance(c,phone)))
    elif p=='/api/control':
     action=d.get('action'); rid=d.get('id'); cur=setting(c,'current')
     r=c.execute('SELECT * FROM requests WHERE id=?',(rid,)).fetchone() if rid else None
