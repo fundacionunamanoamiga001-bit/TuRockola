@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, radio
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -53,7 +53,7 @@ with db() as c:
  c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
  # Sin datos personales: sirve para comprobar en los registros que la base persiste.
  print('Base de datos:',DB,'| creada:',c.execute("SELECT value FROM settings WHERE key='installed'").fetchone()[0],'| clientes:',c.execute('SELECT COUNT(*) FROM customers').fetchone()[0],flush=True)
-with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); radio.setup(c)
+with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); parques.setup(c); radio.setup(c)
 def daily_backup():
  while True:
   try: pos.backup(DB)
@@ -217,6 +217,7 @@ def page(path):
  for k in (('C',) if path in ('/admin','/player') else ('A',)):
   html=re.sub(r'<!--%s-->.*?<!--/%s-->|/\*%s\*/.*?/\*/%s\*/'%(k,k,k,k),'',html,flags=re.S)
  return html.encode()
+def page_parques(): return (ROOT/'parques.html').read_bytes()
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a): pass
  def send(self,status,data,ctype='application/json; charset=utf-8',cookie=None):
@@ -293,6 +294,10 @@ class Handler(BaseHTTPRequestHandler):
   if p.startswith('/api/pos/'):
    with db() as c: result=pos.get(self,c,p,args)
    return self.send(*result)
+  if p=='/parques': return self.send(200,page_parques(),'text/html; charset=utf-8')
+  if p.startswith('/api/parques/'):
+   with db() as c: result=parques.get(self,c,p,args)
+   return self.send(*result)
   if p=='/api/menu':
    with db() as c:
     d=self.device(c)
@@ -312,9 +317,9 @@ class Handler(BaseHTTPRequestHandler):
     if d and d['active']:
      clientes.touch(c,d['phone'])
      u=c.execute('SELECT name,blocked,mesa,off FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
-     me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'off':clientes.off(u['off']),'credits':balance(c,d['phone']) if ok else None}
+     me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'invites':c.execute("SELECT COUNT(*) FROM pq_invites i JOIN pq_rooms r ON r.id=i.room WHERE i.phone=? AND r.status='waiting'",(d['phone'],)).fetchone()[0],'off':clientes.off(u['off']),'credits':balance(c,d['phone']) if ok else None}
     queue=rows(c,"SELECT id,video,title,artist,thumb,mesa,genre,status,priority FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER)
-    data={'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
+    data={'parques':parques.enabled(c),'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
      one=lambda sql:c.execute(sql).fetchone()[0]
      data['pendingOrders']=one("SELECT COUNT(*) FROM orders WHERE status='pending'")
@@ -438,6 +443,9 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/pos/login' and result[0]==403:
     with lock: attempts.setdefault(self.ip(),[]).append(time.time())
    return self.send(result[0],result[1],cookie=(result[2]+('; Secure' if SECURE else '')) if len(result)>2 else None)
+  if p.startswith('/api/parques/'):
+   with db() as c: result=parques.post(self,c,p,d)
+   return self.send(*result)
   if p=='/api/menu/order':
    try:
     with db() as c:

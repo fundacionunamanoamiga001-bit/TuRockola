@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Parqués · NEBULA CLUB BAR</title><link rel="icon" href="/logo.jpg">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:linear-gradient(#2a1152,#0c0818 420px) #0c0818;color:#fff;font:16px/1.4 system-ui,sans-serif;min-height:100vh}
+main{max-width:1100px;margin:auto;padding:12px}header{display:flex;align-items:center;gap:10px;margin-bottom:10px}header img{width:44px;height:44px;border-radius:10px}header b{flex:1}
+.card{background:#1b1430;border:1px solid #3d2d66;border-radius:18px;padding:14px;margin:10px 0}h2{font-size:19px;margin:0 0 8px}
+button,.link{font:inherit;font-weight:700;color:#fff;background:linear-gradient(135deg,#7c3aed,#c026d3);border:0;border-radius:12px;padding:12px 14px;min-height:46px;cursor:pointer;text-decoration:none;display:inline-block}
+button.alt,.link{background:#332653}button.red{background:#a11d4a}button:disabled{opacity:.45}
+input,select{font:inherit;width:100%;padding:12px;border-radius:12px;border:1px solid #4a3878;background:#130d24;color:#fff;margin:4px 0}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.muted{color:#bdb2d6;font-size:14px}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#261e40;border-radius:12px;padding:10px;margin:6px 0;flex-wrap:wrap}.row small{display:block;color:#bdb2d6}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px;border:1px solid #fff8}
+.cols{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}.cols>div{min-width:0}@media(min-width:900px){.cols{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start}}
+#boardBox{overflow:auto;border-radius:18px;background:#120c22;border:1px solid #3d2d66;max-height:85vh}#board{display:block;width:100%;height:auto;touch-action:manipulation}#boardBox.zoom #board{width:230%}
+#turn{font-size:18px;font-weight:700}#dice{display:flex;gap:10px;margin:8px 0;justify-content:center}.die{width:58px;height:58px;border-radius:12px;background:#fff;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);padding:7px}.die i{width:11px;height:11px;border-radius:50%;background:#1b1430;place-self:center}.die.used{opacity:.3}
+.rolling{animation:shake .5s}@keyframes shake{25%{transform:rotate(40deg) translateY(-8px)}75%{transform:rotate(-40deg)}}
+.move{animation:pulse 1s infinite;cursor:pointer}@keyframes pulse{50%{stroke:#fff;stroke-width:9}}
+#chatList{max-height:220px;overflow:auto}#chatList p{margin:4px 0;overflow-wrap:anywhere}.chips{display:flex;gap:6px;overflow-x:auto;padding:6px 0}.chips button{white-space:nowrap;background:#332653;min-height:40px;padding:8px 10px}
+#msg{position:fixed;left:12px;right:12px;bottom:14px;background:#ffd166;color:#221;border-radius:12px;padding:12px;font-weight:700;z-index:9;max-width:600px;margin:auto}
+#party{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:8}#party span{position:absolute;top:-40px;font-size:28px;animation:fall 3.5s linear forwards}@keyframes fall{to{transform:translateY(110vh) rotate(540deg)}}
+</style></head><body><main>
+<header><img src="/logo.jpg" alt=""><b>🎲 PARQUÉS<br><span class="muted">NEBULA CLUB BAR</span></b><a class="link" id="exit" href="/cliente">← TuRockola</a></header>
+<div id="closed" class="card" hidden></div>
+<section id="lobby" hidden>
+ <div id="invites"></div>
+ <div class="card"><h2>Mesas disponibles</h2><div id="rooms"></div></div>
+ <div class="card"><h2>Crear mesa</h2><input id="roomName" maxlength="30" placeholder="Nombre de la mesa (opcional)"><select id="capacity"></select><select id="privacy"><option value="">Pública: cualquiera puede entrar</option><option value="1">Privada: con código o invitación</option></select><div class="acts"><button id="create">➕ Crear mesa</button></div></div>
+ <div class="card"><h2>Entrar con código</h2><input id="code" inputmode="numeric" maxlength="5" placeholder="Código de 5 números"><div class="acts"><button id="joinCode" class="alt">Entrar</button></div></div>
+ <div class="card"><h2>🏆 Ranking</h2><div id="ranking"></div></div>
+</section>
+<section id="room" hidden><div class="cols"><div>
+ <div class="card" id="waiting"><h2 id="waitTitle"></h2><p class="muted" id="waitCode"></p><div id="waitList"></div><div class="acts"><button id="ready"></button><button id="start">▶️ Iniciar partida</button><button id="invite" class="alt">✉️ Invitar</button></div><div id="inviteList"></div></div>
+ <div id="game"><div id="boardBox"><svg id="board" viewBox="-55 -20 1110 1040"></svg></div><div class="acts"><button class="alt" id="zoom">🔍 Acercar</button></div></div>
+</div><div>
+ <div class="card" id="controls"><p id="turn"></p><div id="dice"></div><div class="acts" id="moves"></div><p class="muted" id="goal"></p><p class="muted" id="last"></p></div>
+ <div class="card"><h2>Jugadores</h2><div id="players"></div><div class="acts"><button id="again" hidden>🔁 Revancha</button><button id="leave" class="red">Salir de la mesa</button></div></div>
+ <div class="card" id="chatCard"><h2>💬 Chat de la mesa</h2><div id="chatList"></div><div class="chips" id="quick"></div><form id="chatForm"><input id="chatText" maxlength="140" placeholder="Escribe un mensaje" autocomplete="off"></form></div>
+</div></div></section>
+<section id="admin" hidden>
+ <div class="card"><h2>Juego</h2><p id="adminOn"></p><button id="toggle"></button></div>
+ <div class="card"><h2>Mesas activas</h2><div id="adminRooms"></div><select id="adminCapacity"></select><button id="adminCreate">➕ Crear mesa pública</button></div>
+ <div class="card" id="watch" hidden><h2 id="watchTitle"></h2><div id="watchBoard"></div><div id="watchPlayers"></div></div>
+ <div class="card"><h2>Reglas (para las partidas nuevas)</h2><div id="rules"></div></div>
+ <div class="card"><h2>📊 Estadísticas</h2><div id="stats"></div><div id="adminRanking"></div></div>
+</section>
+<div class="card" id="help"><h2>Cómo se juega</h2><p class="muted">Cada uno tiene 4 fichas. Se sale de la cárcel con un par (o con 5, según la mesa). Usas cada dado en la ficha que quieras. Los pares repiten turno. Si caes sobre un rival fuera de un seguro (★) o de una salida, lo mandas a la cárcel. Gana quien lleve al centro sus 4 fichas (o las que pida la mesa en partidas cortas). Si se acaba el tiempo, el sistema juega por ti y conservas tu posición. La música del bar sigue sonando.</p></div>
+</main><div id="party"></div><div id="msg" role="status" hidden></div>
+<script>
+const $=id=>document.getElementById(id),el=(t,c,x)=>{let e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
+const btn=(t,f,c)=>{let b=el('button',c,t);b.type='button';b.onclick=()=>run(f);return b};
+const COLORS=['#ef4444','#f97316','#eab308','#84cc16','#22c55e','#14b8a6','#06b6d4','#3b82f6','#6366f1','#a855f7','#ec4899','#e5e7eb'];
+const isAdmin=new URLSearchParams(location.search).has('admin');
+let room=null,data=null,keys={},watching=0,timer,msgTimer,busy=false,quickList=[];
+function msg(t){$('msg').textContent=t;$('msg').hidden=!t;clearTimeout(msgTimer);msgTimer=setTimeout(()=>$('msg').hidden=true,4000)}
+async function api(path,body){let r=await fetch('/api/parques/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined),j=await r.json().catch(()=>({error:'Sin respuesta del servidor.'}));if(!r.ok){let e=Error(j.error||'Error');e.status=r.status;throw e}return j}
+async function run(f){try{await f()}catch(e){msg(e.message)}}
+const changed=(k,v)=>{let s=JSON.stringify(v);if(keys[k]===s)return false;keys[k]=s;return true};
+const fill=(id,nodes,empty)=>$(id).replaceChildren(...(nodes.length?nodes:[el('p','muted',empty)]));
+const row=(title,sub,...acts)=>{let d=el('div','row'),t=el('div','',title);if(sub)t.append(el('small','',sub));d.append(t);let a=el('div','acts');a.append(...acts);d.append(a);return d};
+const colorRow=(color,title,sub,...acts)=>{let d=row(title,sub,...acts),i=el('span','dot');i.style.background=color;d.firstChild.prepend(i);return d};
+// ---- tablero ----
+const NS='http://www.w3.org/2000/svg';
+const sv=(t,a,parent,text)=>{let e=document.createElementNS(NS,t);for(let k in a)e.setAttribute(k,a[k]);if(text!==undefined)e.textContent=text;parent&&parent.append(e);return e};
+const pt=(i,r)=>{let a=i/84*2*Math.PI-Math.PI/2;return[500+r*Math.cos(a),500+r*Math.sin(a)]};
+function spot(seat,rel){if(rel<83)return pt((seat*7+rel)%84,400);let lane=(seat*7+83)%84;return rel<88?pt(lane,368-(rel-83)*29):pt(lane,205)}
+function drawBoard(svg,v,onPiece){svg.replaceChildren();let by={};v.players.forEach((p,i)=>{if(!p.left)by[p.seat]=i});
+ sv('circle',{cx:500,cy:500,r:496,fill:'#171030',stroke:'#4c2889','stroke-width':6},svg);
+ sv('circle',{cx:500,cy:500,r:400,fill:'none',stroke:'#2d2150','stroke-width':34},svg);
+ for(let s=0;s<12;s++){let c=COLORS[s],used=s in by;for(let k=83;k<88;k++){let[x,y]=spot(s,k);sv('circle',{cx:x,cy:y,r:13,fill:c,opacity:used?.75:.25},svg)}
+  let[jx,jy]=pt(s*7+3,458);sv('circle',{cx:jx,cy:jy,r:37,fill:c,opacity:used?.35:.12,stroke:c,'stroke-width':3},svg)}
+ for(let i=0;i<84;i++){let[x,y]=pt(i,400),start=i%7===0,safe=i%7===4;sv('circle',{cx:x,cy:y,r:14,fill:start?COLORS[i/7]:safe?'#f8fafc':'#4a3b7a'},svg);
+  if(start||safe)sv('text',{x,y:y+6,'text-anchor':'middle','font-size':18,fill:start?'#fff':'#7c3aed'},svg,start?'➤':'★')}
+ sv('circle',{cx:500,cy:500,r:178,fill:'#2a1152',stroke:'#ffd166','stroke-width':4},svg);sv('image',{href:'/logo.jpg',x:405,y:370,width:190,height:190},svg);
+ sv('text',{x:500,y:610,'text-anchor':'middle','font-size':34,fill:'#ffd166','font-weight':700},svg,'META');
+ let groups={};v.players.forEach((p,i)=>{if(p.left)return;p.pieces.forEach((rel,n)=>{let k=rel<0?'j'+i+'-'+n:rel<83?'t'+(p.seat*7+rel)%84:'l'+p.seat+'-'+rel;(groups[k]=groups[k]||[]).push({i,n,rel,p})})});
+ for(let list of Object.values(groups))list.forEach((q,j)=>{let x,y;if(q.rel<0){[x,y]=pt(q.p.seat*7+3,458);x+=q.n%2?15:-15;y+=q.n<2?-15:15}else{[x,y]=spot(q.p.seat,q.rel);if(list.length>1){let a=j/list.length*2*Math.PI;x+=11*Math.cos(a);y+=11*Math.sin(a)}}
+  let can=onPiece&&q.i===v.you&&(v.moves||[]).some(m=>m.piece===q.n||m.exit&&q.rel<0);
+  let c=sv('circle',{cx:x,cy:y,r:13,fill:COLORS[q.p.seat],stroke:q.i===v.you?'#fff':'#000','stroke-width':3},svg);
+  sv('text',{x,y:y+5,'text-anchor':'middle','font-size':15,'font-weight':700,fill:q.p.seat===11||q.p.seat<5?'#111':'#fff','pointer-events':'none'},svg,q.n+1);
+  if(can){c.classList.add('move');sv('circle',{cx:x,cy:y,r:24,fill:'transparent',style:'cursor:pointer'},svg).onclick=()=>onPiece(q.n,q.rel)}});
+ v.players.forEach(p=>{if(p.left)return;let[x,y]=pt(p.seat*7+3,458);sv('text',{x,y:y>500?y+38:y-27,'text-anchor':'middle','font-size':24,fill:'#fff',stroke:'#000','stroke-width':5,'paint-order':'stroke'},svg,p.name)})}
+const PIPS={1:[5],2:[1,9],3:[1,5,9],4:[1,3,7,9],5:[1,3,5,7,9],6:[1,3,4,6,7,9]};
+const dieEl=(n,used)=>{let d=el('div','die'+(used?' used':''));d.setAttribute('aria-label','dado '+n);for(let k=1;k<10;k++){let s=el('span');if(PIPS[n].includes(k)){s=el('i')}d.append(s)}return d};
+const moveText=(v,m)=>m.exit?'🔓 Sacar '+m.count+' ficha(s) de la cárcel':'Ficha '+(m.piece+1)+': avanzar '+m.steps+(m.to>=88?' 🏁 meta':m.bonus?' (premio)':'');
+async function play(action,extra){if(busy)return;busy=true;try{await api(action,{room,step:data.step,...extra});await refresh()}finally{busy=false}}
+function onPiece(n,rel){run(async()=>{let m=data.moves.filter(m=>m.piece===n||m.exit&&rel<0);if(m.length===1)await play('move',{move:m[0].id});else msg('Elige abajo cuántas casillas mover la ficha '+(n+1)+'.')})}
+let seenRoll='',celebrated=0;
+function celebrate(){for(let k=0;k<50;k++){let s=el('span','',['🎉','✨','🏆','🎊','💜'][k%5]);s.style.left=Math.random()*100+'%';s.style.animationDelay=Math.random()*1.5+'s';$('party').append(s)}setTimeout(()=>$('party').replaceChildren(),5500)}
+function paintRoom(v){data=v;let playing=v.status!=='waiting',me=v.you!==null?v.players[v.you]:null;
+ $('waiting').hidden=playing;$('game').hidden=!playing;$('controls').hidden=!playing;
+ if(!playing){$('waitTitle').textContent=v.name+' · '+v.players.length+'/'+v.capacity;$('waitCode').textContent=v.private?'🔒 Mesa privada. Código: '+v.code:'Mesa pública. Falta que cada uno marque “Estoy listo”.';
+  $('ready').hidden=v.host;$('ready').textContent=me&&me.ready?'✅ Listo (tocar para cancelar)':'Estoy listo';$('start').hidden=!v.host;$('invite').disabled=v.players.length>=v.capacity;
+  if(changed('wait',v.players))fill('waitList',[...v.players.map(p=>colorRow(COLORS[p.seat],p.name+(p.host?' 👑':''),(p.online?'🟢 Conectado':'⚪ Desconectado')+(p.host?' · creó la mesa':p.ready?' · Listo':' · Esperando'))),...(v.capacity>v.players.length?[el('p','muted','Espacios libres: '+(v.capacity-v.players.length))]:[])],'Sin jugadores todavía.')}
+ else{let t=v.players[v.turn],mine=v.you===v.turn&&v.status==='playing';
+  $('turn').textContent=v.status==='finished'?(v.winner===null?'Partida terminada':'🏆 ¡Ganó '+v.players[v.winner].name+'!'):(mine?'👉 ¡Es tu turno!':'Turno de '+t.name)+' · '+v.left+' s';$('turn').style.color=COLORS[t.seat];$('waitTitle').textContent='';
+  $('goal').textContent='Se gana con '+(v.rules.to_win||4)+' ficha(s) en la meta.';
+  if(changed('dice',[v.last,v.dice,v.step])){let left=[...v.dice],roll=v.step.split(':')[0];$('dice').replaceChildren(...v.last.map(n=>{let k=left.indexOf(n),used=v.phase==='move'&&k<0;if(k>=0)left.splice(k,1);return dieEl(n,used)}));if(roll!==seenRoll){seenRoll=roll;for(let d of $('dice').children)d.classList.add('rolling')}}
+  if(changed('moves',[v.step,v.you,v.status])){let box=[];if(mine&&v.phase==='roll')box.push(btn('🎲 LANZAR DADOS',()=>play('roll'),''));if(mine&&v.phase==='move')box.push(...v.moves.map(m=>btn(moveText(v,m),()=>play('move',{move:m.id}),'')));$('moves').replaceChildren(...box)}
+  $('last').textContent=v.events.slice(-3).join(' · ');
+  if(changed('board',[v.players.map(p=>[p.pieces,p.left,p.seat,p.name]),v.moves]))drawBoard($('board'),v,onPiece);
+  if(changed('list',[v.players,v.turn,v.winner]))fill('players',v.players.map((p,i)=>colorRow(COLORS[p.seat],(i===v.turn&&v.status==='playing'?'▶ ':'')+p.name+(i===v.you?' (tú)':'')+(i===v.winner?' 🏆':''),p.left?'Salió':(p.online?'🟢 Conectado':'⚪ Desconectado · juega solo')+' · En meta: '+p.pieces.filter(r=>r>=88).length+'/4 · En cárcel: '+p.pieces.filter(r=>r<0).length)),'');
+  if(v.status==='finished'&&v.winner!==null&&celebrated!==v.id+':'+v.step){celebrated=v.id+':'+v.step;celebrate()}}
+ if(!playing&&changed('list',v.players))$('players').replaceChildren(el('p','muted','Aquí verás las posiciones cuando empiece.'));
+ $('again').hidden=!(v.status==='finished'&&v.host);
+ if(changed('chat',v.chat)){$('chatList').replaceChildren(...v.chat.map(m=>{let p=el('p');p.append(el('b','',(m.mine?'Tú':m.name)+': '),m.text);return p}));$('chatList').scrollTop=1e9}}
+function rankBlock(r){return [['day','🥇 Campeón del día'],['week','🏅 Campeón de la semana'],['month','👑 Campeón del mes'],['wins','🏆 Más partidas ganadas'],['played','🎲 Más partidas jugadas']].map(([k,t])=>{let d=el('div');d.append(el('p','muted',t));d.append(...(r[k].length?r[k].map((x,i)=>row((['🏆','🥈','🥉'][i]||(i+1)+'.')+' '+x.name,x.wins+' ganadas · '+x.played+' jugadas')):[el('p','muted','Aún no hay campeón.')]));return d})}
+function show(id){for(let s of ['lobby','room','admin','closed'])$(s).hidden=s!==id}
+const reset=()=>{keys={};seenRoll='';for(let id of ['dice','moves','inviteList','chatList','players','waitList'])$(id).replaceChildren()};
+async function enter(id){room=id;reset();show('room');await refresh()}
+async function refresh(){
+ if(isAdmin)return refreshAdmin();
+ if(room){try{paintRoom((await api('room?room='+room)).room);return}catch(e){if(![403,404].includes(e.status))throw e;msg(e.message);room=null;reset()}}
+ let l=await api('lobby');quickList=l.quick;if(l.mine&&!room)return enter(l.mine);show('lobby');
+ if(!$('quick').children.length)$('quick').replaceChildren(...l.quick.map((q,i)=>btn(q,()=>api('chat',{room,quick:i}).then(refresh),'')));
+ if(changed('invites',l.invites))$('invites').replaceChildren(...l.invites.map(i=>{let d=row('✉️ '+i.from+' te invitó a jugar','',btn('Entrar',async()=>enter((await api('join',{room:i.room})).room),''));d.classList.add('card');return d}));
+ if(changed('rooms',l.rooms))fill('rooms',l.rooms.map(r=>row((r.private?'🔒 ':'')+r.name,r.players+'/'+r.capacity+' jugadores · '+(r.status==='waiting'?(r.free?r.free+' libres':'llena'):'jugando')+(r.names.length?' · '+r.names.join(', '):''),...(r.status==='waiting'&&r.free?[btn('Entrar',async()=>enter((await api('join',{room:r.id})).room),'')]:[]))),'No hay mesas abiertas. ¡Crea la primera!');
+ if(changed('rank',l.ranking))$('ranking').replaceChildren(...rankBlock(l.ranking))}
+// ---- administrador ----
+const RULES=[['to_win','Fichas en la meta para ganar',[[4,'Las 4 (partida completa)'],[2,'2 (partida corta)'],[1,'1 (partida exprés)']]],['exit','Salida de la cárcel',[['pares','Con un par'],['cinco','Con un 5']]],['exit_count','Fichas que salen con un par',[[1,'1'],[2,'2'],[4,'Todas']]],['exact','Entrada a la meta',[[true,'Número exacto'],[false,'Vale pasarse']]],['capture_bonus','Premio por capturar',[[20,'20 casillas'],[10,'10 casillas'],[0,'Sin premio']]],['goal_bonus','Premio al llegar a la meta',[[10,'10 casillas'],[0,'Sin premio']]],['three_pairs','Tres pares seguidos',[['meta','Una ficha va a la meta'],['carcel','Una ficha va a la cárcel'],['nada','Nada']]],['barriers','Barreras (2 fichas iguales cierran el paso)',[[false,'No'],[true,'Sí']]],['turn_seconds','Tiempo por jugada',[[20,'20 s'],[30,'30 s'],[40,'40 s'],[60,'60 s'],[90,'90 s']]]];
+const adminPost=async(a,body)=>{await api('admin/'+a,body);keys={};await refreshAdmin()};
+async function refreshAdmin(){let a=await api('admin');show('admin');$('help').hidden=true;
+ $('adminOn').textContent=a.on?'✅ El Parqués está activado.':'⛔ El Parqués está desactivado.';$('toggle').textContent=a.on?'Desactivar juego':'Activar juego';$('toggle').className=a.on?'red':'';$('toggle').onclick=()=>run(async()=>{if(a.on&&!confirm('¿Desactivar el Parqués para todos?'))return;await adminPost('toggle',{on:!a.on})});
+ if(changed('arooms',a.rooms))fill('adminRooms',a.rooms.map(r=>row((r.private?'🔒 ':'')+r.name,r.players+'/'+r.capacity+' · '+({waiting:'esperando',playing:'jugando',finished:'terminada'}[r.status])+(r.names.length?' · '+r.names.join(', '):''),btn('👁 Ver',async()=>{watching=r.id;keys.watch='';await refreshAdmin()},'alt'),btn('🔄 Reiniciar',async()=>{if(confirm('¿Reiniciar la partida de '+r.name+'?'))await adminPost('restart',{room:r.id})},'alt'),btn('✖ Cerrar',async()=>{if(confirm('¿Cerrar '+r.name+'?')){watching=0;await adminPost('close',{room:r.id})}},'red'))),'No hay mesas activas.');
+ if(!a.rooms.some(r=>r.id===watching))watching=0;$('watch').hidden=!watching;
+ if(watching){let v=(await api('admin?room='+watching)).room;if(changed('watch',v.players)){$('watchTitle').textContent=v.name;let s=sv('svg',{viewBox:'-55 -20 1110 1040',width:'100%'});if(v.status!=='waiting')drawBoard(s,v);$('watchBoard').replaceChildren(...(v.status==='waiting'?[]:[s]));
+   fill('watchPlayers',v.players.map((p,i)=>p.left?row(p.name,'Salió'):colorRow(COLORS[p.seat],p.name,p.online?'🟢 Conectado':'⚪ Desconectado',btn('Expulsar',async()=>{if(confirm('¿Expulsar a '+p.name+' de esta mesa?'))await adminPost('kick',{room:v.id,player:i})},'alt'),btn('⛔ Bloquear juegos',async()=>{if(confirm('¿Bloquear a '+p.name+' de todos los juegos? Se reactiva desde Clientes.'))await adminPost('ban',{room:v.id,player:i})},'red'))),'Sin jugadores.')}}
+ if(changed('rules',a.rules))$('rules').replaceChildren(...RULES.map(([k,label,opts])=>{let d=el('div'),s=el('select');d.append(el('p','muted',label),s);for(let[v,t]of opts){let o=el('option','',t);o.value=JSON.stringify(v);s.append(o)}s.value=JSON.stringify(a.rules[k]);s.onchange=()=>run(async()=>{await adminPost('rules',{[k]:JSON.parse(s.value)});msg('✅ Regla guardada.')});return d}));
+ if(changed('stats',[a.stats,a.ranking])){$('stats').replaceChildren(...Object.entries(a.stats).map(([k,v])=>row(k,'',el('b','',v))));$('adminRanking').replaceChildren(...rankBlock(a.ranking))}}
+// ---- arranque ----
+for(let id of ['capacity','adminCapacity'])for(let n of [2,4,6,8,10,12]){let o=el('option','',n+' jugadores');o.value=n;$(id).append(o)}
+$('capacity').value=4;$('adminCapacity').value=12;
+if(isAdmin){$('exit').href='/admin';$('exit').textContent='← Panel'}
+$('create').onclick=()=>run(async()=>enter((await api('create',{name:$('roomName').value,capacity:+$('capacity').value,private:!!$('privacy').value})).room));
+$('joinCode').onclick=()=>run(async()=>{if(!/^\d{5}$/.test($('code').value))throw Error('Escribe los 5 números del código.');await enter((await api('join',{code:$('code').value})).room)});
+$('adminCreate').onclick=()=>run(()=>adminPost('create',{capacity:+$('adminCapacity').value,name:''}));
+$('ready').onclick=()=>run(()=>api('ready',{room,ready:!data.players[data.you].ready}).then(refresh));
+$('start').onclick=()=>run(()=>api('start',{room}).then(refresh));
+$('again').onclick=()=>run(()=>api('again',{room}).then(()=>{reset();return refresh()}));
+$('leave').onclick=()=>run(async()=>{if(data.status==='playing'&&!confirm('¿Salir? Perderás tus fichas en esta partida.'))return;await api('leave',{room});room=null;reset();await refresh()});
+$('invite').onclick=()=>run(async()=>{let r=await api('online');fill('inviteList',r.clients.map(x=>row(x.name,'',btn('Invitar',async()=>{await api('invite',{room,ref:x.ref});msg('✅ Invitación enviada a '+x.name)},''))),'No hay otros clientes conectados ahora.')});
+$('zoom').onclick=()=>{let z=$('boardBox').classList.toggle('zoom');$('zoom').textContent=z?'🔍 Ver todo':'🔍 Acercar'};
+$('chatForm').onsubmit=e=>{e.preventDefault();run(async()=>{let text=$('chatText').value.trim();if(!text)return;await api('chat',{room,text});$('chatText').value='';await refresh()})};
+async function loop(){clearTimeout(timer);try{if(!busy)await refresh()}catch(e){if(e.status===401||e.status===403){room=null;show('closed');$('closed').textContent=e.message;$('help').hidden=true;keys={}}else msg(e.message||'Sin conexión. Reintentando…')}timer=setTimeout(loop,room?1200:3000)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)loop()});
+loop();
+</script></body></html>

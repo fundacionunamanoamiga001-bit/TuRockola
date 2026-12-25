@@ -20,6 +20,7 @@ def touch(c,phone):
 
 def needed(path,d):
  """Funciones que exige cada solicitud de un cliente."""
+ if path.startswith('/api/parques/') and not path.startswith('/api/parques/admin') and path!='/api/parques/leave': return ['games']+(['messages'] if path=='/api/parques/chat' and str(d.get('text','')).strip() else [])
  if path=='/api/request': return ['songs']+(['messages'] if str(d.get('dedication','')).strip() else [])
  if path.startswith('/api/party/') and not path.startswith('/api/party/admin'): return ['games']
  if path=='/api/wheel' or (path.startswith('/api/wheel/') and not path.startswith('/api/wheel/admin')): return ['games']
