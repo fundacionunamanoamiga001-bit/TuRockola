@@ -24,8 +24,7 @@ input,select{font:inherit;width:100%;padding:12px;border-radius:12px;border:1px 
 <section id="lobby" hidden>
  <div id="invites"></div>
  <div class="card"><h2>Mesas disponibles</h2><div id="rooms"></div></div>
- <div class="card"><h2>Crear mesa</h2><input id="roomName" maxlength="30" placeholder="Nombre de la mesa (opcional)"><select id="capacity"></select><select id="privacy"><option value="">Pública: cualquiera puede entrar</option><option value="1">Privada: con código o invitación</option></select><div class="acts"><button id="create">➕ Crear mesa</button></div></div>
- <div class="card"><h2>Entrar con código</h2><input id="code" inputmode="numeric" maxlength="5" placeholder="Código de 5 números"><div class="acts"><button id="joinCode" class="alt">Entrar</button></div></div>
+ <div class="card"><h2>Crear mesa</h2><input id="roomName" maxlength="30" placeholder="Nombre de la mesa (opcional)"><select id="capacity"></select><select id="privacy"><option value="">Pública: cualquiera puede entrar</option><option value="1">Privada: solo quienes tú invites</option></select><div class="acts"><button id="create">➕ Crear mesa</button></div></div>
  <div class="card"><h2>🏆 Ranking</h2><div id="ranking"></div></div>
 </section>
 <section id="room" hidden><div class="cols"><div>
@@ -88,7 +87,7 @@ let seenRoll='',celebrated=0;
 function celebrate(){for(let k=0;k<50;k++){let s=el('span','',['🎉','✨','🏆','🎊','💜'][k%5]);s.style.left=Math.random()*100+'%';s.style.animationDelay=Math.random()*1.5+'s';$('party').append(s)}setTimeout(()=>$('party').replaceChildren(),5500)}
 function paintRoom(v){data=v;let playing=v.status!=='waiting',me=v.you!==null?v.players[v.you]:null;
  $('waiting').hidden=playing;$('game').hidden=!playing;$('controls').hidden=!playing;
- if(!playing){$('waitTitle').textContent=v.name+' · '+v.players.length+'/'+v.capacity;$('waitCode').textContent=v.private?'🔒 Mesa privada. Código: '+v.code:'Mesa pública. Falta que cada uno marque “Estoy listo”.';
+ if(!playing){$('waitTitle').textContent=v.name+' · '+v.players.length+'/'+v.capacity;$('waitCode').textContent=v.private?'🔒 Mesa privada: toca “Invitar” para agregar jugadores.':'Mesa pública. Falta que cada uno marque “Estoy listo”.';
   $('ready').hidden=v.host;$('ready').textContent=me&&me.ready?'✅ Listo (tocar para cancelar)':'Estoy listo';$('start').hidden=!v.host;$('invite').disabled=v.players.length>=v.capacity;
   if(changed('wait',v.players))fill('waitList',[...v.players.map(p=>colorRow(COLORS[p.seat],p.name+(p.host?' 👑':''),(p.online?'🟢 Conectado':'⚪ Desconectado')+(p.host?' · creó la mesa':p.ready?' · Listo':' · Esperando'))),...(v.capacity>v.players.length?[el('p','muted','Espacios libres: '+(v.capacity-v.players.length))]:[])],'Sin jugadores todavía.')}
  else{let t=v.players[v.turn],mine=v.you===v.turn&&v.status==='playing';
@@ -131,7 +130,6 @@ for(let id of ['capacity','adminCapacity'])for(let n of [2,4,6,8,10,12]){let o=e
 $('capacity').value=4;$('adminCapacity').value=12;
 if(isAdmin){$('exit').href='/admin';$('exit').textContent='← Panel'}
 $('create').onclick=()=>run(async()=>enter((await api('create',{name:$('roomName').value,capacity:+$('capacity').value,private:!!$('privacy').value})).room));
-$('joinCode').onclick=()=>run(async()=>{if(!/^\d{5}$/.test($('code').value))throw Error('Escribe los 5 números del código.');await enter((await api('join',{code:$('code').value})).room)});
 $('adminCreate').onclick=()=>run(()=>adminPost('create',{capacity:+$('adminCapacity').value,name:''}));
 $('ready').onclick=()=>run(()=>api('ready',{room,ready:!data.players[data.you].ready}).then(refresh));
 $('start').onclick=()=>run(()=>api('start',{room}).then(refresh));

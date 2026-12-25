@@ -195,7 +195,7 @@ def close(c,rid): c.execute("UPDATE pq_rooms SET status='closed',version=version
 def new_room(c,name,capacity,private,host,player=None):
  if capacity not in CAPACITIES: raise Stop('Elige 2, 4, 6, 8, 10 o 12 jugadores.')
  name=' '.join(str(name).split())[:30]
- s={'name':name or ('Mesa de %s'%player['name'] if player else 'Mesa del bar'),'capacity':capacity,'private':bool(private),'code':'%05d'%secrets.randbelow(100000) if private else '',
+ s={'name':name or ('Mesa de %s'%player['name'] if player else 'Mesa del bar'),'capacity':capacity,'private':bool(private),
   'host':host,'status':'waiting','players':[player] if player else [],'banned':[],'events':[]}
  now=int(time.time())
  return c.execute("INSERT INTO pq_rooms(status,state,created,updated) VALUES('waiting',?,?,?)",(json.dumps(s,ensure_ascii=False),now,now)).lastrowid
@@ -245,7 +245,7 @@ def view(c,rid,s,phone=None,admin=False):
  seen={r['phone']:r['seen'] for r in c.execute('SELECT phone,seen FROM pq_seen WHERE room=?',(rid,))}
  players=[{'name':p['name'],'seat':p['seat'] if s['status']!='waiting' else i*SEATS//max(len(s['players']),1),'ready':p['ready'],'left':p['left'],'away':p['away']>0,
   'host':p['phone']==s['host'],'online':seen.get(p['phone'],0)>now-ONLINE,'pieces':p['pieces']} for i,p in enumerate(s['players'])]
- v={'id':rid,'name':s['name'],'capacity':s['capacity'],'private':s['private'],'code':s['code'] if me is not None or admin else '','status':s['status'],'players':players,'you':me,'host':bool(phone and s['host']==phone),'events':s['events']}
+ v={'id':rid,'name':s['name'],'capacity':s['capacity'],'private':s['private'],'status':s['status'],'players':players,'you':me,'host':bool(phone and s['host']==phone),'events':s['events']}
  if s['status']!='waiting':
   v.update(step=step(s),turn=s['turn'],phase=s['phase'],dice=s['dice'],last=s['last'],lastBy=s['lastBy'],winner=s['winner'],bonus=s['bonus'][:1],rules=s['rules'],
    left=max(0,int(s.get('deadline',now)-now)),moves=legal(s) if s['status']=='playing' and me==s['turn'] else [])
@@ -324,16 +324,11 @@ def post(h,c,path,d):
    rid=new_room(c,d.get('name',''),d.get('capacity'),d.get('private'),phone,person(phone,u['name']))
    heartbeat(c,rid,phone); return 200,{'room':rid}
   if action=='join':
-   if not rid:
-    code=str(d.get('code','')).strip()
-    rid=next((i for i,s in open_rooms(c) if s['private'] and s['status']=='waiting' and secrets.compare_digest(s['code'].encode(),code.encode())),0)
-    if not rid: raise Stop('No hay una mesa con ese código.',404)
-    invited=True
-   else: invited=bool(c.execute('SELECT 1 FROM pq_invites WHERE room=? AND phone=?',(rid,phone)).fetchone())
+   invited=bool(c.execute('SELECT 1 FROM pq_invites WHERE room=? AND phone=?',(rid,phone)).fetchone())
    _,s=load(c,rid)
    if index_of(s,phone) is not None: return 200,{'room':rid}
    if my_room(c,phone): raise Stop('Ya estás en otra mesa. Sal de ella primero.',409)
-   if s['private'] and not invited: raise Stop('Esa mesa es privada: pide el código.',403)
+   if s['private'] and not invited: raise Stop('Esa mesa es privada: pide que te inviten.',403)
    if phone in s['banned']: raise Stop('No puedes volver a entrar a esa mesa.',403)
    if s['status']!='waiting': raise Stop('Esa partida ya comenzó.',409)
    if len(s['players'])>=s['capacity']: raise Stop('La mesa está llena.',409)
