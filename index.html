@@ -36,6 +36,7 @@ form{display:grid;gap:10px}.card{background:#1c1630e6;border:1px solid #3d3159;b
 @media(prefers-reduced-motion:reduce){.eq i{animation:none;transform:scaleY(.6)}}
 .clientsBtn{display:flex;flex-direction:column;align-items:flex-start;gap:0;min-height:0;background:#4c2889;border:2px solid #a78bfa;border-radius:16px;padding:14px;text-align:left;color:#fff;font:inherit;cursor:pointer}.clientsBtn b{display:block;font-size:28px;color:#ffd166}.clientsBtn small{display:block;font-weight:400;color:#e3dbff}
 .clientRow{display:block;width:100%;text-align:left;background:#261e40;border-radius:14px;padding:12px;margin:8px 0;color:#fff;font:inherit;overflow-wrap:anywhere}.clientRow small{display:block;color:#bdb2d6;font-weight:400}#clientCard .acts button{min-height:52px;flex:1 1 140px}
+[hidden]{display:none!important}
 </style></head><body>
 <header><button class="alt" id="back" hidden>← Menú</button><img class="logo" src="/logo.jpg" alt="Logo Nebula Club Bar"><div class="brand"><h1>NEBULA CLUB BAR</h1><p id="room"></p></div></header>
 <main><p id="msg" role="status"></p>
@@ -84,7 +85,7 @@ form{display:grid;gap:10px}.card{background:#1c1630e6;border:1px solid #3d3159;b
 <div class="card"><h2>📋 Actividades</h2><form id="cardForm"><select id="cardKind" aria-label="Tipo de actividad"><option value="reto">Reto</option><option value="verdad">Verdad</option><option value="trivia">Pregunta de trivia</option></select><input id="cardText" maxlength="200" placeholder="Texto o pregunta" required><textarea id="cardOptions" rows="4" placeholder="Solo trivia: una respuesta por línea.&#10;La primera es la correcta." hidden></textarea><button>Agregar actividad</button></form><div id="cardItems"></div></div>
 <div class="card"><h2>Partidas recientes</h2><div id="playItems"></div></div></section><!--/A-->
 <!--C--><section id="mine" class="card" hidden><h2>🎧 Mi cola</h2><div id="mineItems"></div></section><!--/C-->
-<!--A--><section id="login" class="card" hidden><img class="hero" src="/logo.jpg" alt="Nebula Club Bar"><h2>🔒 Acceso administrador</h2><form id="loginForm"><input id="pass" type="password" placeholder="Contraseña" required autocomplete="current-password"><button>Entrar</button></form></section><!--/A-->
+<!--A--><section id="login" class="card" hidden><img class="hero" src="/logo.jpg" alt="Nebula Club Bar"><h2>🔒 Acceso administrador</h2><form id="loginForm"><input id="adminUser" placeholder="Usuario (si te asignaron uno)" autocapitalize="none" autocomplete="username"><input id="pass" type="password" placeholder="Contraseña" required autocomplete="current-password"><button>Entrar</button></form></section><!--/A-->
 <!--A--><section id="admin" hidden><div class="stats" id="dash"></div><div class="menu" id="adminMenu"></div></section><!--/A-->
 <!--A--><section id="clientPanel" class="card" hidden><h2 id="panelTitle">👥 Clientes</h2><input id="panelSearch" placeholder="Buscar por nombre, correo o celular"><div class="chips" id="panelChips"></div><div id="panelItems"></div></section><!--/A-->
 <!--A--><section id="clientCard" hidden><div class="card"><h2 id="cardName"></h2><p id="cardState"></p><div id="cardData"></div></div>
@@ -116,7 +117,7 @@ form{display:grid;gap:10px}.card{background:#1c1630e6;border:1px solid #3d3159;b
 <script>
 const $=id=>document.getElementById(id);let ordersTile,ordersBadge,state={},view='',player=null,active=false,last='',ready=false,refreshing=false,clients=[],mode='see';
 // El cliente usa "/"; el administrador, "/admin" (o "/player" para el reproductor).
-const staff=!['/','/cliente'].includes(location.pathname);
+const staff=!/^(\/bar\/[^/]+)?(\/cliente)?\/?$/.test(location.pathname);
 const VIEWS=['welcome','register','dedicate','carta','solos','chatAdmin','home','search','list','credits','history','now','attention','login','admin','clients','newClient','cost','stats','config','control','play','services','orders','tables','adminMusic','ask','popularView','catalogAdmin','mine','party','trivia','dare','wheel','number','partyAdmin','wheelAdmin','genreAdmin','clientPanel','clientCard'];
 const msg=t=>{$('msg').textContent=t;if(t)$('msg').scrollIntoView({block:'nearest'})};
 async function api(path,data){let r=await fetch('/api/'+path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});let j=await r.json();if(!r.ok)throw Error(j.error||'Error');return j}
@@ -125,7 +126,8 @@ function el(tag,cls,text){let e=document.createElement(tag);if(cls)e.className=c
 function btn(t,fn,cls='alt'){let b=el('button',cls,t);b.type='button';b.onclick=()=>run(fn);return b}
 function item(title,sub,thumb){let d=el('div','item');if(thumb){let i=el('img');i.src=thumb;i.alt='';d.append(i)}let n=el('div','name',title);if(sub)n.append(el('small','',sub));d.append(n);return d}
 function fill(box,nodes,empty){$(box).replaceChildren(...nodes);if(!nodes.length)$(box).append(el('p','muted',empty))}
-function tile(icon,text,color,fn){let b=btn('',fn,'tile '+color);b.append(el('i','',icon),el('span','',text));return b}
+const HIDE={songs:['PEDIR CANCIONES'],games:['JUGAR','Juegos y concursos'],parques:['Parqués'],solos:['SOLOS Y SOLAS','Solos y solas'],services:['PEDIR SERVICIOS'],pos:['POS – PUNTO DE VENTA']};
+function tile(icon,text,color,fn){let b=btn('',fn,'tile '+color);b.append(el('i','',icon),el('span','',text));b.hidden=(window.OFF_MODULES||[]).some(m=>(HIDE[m]||[]).includes(text));return b}
 const when=t=>new Date(t*1000).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'});
 const label=x=>({'canción':'Canción','devolución':'Devolución','bienvenida':'Créditos de bienvenida','administrador':x.delta>0?'Créditos entregados':'Créditos retirados'})[x.reason]||x.reason;
 const who=x=>(x.name||'Sin nombre')+' · +'+x.phone;
@@ -329,7 +331,7 @@ $('resetBtn').onclick=()=>run(async()=>{if(!confirm('¿Poner en cero todas las p
 
 // ---- Administrador ----
 $('adminMenu').append(tile('💼','POS – PUNTO DE VENTA','c5',()=>{location.href='/pos'}),tile('🔥','Canciones populares','c2',async()=>{await open('catalogAdmin');await loadCatalog()}),tile('🎧','Género musical automático','c5',openGenre),tile('👑','Música del administrador','c3',async()=>{await open('adminMusic');await loadVip()}),ordersTile=tile('🛎️','Solicitudes de atención','c3',()=>adminList('services')),ordersBadge=tile('🍻','Pedidos de consumo','c2',()=>adminList('orders')),tile('💞','Solos y solas','c3',async()=>{await open('chatAdmin');await loadChatAdmin()}),tile('🎲','Parqués','c1',()=>{location.href='/parques?admin'}),tile('🎮','Juegos y concursos','c2',async()=>{await open('partyAdmin');await loadParty()}),tile('🪑','Mesas','c4',async()=>{await open('tables');await loadTables()}),tile('👥','Ver clientes','c1',openPanel),tile('➕','Registrar cliente','c2',()=>open('newClient')),tile('💰','Entregar créditos','c5',()=>people('give')),tile('➖','Retirar créditos','c3',()=>people('take')),tile('🧾','Movimientos','c4',allHistory),tile('🏷️','Costo de canciones','c2',openCost),tile('⛔','Bloquear / desbloquear','c3',()=>people('block')),tile('📊','Estadísticas','c4',stats),tile('⚙️','Configuración','c6',openConfig),tile('🎶','Solicitudes musicales en tiempo real','c1',async()=>{await open('control');$('logCard').hidden=true;liveKey='';await loadLive()}),tile('🔊','Reproductor','c5',()=>open('play')),tile('🚪','Salir','c6',async()=>{await api('logout',{});await refresh();show('login')}));
-$('loginForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('login',{password:$('pass').value});$('pass').value='';await refresh();show('admin');msg('')})};
+$('loginForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('login',{username:$('adminUser').value.trim(),password:$('pass').value});$('pass').value='';await refresh();show('admin');msg('')})};
 let panel=[],panelFilter='todos',panelKey='',card='',cardKey='';
 const stateText=x=>x.blocked?'⛔ Bloqueado':x.online?'🟢 Conectado':'⚪ Desconectado';
 const day=t=>new Date(t*1000).toLocaleDateString('es-CO',{timeZone:'America/Bogota',day:'numeric',month:'short',year:'numeric'});

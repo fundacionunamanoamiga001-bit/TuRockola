@@ -1,0 +1,213 @@
+"""Plataforma multibar. Cada bar tiene su propia base de datos: es imposible mezclar datos entre establecimientos.
+La base de la plataforma (plataforma.db) guarda los bares, sus administradores (con bar_id) y la auditoría."""
+import base64, contextlib, hashlib, hmac, html, json, os, re, secrets, sqlite3, threading, time, unicodedata
+
+MODULES={'songs':'Solicitudes de canciones de clientes','games':'Juegos y ruleta','parques':'Parqués','solos':'Solos y solas',
+ 'services':'Pedir atención','orders':'Carta y repetir tanda','pos':'Punto de venta (POS)','tv':'Pantalla de televisión'}
+PATHS={'songs':('/api/request',),'games':('/api/party','/api/wheel'),'parques':('/parques','/api/parques'),'solos':('/api/chat',),
+ 'services':('/api/service',),'orders':('/api/menu','/api/repeat'),'pos':('/pos','/api/pos'),'tv':('/tv','/api/tv')}
+FIRST='nebula'
+MAIN_DB=''; _local=threading.local()
+
+def init(main_db):
+ global MAIN_DB
+ MAIN_DB=main_db
+ with platform() as c:
+  c.executescript('''CREATE TABLE IF NOT EXISTS bars(id INTEGER PRIMARY KEY AUTOINCREMENT,slug TEXT UNIQUE NOT NULL,name TEXT NOT NULL,address TEXT NOT NULL DEFAULT '',city TEXT NOT NULL DEFAULT '',phone TEXT NOT NULL DEFAULT '',email TEXT NOT NULL DEFAULT '',welcome TEXT NOT NULL DEFAULT '',color1 TEXT NOT NULL DEFAULT '',color2 TEXT NOT NULL DEFAULT '',logo BLOB,off TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'active',created INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS bar_admins(id INTEGER PRIMARY KEY AUTOINCREMENT,bar_id INTEGER NOT NULL REFERENCES bars(id),name TEXT NOT NULL,username TEXT NOT NULL,password TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,UNIQUE(bar_id,username));
+  CREATE TABLE IF NOT EXISTS super_sessions(token TEXT PRIMARY KEY,expires INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,bar_id INTEGER,action TEXT NOT NULL,detail TEXT NOT NULL,created INTEGER NOT NULL);''')
+  c.execute("INSERT OR IGNORE INTO bars(id,slug,name,created) VALUES(1,?,'NEBULA CLUB BAR',?)",(FIRST,int(time.time())))
+
+def folder(): return os.path.dirname(os.path.abspath(MAIN_DB))
+@contextlib.contextmanager
+def platform():
+ c=sqlite3.connect(os.path.join(folder(),'plataforma.db'),timeout=15); c.row_factory=sqlite3.Row
+ try:
+  with c: yield c
+ finally: c.close()
+
+def get(key):
+ with platform() as c:
+  r=c.execute('SELECT * FROM bars WHERE %s=?'%('id' if isinstance(key,int) else 'slug'),(key,)).fetchone()
+ return dict(r) if r else None
+def all_bars():
+ with platform() as c: return [dict(r) for r in c.execute('SELECT * FROM bars ORDER BY id')]
+
+# ---------- contexto de la solicitud ----------
+def current_id(): return getattr(_local,'bar',1)
+def path(bar_id=None):
+ i=bar_id or current_id()
+ if i==1: return MAIN_DB   # el primer bar sigue usando su base de siempre
+ d=os.path.join(folder(),'bares',str(i)); os.makedirs(d,exist_ok=True); return os.path.join(d,'rockola.db')
+def enter(bar_id,prefix=''): _local.bar=bar_id; _local.prefix=prefix
+@contextlib.contextmanager
+def use(bar_id):
+ before=(current_id(),getattr(_local,'prefix','')); enter(bar_id)
+ try: yield
+ finally: enter(*before)
+def cookie_name(name): return name if current_id()==1 else '%s_b%d'%(name,current_id())
+def cookie_header(value):
+ name,rest=value.split('=',1); return cookie_name(name)+'='+rest
+def disabled(bar): return [m for m in str(bar['off']).split(',') if m in MODULES]
+def module_off(bar,p):
+ for m in disabled(bar):
+  if any(p==x or p.startswith(x+'/') for x in PATHS[m]): return MODULES[m]
+ return ''
+
+# ---------- marca de cada bar ----------
+def render(raw):
+ """Pone en la página el nombre, los colores y el enlace propio del bar."""
+ bar=get(current_id()); prefix=getattr(_local,'prefix','')
+ text=raw.decode('utf-8')
+ if prefix: text=re.sub(r'''(["'`])/(api/|logo\.jpg|admin\b|cliente\b|pos\b|parques\b|tv\b|player\b)''',lambda m:m[1]+prefix+'/'+m[2],text)
+ name=html.escape(bar['name'])
+ text=text.replace('NEBULA CLUB BAR',name).replace('Nebula Club Bar',name)
+ if bar['welcome']: text=text.replace('Pide música, juega y pide atención desde tu mesa.',html.escape(bar['welcome']))
+ extra=''
+ if bar['color1'] and bar['color2']:
+  a,b=bar['color1'],bar['color2']
+  extra+='<style>body{background:linear-gradient(180deg,%s66,#0c0818 460px) #0c0818!important}button{background:linear-gradient(135deg,%s,%s)}h1{background-image:linear-gradient(90deg,%s,%s)!important}</style>'%(a,a,b,a,b)
+ off=disabled(bar)
+ if off: extra+='<script>window.OFF_MODULES=%s</script>'%json.dumps(off)
+ return text.replace('</head>',extra+'</head>',1).encode()
+
+def logo():
+ bar=get(current_id())
+ if bar['logo']:
+  data=bytes(bar['logo']); return data,'image/png' if data[:4]==b'\x89PNG' else 'image/jpeg'
+ if bar['id']==1: return None
+ letter=html.escape(bar['name'][:1].upper())
+ return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" rx="36" fill="%s"/><text x="100" y="138" font-family="sans-serif" font-size="110" font-weight="700" text-anchor="middle" fill="#fff">%s</text></svg>'%(bar['color1'] or '#7c3aed',letter)).encode(),'image/svg+xml'
+
+# ---------- claves ----------
+def hash_password(password,salt=None):
+ salt=salt or secrets.token_bytes(16)
+ return salt.hex()+':'+hashlib.pbkdf2_hmac('sha256',password.encode(),salt,200000).hex()
+def check_admin(username,password):
+ """El bar sale de la dirección y la cuenta solo vale en el bar donde fue creada."""
+ with platform() as c:
+  r=c.execute('SELECT password FROM bar_admins WHERE bar_id=? AND username=? AND active=1',(current_id(),username.strip().lower())).fetchone()
+ stored=r['password'] if r else '00'*16+':'+'0'*64
+ return hmac.compare_digest(hash_password(password,bytes.fromhex(stored.split(':')[0])),stored) and bool(r)
+
+# ---------- superadministrador ----------
+SUPER_USER=os.environ.get('SUPERADMIN_USER','superadmin').strip().lower()
+SUPER_PASSWORD=os.environ.get('SUPERADMIN_PASSWORD','')
+def configured(admin_password): return len(SUPER_PASSWORD)>=10 and SUPER_PASSWORD!=admin_password
+def digest(t): return hashlib.sha256(t.encode()).hexdigest()
+def is_super(token,admin_password):
+ if not token or not configured(admin_password): return False
+ with platform() as c: return bool(c.execute('SELECT 1 FROM super_sessions WHERE token=? AND expires>?',(digest(token),int(time.time()))).fetchone())
+def audit(c,bar_id,action,detail=''): c.execute('INSERT INTO audit(bar_id,action,detail,created) VALUES(?,?,?,?)',(bar_id,action,str(detail)[:300],int(time.time())))
+
+class Stop(Exception):
+ def __init__(self,message,status=400): super().__init__(message); self.status=status
+
+def clean(v,most=60): return ' '.join(re.sub(r'[<>"\'`\\{}$]','',str(v or '')).split())[:most]
+def slugify(name):
+ s=unicodedata.normalize('NFKD',name).encode('ascii','ignore').decode().lower()
+ return re.sub(r'[^a-z0-9]+','-',s).strip('-')[:30]
+def fields(d,old=None):
+ out={k:clean(d[k],n) if k in d else (old or {}).get(k,'') for k,n in (('name',40),('address',80),('city',40),('phone',20),('email',80),('welcome',140))}
+ if len(out['name'])<3: raise Stop('Escribe el nombre del bar (mínimo 3 letras).')
+ if out['email'] and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+',out['email']): raise Stop('El correo no es válido.')
+ for k in ('color1','color2'):
+  v=str(d.get(k,(old or {}).get(k,'')) or '')
+  if v and not re.fullmatch(r'#[0-9a-fA-F]{6}',v): raise Stop('Color no válido.')
+  out[k]=v
+ if d.get('logo'):
+  try: data=base64.b64decode(str(d['logo']).split(',')[-1],validate=True)
+  except Exception: raise Stop('No se pudo leer el logo.')
+  if len(data)>300000 or not (data[:4]==b'\x89PNG' or data[:3]==b'\xff\xd8\xff'): raise Stop('El logo debe ser una imagen JPG o PNG pequeña.')
+  out['logo']=data
+ return out
+def credentials(d):
+ name=clean(d.get('admin_name'),50); user=str(d.get('username','')).strip().lower(); password=str(d.get('password',''))
+ if len(name)<3: raise Stop('Escribe el nombre del administrador.')
+ if not re.fullmatch(r'[a-z0-9._-]{3,30}',user) or user==SUPER_USER: raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios, y no puede ser el del superadministrador.')
+ check_password(password)
+ return name,user,password
+def check_password(p):
+ if not 8<=len(p)<=100: raise Stop('La contraseña debe tener al menos 8 caracteres.')
+
+def create_bar(d,init_bar):
+ data=fields(d); name,user,password=credentials(d)
+ slug=slugify(str(d.get('slug') or data['name']))
+ if len(slug)<3: raise Stop('Elige un enlace de al menos 3 letras.')
+ data.update(slug=slug,created=int(time.time()))
+ with platform() as c:
+  if c.execute('SELECT 1 FROM bars WHERE slug=?',(slug,)).fetchone(): raise Stop('Ya existe un bar con ese enlace.',409)
+  bar=c.execute('INSERT INTO bars(%s) VALUES(%s)'%(','.join(data),','.join('?'*len(data))),list(data.values())).lastrowid
+  c.execute('INSERT INTO bar_admins(bar_id,name,username,password,created) VALUES(?,?,?,?,?)',(bar,name,user,hash_password(password),int(time.time())))
+  audit(c,bar,'Creó el bar',data['name'])
+ try: init_bar(bar)
+ except Exception:
+  with platform() as c: c.execute('DELETE FROM bar_admins WHERE bar_id=?',(bar,)); c.execute('DELETE FROM bars WHERE id=?',(bar,))
+  raise
+ return slug
+
+def bar_stats(bar_id):
+ db=sqlite3.connect(path(bar_id),timeout=15)
+ try:
+  local=int(time.time())-18000; day=local-local%86400+18000
+  def one(sql,*a):
+   try: return db.execute(sql,a).fetchone()[0] or 0
+   except sqlite3.OperationalError: return 0
+  return {'clients':one('SELECT COUNT(*) FROM customers'),'credits':one('SELECT SUM(delta) FROM credits'),
+   'songs_today':one("SELECT COUNT(*) FROM requests WHERE created>=? AND mesa!='DJ'",day),'songs':one("SELECT COUNT(*) FROM requests WHERE mesa!='DJ'"),
+   'sales_today':one("SELECT COUNT(*) FROM pos_sales WHERE status='paid' AND paid_at>=?",day),
+   'money_today':one("SELECT SUM(p.amount) FROM pos_payments p WHERE p.created>=?",day),
+   'last':max(one('SELECT MAX(created) FROM requests'),one('SELECT MAX(created) FROM customers'),one('SELECT MAX(seen) FROM customers'))}
+ finally: db.close()
+
+def overview():
+ bars=[]
+ with platform() as c:
+  admins=[dict(r) for r in c.execute('SELECT id,bar_id,name,username,active FROM bar_admins ORDER BY id')]
+  log=[dict(r) for r in c.execute('SELECT a.action,a.detail,a.created,b.name AS bar FROM audit a LEFT JOIN bars b ON b.id=a.bar_id ORDER BY a.id DESC LIMIT 40')]
+ for b in all_bars():
+  b.pop('logo'); b['off']=disabled(b); b['stats']=bar_stats(b['id']); b['admins']=[a for a in admins if a['bar_id']==b['id']]; bars.append(b)
+ total=lambda k:sum(b['stats'][k] for b in bars)
+ return {'bars':bars,'modules':MODULES,'audit':log,'totals':{'bars':len(bars),'active':sum(b['status']=='active' for b in bars),'suspended':sum(b['status']!='active' for b in bars),
+  'clients':total('clients'),'songs_today':total('songs_today'),'songs':total('songs'),'sales_today':total('sales_today'),'money_today':total('money_today')}}
+
+def end_sessions(bar_id):
+ """Al cambiar una clave se cierran las sesiones de administrador de ese bar."""
+ db=sqlite3.connect(path(bar_id),timeout=15)
+ with db: db.execute('DELETE FROM sessions')
+ db.close()
+
+def action(name,d,init_bar):
+ """Operaciones del superadministrador (la sesión ya se validó)."""
+ if name=='create': return {'slug':create_bar(d,init_bar)}
+ bar=get(d.get('bar')) if type(d.get('bar')) is int else None
+ if not bar: raise Stop('Bar no encontrado.',404)
+ if name=='update':
+  data=fields(d,bar)
+  with platform() as c:
+   c.execute('UPDATE bars SET %s WHERE id=?'%','.join(k+'=?' for k in data),list(data.values())+[bar['id']]); audit(c,bar['id'],'Editó el bar',data['name'])
+ elif name=='status':
+  status='active' if d.get('active') is True else 'suspended'
+  with platform() as c: c.execute('UPDATE bars SET status=? WHERE id=?',(status,bar['id'])); audit(c,bar['id'],'Activó el bar' if status=='active' else 'Suspendió el bar')
+ elif name=='modules':
+  if not isinstance(d.get('off'),list): raise Stop('Solicitud no válida.')
+  off=[m for m in MODULES if m in d['off']]
+  with platform() as c: c.execute('UPDATE bars SET off=? WHERE id=?',(','.join(off),bar['id'])); audit(c,bar['id'],'Cambió los módulos','apagados: '+(', '.join(off) or 'ninguno'))
+ elif name=='admin_create':
+  who,user,password=credentials(d)
+  with platform() as c:
+   if c.execute('SELECT 1 FROM bar_admins WHERE bar_id=? AND username=?',(bar['id'],user)).fetchone(): raise Stop('Ese usuario ya existe en este bar.',409)
+   c.execute('INSERT INTO bar_admins(bar_id,name,username,password,created) VALUES(?,?,?,?,?)',(bar['id'],who,user,hash_password(password),int(time.time()))); audit(c,bar['id'],'Creó administrador',user)
+ elif name in ('admin_reset','admin_toggle'):
+  with platform() as c:
+   a=c.execute('SELECT * FROM bar_admins WHERE id=? AND bar_id=?',(d.get('admin') if type(d.get('admin')) is int else 0,bar['id'])).fetchone()
+   if not a: raise Stop('Administrador no encontrado.',404)
+   if name=='admin_reset':
+    password=str(d.get('password','')); check_password(password)
+    c.execute('UPDATE bar_admins SET password=? WHERE id=?',(hash_password(password),a['id'])); audit(c,bar['id'],'Restableció contraseña',a['username'])
+   else:
+    c.execute('UPDATE bar_admins SET active=1-active WHERE id=?',(a['id'],)); audit(c,bar['id'],'Desactivó administrador' if a['active'] else 'Activó administrador',a['username'])
+  end_sessions(bar['id'])
+ else: raise Stop('No encontrado.',404)
+ return {'ok':True}

@@ -5,7 +5,7 @@ import catalog
 FRESH=259200        # cada género se renueva cada 3 días
 RETRY=900           # espera tras un error de YouTube
 KEEP=2592000        # lo que YouTube no vuelve a mostrar en 30 días sale de la biblioteca
-DAILY=40            # búsquedas máximas al día: el resto de la cuota queda para los clientes
+BUDGET=DAILY=40            # búsquedas máximas al día: el resto de la cuota queda para los clientes
 GENRES=[
  ('regueton','Reguetón',('reguetón éxitos video oficial','reguetón clásico video oficial','reguetón nuevo video oficial')),
  ('salsa','Salsa',('salsa éxitos video oficial','salsa romántica video oficial','salsa clásica Cali Colombia')),
@@ -109,11 +109,10 @@ def load(db,key,artist,report):
   c.execute("UPDATE auto_genres SET step=step+1,updated=?,retry=0,error='' WHERE genre=?",(now,g))
  return True
 
-def start(db,key,artist,report,kick):
+def start(round):
  def run():
   while True:
-   try:
-    while key and load(db,key,artist,report): kick()
+   try: round()
    except Exception as e: print('Biblioteca automática:',type(e).__name__,flush=True)
    wake.wait(60); wake.clear()
  threading.Thread(target=run,daemon=True).start()

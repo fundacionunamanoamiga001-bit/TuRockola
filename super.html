@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TuRockola · Superadministrador</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:linear-gradient(#1e1b4b,#0b0a16 420px) #0b0a16;color:#fff;font:16px/1.4 system-ui,sans-serif;min-height:100vh}
+main{max-width:1000px;margin:auto;padding:14px}header{display:flex;justify-content:space-between;align-items:center;gap:8px}h1{font-size:21px;margin:6px 0}h2{font-size:18px;margin:0 0 8px}
+.card{background:#17142b;border:1px solid #393263;border-radius:18px;padding:14px;margin:12px 0}
+button,a.btn{font:inherit;font-weight:700;color:#fff;background:#6d28d9;border:0;border-radius:12px;padding:11px 14px;min-height:46px;cursor:pointer;text-decoration:none;display:inline-block}
+button.alt,a.btn{background:#322d55}button.red{background:#a11d4a}button.big{width:100%;font-size:19px;min-height:60px;background:linear-gradient(135deg,#7c3aed,#db2777)}
+input,select{font:inherit;width:100%;padding:12px;border-radius:12px;border:1px solid #48407a;background:#100e20;color:#fff;margin:2px 0 8px}
+label{font-size:14px;color:#c4bfe0}label input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8px}label input[type=color]{height:46px;padding:4px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}@media(min-width:700px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stats div{background:#242044;border-radius:14px;padding:12px}.stats b{display:block;font-size:26px;color:#ffd166}.muted{color:#bdb7d9;font-size:14px;overflow-wrap:anywhere}
+.row{background:#221e3d;border-radius:12px;padding:10px;margin:8px 0}.badge{border-radius:20px;padding:2px 10px;font-size:13px;background:#14532d}.badge.off{background:#7f1d1d}
+#msg{position:fixed;left:12px;right:12px;bottom:14px;background:#ffd166;color:#221;border-radius:12px;padding:12px;font-weight:700;z-index:9;max-width:600px;margin:auto}
+</style></head><body><main>
+<header><h1>👑 SUPERADMINISTRADOR</h1><button class="alt" id="out" hidden>Salir</button></header>
+<section id="login" class="card" hidden><h2>Acceso del propietario de la plataforma</h2><p class="muted" id="setup" hidden>Todavía no está activado. En Railway, abre el servicio TuRockola → Variables y agrega SUPERADMIN_PASSWORD (mínimo 10 caracteres, distinta de ADMIN_PASSWORD).</p>
+<form id="loginForm"><input id="user" placeholder="Usuario" value="superadmin" autocapitalize="none" autocomplete="username" required><input id="pass" type="password" placeholder="Contraseña" autocomplete="current-password" required><button class="big">Entrar</button></form></section>
+<section id="home" hidden><div class="stats card" id="totals"></div><button class="big" id="new">➕ CREAR NUEVO BAR</button><div class="card"><h2>Establecimientos</h2><div id="bars"></div></div><div class="card"><h2>Registro de cambios</h2><div id="audit"></div></div></section>
+<section id="edit" class="card" hidden><button class="alt back" type="button">← Volver</button><h2 id="editTitle"></h2><form id="barForm">
+ <label>Nombre del bar<input name="name" maxlength="40" required></label>
+ <label id="slugBox">Enlace (opcional): /bar/…<input name="slug" maxlength="30" autocapitalize="none" placeholder="se crea con el nombre"></label>
+ <label>Logo (JPG o PNG)<input type="file" id="logo" accept="image/png,image/jpeg"></label>
+ <label>Dirección<input name="address" maxlength="80"></label><label>Ciudad<input name="city" maxlength="40"></label><label>Teléfono<input name="phone" maxlength="20" inputmode="tel"></label><label>Correo electrónico<input name="email" type="email" maxlength="80"></label>
+ <label>Mensaje de bienvenida (opcional)<input name="welcome" maxlength="140"></label>
+ <label><input type="checkbox" id="useColors">Usar colores propios</label><div class="acts" id="colors"><label>Color 1<input type="color" name="color1" value="#7c3aed"></label><label>Color 2<input type="color" name="color2" value="#db2777"></label></div>
+ <div id="adminFields"><h2>Administrador del bar</h2><label>Nombre del administrador<input name="admin_name" maxlength="50"></label><label>Usuario<input name="username" maxlength="30" autocapitalize="none" autocomplete="off"></label><label>Contraseña inicial (mínimo 8)<input name="password" type="text" minlength="8" maxlength="100" autocomplete="off"></label></div>
+ <button class="big">Guardar</button></form></section>
+<section id="bar" hidden><div class="card"><button class="alt back" type="button">← Volver</button><h2 id="barName"></h2><p id="barInfo" class="muted"></p><div class="stats" id="barStats"></div><div class="acts" id="barActs"></div></div>
+ <div class="card"><h2>Administradores</h2><div id="admins"></div><h2>Agregar administrador</h2><form id="adminForm"><input name="admin_name" placeholder="Nombre" required><input name="username" placeholder="Usuario" autocapitalize="none" autocomplete="off" required><input name="password" placeholder="Contraseña inicial (mínimo 8)" minlength="8" autocomplete="off" required><button>Crear administrador</button></form></div>
+ <div class="card"><h2>Módulos</h2><div id="modules"></div></div>
+ <div class="card"><h2>Clientes y créditos</h2><button class="alt" id="loadClients" type="button">Ver clientes de este bar</button><input id="find" placeholder="Buscar por nombre o celular" hidden><div id="clients"></div></div></section>
+</main><div id="msg" role="status" hidden></div>
+<script>
+const $=id=>document.getElementById(id),el=(t,c,x)=>{let e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
+const btn=(t,f,c)=>{let b=el('button',c,t);b.type='button';b.onclick=()=>run(f);return b};
+let data=null,current=0,editing=0,clients=[],timer;
+function msg(t){$('msg').textContent=t;$('msg').hidden=!t;clearTimeout(timer);timer=setTimeout(()=>$('msg').hidden=true,5000)}
+async function api(path,body){let r=await fetch('/api/super/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined),j=await r.json().catch(()=>({error:'Sin respuesta del servidor.'}));if(!r.ok){let e=Error(j.error||'Error');e.status=r.status;e.data=j;throw e}return j}
+async function run(f){try{await f()}catch(e){if(e.status===401){show('login')}msg(e.message)}}
+function show(v){for(let s of ['login','home','edit','bar'])$(s).hidden=s!==v;$('out').hidden=v==='login';scrollTo(0,0)}
+const stat=(k,v)=>{let d=el('div','',k);d.prepend(el('b','',v));return d};
+const money=n=>'$'+Number(n).toLocaleString('es-CO');
+const when=t=>t?new Date(t*1000).toLocaleString('es-CO',{timeZone:'America/Bogota',dateStyle:'medium',timeStyle:'short'}):'sin actividad';
+const link=(text,href)=>{let a=el('a','btn',text);a.href=href;a.target='_blank';a.rel='noopener';return a};
+async function load(){data=await api('state');let t=data.totals;
+ $('totals').replaceChildren(stat('Establecimientos',t.bars),stat('Bares activos',t.active),stat('Bares suspendidos',t.suspended),stat('Clientes totales',t.clients),stat('Canciones hoy',t.songs_today),stat('Canciones en total',t.songs),stat('Ventas POS hoy',t.sales_today),stat('Recaudo POS hoy',money(t.money_today)));
+ $('bars').replaceChildren(...data.bars.map(b=>{let d=el('div','row');d.append(el('b','',b.name+' '),el('span','badge'+(b.status==='active'?'':' off'),b.status==='active'?'Activo':'Suspendido'),el('div','muted','/bar/'+b.slug+(b.city?' · '+b.city:'')),el('div','muted','Clientes: '+b.stats.clients+' · Canciones hoy: '+b.stats.songs_today+' · Ventas hoy: '+b.stats.sales_today+' · Última actividad: '+when(b.stats.last)));let a=el('div','acts');a.append(btn('⚙️ Administrar',()=>openBar(b.id),''));d.append(a);return d}));
+ $('audit').replaceChildren(...data.audit.map(x=>el('p','muted',when(x.created)+' · '+(x.bar||'')+' · '+x.action+(x.detail?': '+x.detail:''))))}
+const barOf=()=>data.bars.find(b=>b.id===current);
+function openBar(id){if(current!==id){clients=[];$('clients').replaceChildren();$('find').hidden=true;$('find').value='';$('adminForm').reset()}current=id;let b=barOf();show('bar');paintBar()}
+function paintBar(){let b=barOf(),s=b.stats,base='/bar/'+b.slug;
+ $('barName').textContent=b.name+(b.status==='active'?'':' (suspendido)');
+ $('barInfo').textContent=[b.address,b.city,b.phone,b.email,'Clientes: '+location.origin+base,'TV: '+location.origin+base+'/tv'].filter(Boolean).join(' · ');
+ $('barStats').replaceChildren(stat('Clientes',s.clients),stat('Créditos en saldo',s.credits),stat('Canciones hoy',s.songs_today),stat('Canciones en total',s.songs),stat('Ventas POS hoy',s.sales_today),stat('Recaudo hoy',money(s.money_today)));
+ $('barActs').replaceChildren(btn('🔑 Entrar a su panel',async()=>{let r=await api('enter',{bar:b.id});location.href=r.url},''),link('👥 Vista cliente',base+'/cliente'),link('📺 Televisor',base+'/tv'),btn('✏️ Editar',()=>openEdit(b),'alt'),
+  btn(b.status==='active'?'⛔ Suspender bar':'✅ Activar bar',async()=>{if(b.status==='active'&&!confirm('¿Suspender '+b.name+'? Sus clientes, personal y televisor dejarán de funcionar. No se borra nada.'))return;await api('status',{bar:b.id,active:b.status!=='active'});await load();paintBar()},b.status==='active'?'red':''));
+ $('admins').replaceChildren(...(b.admins.length?b.admins.map(a=>{let d=el('div','row');d.append(el('b','',a.name),el('div','muted','Usuario: '+a.username+(a.active?'':' · desactivado')));let acts=el('div','acts');acts.append(btn('Restablecer contraseña',async()=>{let p=prompt('Nueva contraseña para '+a.username+' (mínimo 8):');if(p===null)return;await api('admin_reset',{bar:b.id,admin:a.id,password:p});msg('✅ Contraseña cambiada.')},'alt'),btn(a.active?'Desactivar':'Activar',async()=>{if(!confirm('¿'+(a.active?'Desactivar':'Activar')+' a '+a.username+'?'))return;await api('admin_toggle',{bar:b.id,admin:a.id});await load();paintBar()},a.active?'red':''));d.append(acts);return d}):[el('p','muted',b.id===1?'Este bar entra con la contraseña de Railway (ADMIN_PASSWORD). Puedes agregar usuarios.':'Sin administradores: agrega uno.')]));
+ $('modules').replaceChildren(...Object.entries(data.modules).map(([k,text])=>{let l=el('label'),c=el('input');c.type='checkbox';c.checked=!b.off.includes(k);c.onchange=()=>run(async()=>{await api('modules',{bar:b.id,off:c.checked?b.off.filter(x=>x!==k):[...b.off,k]});await load();paintBar();msg('✅ Guardado.')});l.append(c,text);let d=el('div','row');d.append(l);return d}))}
+function paintClients(){let q=$('find').value.toLowerCase();$('clients').replaceChildren(...clients.filter(x=>(x.name+' '+x.phone).toLowerCase().includes(q)).map(x=>{let d=el('div','row');d.append(el('b','',x.name||'Sin nombre'),el('div','muted','+'+x.phone+' · 💳 '+x.credits+(x.blocked?' · Bloqueado':'')));let a=el('div','acts');for(let[t,sign]of[['➕ Créditos',1],['➖ Créditos',-1]])a.append(btn(t,async()=>{let n=Number(prompt(t+' para '+x.name+'. ¿Cuántos?'));if(!Number.isInteger(n)||n<=0)return;await api('credits',{bar:current,phone:x.phone,amount:n*sign});await loadClients();msg('✅ Créditos actualizados.')},sign>0?'':'red'));d.append(a);return d}),...(clients.length?[]:[el('p','muted','Este bar aún no tiene clientes.')]))}
+async function loadClients(){clients=(await api('clients?bar='+current)).items;$('find').hidden=false;paintClients()}
+$('loadClients').onclick=()=>run(loadClients);$('find').oninput=paintClients;
+function openEdit(b){editing=b?b.id:0;let f=$('barForm');f.reset();show('edit');$('editTitle').textContent=b?'Editar '+b.name:'Crear nuevo bar';$('adminFields').hidden=$('slugBox').hidden=!!b;for(let n of ['admin_name','username','password'])f.elements[n].required=!b;
+ if(b){for(let n of ['name','address','city','phone','email','welcome'])f.elements[n].value=b[n];if(b.color1){f.elements.color1.value=b.color1;f.elements.color2.value=b.color2}}$('useColors').checked=!!(b&&b.color1);$('colors').hidden=!$('useColors').checked}
+$('useColors').onchange=()=>$('colors').hidden=!$('useColors').checked;
+// El logo se reduce en el navegador antes de enviarlo.
+const shrink=file=>new Promise((ok,no)=>{let i=new Image();i.onload=()=>{let k=Math.min(1,320/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.width*k));c.height=Math.max(1,Math.round(i.height*k));c.getContext('2d').drawImage(i,0,0,c.width,c.height);let png=c.toDataURL('image/png');ok(png.length<300000?png:c.toDataURL('image/jpeg',.85));URL.revokeObjectURL(i.src)};i.onerror=()=>no(Error('No se pudo leer la imagen.'));i.src=URL.createObjectURL(file)});
+$('barForm').onsubmit=e=>{e.preventDefault();run(async()=>{let body=Object.fromEntries(new FormData($('barForm')));if(!$('useColors').checked){body.color1='';body.color2=''}if($('logo').files[0])body.logo=await shrink($('logo').files[0]);
+ if(editing){await api('update',{bar:editing,...body});await load();openBar(editing);msg('✅ Cambios guardados.')}else{let r=await api('create',body);await load();openBar(data.bars.find(b=>b.slug===r.slug).id);msg('✅ Bar creado: /bar/'+r.slug)}})};
+$('adminForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('admin_create',{bar:current,...Object.fromEntries(new FormData($('adminForm')))});$('adminForm').reset();await load();paintBar();msg('✅ Administrador creado.')})};
+$('new').onclick=()=>openEdit(null);
+for(let b of document.querySelectorAll('.back'))b.onclick=()=>run(async()=>{await load();show('home')});
+$('loginForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('login',{username:$('user').value,password:$('pass').value});$('pass').value='';await load();show('home')})};
+$('out').onclick=()=>run(async()=>{await api('logout',{});data=null;show('login')});
+(async()=>{try{await load();show('home')}catch(e){show('login');$('setup').hidden=!(e.data&&e.data.configured===false)}})();
+</script></body></html>

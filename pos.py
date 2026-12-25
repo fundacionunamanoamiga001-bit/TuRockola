@@ -521,7 +521,7 @@ def write(c,user,action,d,admin_password):
    if not u: raise Stop('Empleado no encontrado.',404)
   if pin or not d.get('id'):
    if len(pin)<6: raise Stop('La clave debe tener al menos 6 caracteres.')
-   if pin==admin_password or one(c,'SELECT 1 FROM pos_users WHERE pin=? AND id!=?',pin_hash(c,pin),ident(d.get('id'))): raise Stop('Elige una clave distinta.',409)
+   if (admin_password and pin==admin_password) or one(c,'SELECT 1 FROM pos_users WHERE pin=? AND id!=?',pin_hash(c,pin),ident(d.get('id'))): raise Stop('Elige una clave distinta.',409)
   if d.get('id'):
    c.execute('UPDATE pos_users SET name=?,role=?,perms=? WHERE id=?',(name,role,json.dumps(perms),u['id']))
    if pin: c.execute('UPDATE pos_users SET pin=? WHERE id=?',(pin_hash(c,pin),u['id'])); c.execute('DELETE FROM pos_sessions WHERE user=?',(u['id'],))

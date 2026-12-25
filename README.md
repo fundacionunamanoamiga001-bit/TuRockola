@@ -92,3 +92,10 @@ En `/admin` → **Género musical automático** se elige qué suena cuando no ha
 El cambio entra en la siguiente canción. Las canciones se buscan en YouTube, solo videos públicos, insertables y disponibles
 en Colombia, y quedan guardadas por género: se renuevan cada 3 días, con máximo 40 búsquedas diarias. Si YouTube falla,
 sigue sonando lo guardado y, si no hay nada, la lista del DJ. Un video automático que no se pueda reproducir se salta solo.
+
+## Plataforma multibar
+
+- Panel del propietario: `/super` (variables `SUPERADMIN_PASSWORD`, mínimo 10 caracteres y distinta de `ADMIN_PASSWORD`; `SUPERADMIN_USER` es opcional, por defecto `superadmin`).
+- Cada bar: `/bar/<enlace>` (clientes), `/bar/<enlace>/admin`, `/bar/<enlace>/tv`, `/bar/<enlace>/pos`. Los enlaces sin `/bar/` siguen siendo del primer bar (`/bar/nebula`).
+- Datos: el primer bar conserva `rockola.db`; cada bar nuevo tiene `bares/<id>/rockola.db`; los bares y sus administradores están en `plataforma.db`. Copias diarias en `backups/` de cada bar y en `backups-plataforma/`. Antes de la conversión se crea `rockola.db.antes-multibar.bak`.
+- La clave de YouTube y su cuota diaria son compartidas por todos los bares.

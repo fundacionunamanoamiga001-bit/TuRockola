@@ -2,15 +2,21 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
 PASSWORD=os.environ.get('ADMIN_PASSWORD','')
 SECURE=os.environ.get('COOKIE_SECURE','0')=='1'
 if len(PASSWORD)<8: raise SystemExit('Configura ADMIN_PASSWORD con al menos 8 caracteres.')
+multibar.init(DB)
 def db():
- c=sqlite3.connect(DB,timeout=15); c.row_factory=sqlite3.Row; return c
+ c=sqlite3.connect(multibar.path(),timeout=15); c.row_factory=sqlite3.Row; return c
+def backup_multibar():
+ if not os.path.exists(DB) or os.path.exists(DB+'.antes-multibar.bak'): return
+ source=sqlite3.connect(DB); copy=sqlite3.connect(DB+'.antes-multibar.bak'); source.backup(copy); copy.close(); source.close()
+ print('Copia previa a multibar creada:',DB+'.antes-multibar.bak',flush=True)
+backup_multibar()
 def backup():
  # Copia de seguridad única antes de ampliar una base existente.
  if not os.path.exists(DB) or os.path.exists(DB+'.antes-mesas.bak'): return
@@ -33,26 +39,23 @@ def backup_accounts():
   if not columns or 'password' in columns: return
   copy=sqlite3.connect(DB+'.antes-claves.bak'); c.backup(copy); copy.close()
 backup_accounts()
-with db() as c:
- c.executescript('''CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY AUTOINCREMENT,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,mesa TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,expires INTEGER); CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE IF NOT EXISTS blocked(video TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS customers(phone TEXT PRIMARY KEY,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY AUTOINCREMENT,token TEXT UNIQUE NOT NULL,phone TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS credits(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT NOT NULL,delta INTEGER NOT NULL,reason TEXT NOT NULL,request INTEGER,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS favorites(phone TEXT NOT NULL,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,PRIMARY KEY(phone,video)); CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT,mesa TEXT NOT NULL,items TEXT NOT NULL,status TEXT NOT NULL,origin TEXT NOT NULL,phone TEXT,created INTEGER NOT NULL,accepted INTEGER,closed INTEGER); CREATE TABLE IF NOT EXISTS services(id INTEGER PRIMARY KEY AUTOINCREMENT,mesa TEXT NOT NULL,status TEXT NOT NULL,phone TEXT,created INTEGER NOT NULL,closed INTEGER); CREATE TABLE IF NOT EXISTS tables(mesa TEXT PRIMARY KEY,last_order INTEGER NOT NULL);''')
- # Bases creadas antes de los créditos: se agrega la columna sin borrar datos.
- if 'phone' not in [r['name'] for r in c.execute('PRAGMA table_info(requests)')]: c.execute('ALTER TABLE requests ADD COLUMN phone TEXT')
- for table,column,kind in (('customers','name',"TEXT NOT NULL DEFAULT ''"),('customers','blocked','INTEGER NOT NULL DEFAULT 0'),('devices','active','INTEGER NOT NULL DEFAULT 1'),('customers','mesa',"TEXT NOT NULL DEFAULT ''"),('services','kind',"TEXT NOT NULL DEFAULT 'servicio'"),('services','message',"TEXT NOT NULL DEFAULT ''"),('requests','seconds','INTEGER NOT NULL DEFAULT 0'),('requests','started','INTEGER NOT NULL DEFAULT 0'),('customers','email',"TEXT NOT NULL DEFAULT ''"),('customers','password',"TEXT NOT NULL DEFAULT ''")):
-  if column not in [r['name'] for r in c.execute('PRAGMA table_info(%s)'%table)]: c.execute('ALTER TABLE %s ADD COLUMN %s %s'%(table,column,kind))
- c.execute("CREATE UNIQUE INDEX IF NOT EXISTS customers_email ON customers(email) WHERE email!=''")
- # Ya no existe la aprobación: las solicitudes sin verificar se descartan (esas personas entran con su celular).
- c.execute("DELETE FROM devices WHERE status!='ok'")
- c.execute('UPDATE devices SET active=0 WHERE phone IN (SELECT phone FROM customers WHERE blocked=1)')
- c.execute("INSERT OR IGNORE INTO settings VALUES('cost','1')")
- c.execute("INSERT OR IGNORE INTO settings VALUES('contact','')")
- c.execute("INSERT OR IGNORE INTO settings VALUES('paused','0')")
- c.execute("INSERT OR IGNORE INTO settings VALUES('current','')")
- c.execute("INSERT OR IGNORE INTO settings VALUES('approval','1')")
- c.execute("INSERT OR IGNORE INTO settings VALUES('room','TuRockola')")
-with db() as c:
- c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
- # Sin datos personales: sirve para comprobar en los registros que la base persiste.
- print('Base de datos:',DB,'| creada:',c.execute("SELECT value FROM settings WHERE key='installed'").fetchone()[0],'| clientes:',c.execute('SELECT COUNT(*) FROM customers').fetchone()[0],flush=True)
+def setup_schema():
+ with db() as c:
+  c.executescript('''CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY AUTOINCREMENT,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,mesa TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,expires INTEGER); CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE IF NOT EXISTS blocked(video TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS customers(phone TEXT PRIMARY KEY,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY AUTOINCREMENT,token TEXT UNIQUE NOT NULL,phone TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS credits(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT NOT NULL,delta INTEGER NOT NULL,reason TEXT NOT NULL,request INTEGER,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS favorites(phone TEXT NOT NULL,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,PRIMARY KEY(phone,video)); CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT,mesa TEXT NOT NULL,items TEXT NOT NULL,status TEXT NOT NULL,origin TEXT NOT NULL,phone TEXT,created INTEGER NOT NULL,accepted INTEGER,closed INTEGER); CREATE TABLE IF NOT EXISTS services(id INTEGER PRIMARY KEY AUTOINCREMENT,mesa TEXT NOT NULL,status TEXT NOT NULL,phone TEXT,created INTEGER NOT NULL,closed INTEGER); CREATE TABLE IF NOT EXISTS tables(mesa TEXT PRIMARY KEY,last_order INTEGER NOT NULL);''')
+  # Bases creadas antes de los créditos: se agrega la columna sin borrar datos.
+  if 'phone' not in [r['name'] for r in c.execute('PRAGMA table_info(requests)')]: c.execute('ALTER TABLE requests ADD COLUMN phone TEXT')
+  for table,column,kind in (('customers','name',"TEXT NOT NULL DEFAULT ''"),('customers','blocked','INTEGER NOT NULL DEFAULT 0'),('devices','active','INTEGER NOT NULL DEFAULT 1'),('customers','mesa',"TEXT NOT NULL DEFAULT ''"),('services','kind',"TEXT NOT NULL DEFAULT 'servicio'"),('services','message',"TEXT NOT NULL DEFAULT ''"),('requests','seconds','INTEGER NOT NULL DEFAULT 0'),('requests','started','INTEGER NOT NULL DEFAULT 0'),('customers','email',"TEXT NOT NULL DEFAULT ''"),('customers','password',"TEXT NOT NULL DEFAULT ''")):
+   if column not in [r['name'] for r in c.execute('PRAGMA table_info(%s)'%table)]: c.execute('ALTER TABLE %s ADD COLUMN %s %s'%(table,column,kind))
+  c.execute("CREATE UNIQUE INDEX IF NOT EXISTS customers_email ON customers(email) WHERE email!=''")
+  # Ya no existe la aprobación: las solicitudes sin verificar se descartan (esas personas entran con su celular).
+  c.execute("DELETE FROM devices WHERE status!='ok'")
+  c.execute('UPDATE devices SET active=0 WHERE phone IN (SELECT phone FROM customers WHERE blocked=1)')
+  c.execute("INSERT OR IGNORE INTO settings VALUES('cost','1')")
+  c.execute("INSERT OR IGNORE INTO settings VALUES('contact','')")
+  c.execute("INSERT OR IGNORE INTO settings VALUES('paused','0')")
+  c.execute("INSERT OR IGNORE INTO settings VALUES('current','')")
+  c.execute("INSERT OR IGNORE INTO settings VALUES('approval','1')")
+  c.execute("INSERT OR IGNORE INTO settings VALUES('room','TuRockola')")
 WELCOME=int(os.environ.get('WELCOME_CREDITS','20'))  # créditos con los que arranca cada cliente
 def welcome_credits(c,phone):
  if WELCOME>0: movement(c,phone,WELCOME,'bienvenida')
@@ -65,13 +68,6 @@ def welcome_existing(c):
   if missing>0: movement(c,r['phone'],missing,'bienvenida'); n+=1
  c.execute("INSERT INTO settings VALUES('welcome_done','1')")
  print('Créditos de bienvenida completados a',n,'clientes',flush=True)
-with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); parques.setup(c); radio.setup(c)
-def daily_backup():
- while True:
-  try: pos.backup(DB)
-  except Exception as e: print('No se pudo hacer la copia de seguridad:',type(e).__name__,flush=True)
-  time.sleep(3600)
-threading.Thread(target=daily_backup,daemon=True).start()
 lock=threading.Lock(); attempts={}; searches={}; signups={}
 DEVICE_AGE=31536000
 ON_RAILWAY=bool(os.environ.get('RAILWAY_ENVIRONMENT'))
@@ -86,7 +82,6 @@ BLOCKED='Tu cuenta está bloqueada. Habla con el administrador.'
 def balance(c,phone): return c.execute('SELECT COALESCE(SUM(delta),0) FROM credits WHERE phone=?',(phone,)).fetchone()[0]
 def movement(c,phone,delta,reason,request=None):
  c.execute('INSERT INTO credits(phone,delta,reason,request,created) VALUES(?,?,?,?,?)',(phone,delta,reason,request,int(time.time())))
-with db() as c: welcome_existing(c)
 def refund(c,where,value):
  # Devuelve el crédito de canciones que aún no sonaban; llamar antes de rechazarlas.
  for r in c.execute("SELECT id,phone FROM requests WHERE status IN ('pending','queued') AND phone IS NOT NULL AND "+where+"=?",(value,)).fetchall():
@@ -183,7 +178,7 @@ def admin_song(c,video,info,mode):
   play(c,rid)
  elif not cur: nextsong(c)
  return 200,{'ok':True,'playing':setting(c,'current')==str(rid)}
-tv_slots=threading.Semaphore(20)
+tv_slots=threading.Semaphore(100)
 def tv_state():
  # Solo reproducción y mesa de cada solicitud: nada de nombres, celulares, créditos ni claves.
  with db() as c:
@@ -205,9 +200,9 @@ def tv_broken(rid):
   c.execute('BEGIN IMMEDIATE')
   r=c.execute("SELECT video,started FROM requests WHERE id=? AND mesa='DJ' AND status='playing'",(rid,)).fetchone()
   if not r or setting(c,'current')!=str(rid) or now-r['started']<3: return False
-  broken[:]=[t for t in broken if now-t<600]
-  if len(broken)>=5: return False
-  broken.append(now); radio.strike(c,r['video']); stop(c,'skipped','no disponible en YouTube','sistema')
+  broken[:]=[t for t in broken if now-t[1]<600]
+  if sum(t[0]==multibar.current_id() for t in broken)>=5: return False
+  broken.append((multibar.current_id(),now)); radio.strike(c,r['video']); stop(c,'skipped','no disponible en YouTube','sistema')
  return True
 def tv_ended(rid):
  # La TV es pública: solo se acepta el final si ya pasó la duración real del video.
@@ -224,17 +219,62 @@ def tv_ended(rid):
   if setting(c,'current')!=str(rid): return False
   advance(c)
  return True
+def init_bar(bar_id):
+ """Crea o actualiza las tablas de un bar en su propia base."""
+ with multibar.use(bar_id):
+  setup_schema()
+  with db() as c:
+   c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
+  with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); parques.setup(c); radio.setup(c)
+  with db() as c:
+   if bar_id>1:
+    name=multibar.get(bar_id)['name']
+    c.execute("UPDATE settings SET value=? WHERE key='room' AND value='TuRockola'",(name,))
+    c.execute("UPDATE settings SET value=? WHERE key='pos_name' AND value='NEBULA CLUB BAR'",(name,))
+  with db() as c: welcome_existing(c)
+  with db() as c:
+   # Sin datos personales: sirve para comprobar en los registros que la base persiste.
+   counts=c.execute('SELECT (SELECT COUNT(*) FROM customers),(SELECT COUNT(*) FROM credits),(SELECT COALESCE(SUM(delta),0) FROM credits),(SELECT COUNT(*) FROM requests)').fetchone()
+   print('Bar',bar_id,'| base:',multibar.path(),'| clientes: %d | movimientos: %d | créditos: %d | solicitudes: %d'%tuple(counts),flush=True)
+for _bar in multibar.all_bars(): init_bar(_bar['id'])
+def daily_backup():
+ while True:
+  try:
+   for bar in multibar.all_bars(): pos.backup(multibar.path(bar['id']))
+   folder=os.path.join(multibar.folder(),'backups-plataforma'); os.makedirs(folder,exist_ok=True)
+   target=os.path.join(folder,'plataforma-%s.db'%time.strftime('%Y%m%d',time.gmtime(time.time()-18000)))
+   if not os.path.exists(target):
+    with multibar.platform() as source:
+     copy=sqlite3.connect(target); source.backup(copy); copy.close()
+   for old in sorted(os.listdir(folder))[:-7]: os.remove(os.path.join(folder,old))
+  except Exception as e: print('No se pudo hacer la copia de seguridad:',type(e).__name__,flush=True)
+  time.sleep(3600)
+threading.Thread(target=daily_backup,daemon=True).start()
 def page(path):
  # Cada dirección recibe solo su interfaz: el cliente nunca descarga el panel.
  html=(ROOT/'index.html').read_text(encoding='utf-8')
  for k in (('C',) if path in ('/admin','/player') else ('A',)):
   html=re.sub(r'<!--%s-->.*?<!--/%s-->|/\*%s\*/.*?/\*/%s\*/'%(k,k,k,k),'',html,flags=re.S)
  return html.encode()
+def page_super(): return (ROOT/'super.html').read_bytes()
 def page_parques(): return (ROOT/'parques.html').read_bytes()
+def library():
+ """Llena la música automática de cada bar, de a una búsqueda por turno. La cuota diaria de YouTube se reparte."""
+ bars=[b['id'] for b in multibar.all_bars() if b['status']=='active']
+ radio.DAILY=max(1,radio.BUDGET//max(len(bars),1)); again=bool(KEY)
+ while again:
+  again=False
+  for bar in bars:
+   with multibar.use(bar):
+    try:
+     if radio.load(db,KEY,music.artist,youtube_error): kick(); again=True
+    except Exception as e: print('Biblioteca automática:',type(e).__name__,flush=True)
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a): pass
  def send(self,status,data,ctype='application/json; charset=utf-8',cookie=None):
   raw=json.dumps(data,ensure_ascii=False).encode() if ctype.startswith('application/json') else data
+  if ctype.startswith('text/html') and not getattr(self,'raw_page',False): raw=multibar.render(raw)
+  if cookie and not cookie.startswith('superadmin='): cookie=multibar.cookie_header(cookie)
   self.send_response(status); self.send_header('Content-Type',ctype); self.send_header('Content-Length',str(len(raw))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Referrer-Policy','strict-origin-when-cross-origin'); self.send_header('X-Frame-Options','DENY')
   if cookie: self.send_header('Set-Cookie',cookie)
   self.end_headers(); self.wfile.write(raw)
@@ -242,14 +282,15 @@ class Handler(BaseHTTPRequestHandler):
   # Detrás del proxy de Railway todas las conexiones llegan desde la misma IP.
   return (ON_RAILWAY and self.headers.get('X-Real-IP')) or self.client_address[0]
  def cookie(self,name):
-  try: return SimpleCookie(self.headers.get('Cookie',''))[name].value
+  try: return SimpleCookie(self.headers.get('Cookie',''))[name if name=='superadmin' else multibar.cookie_name(name)].value
   except Exception: return ''
  def device(self,c):
   token=self.cookie('device')
   return c.execute('SELECT * FROM devices WHERE token=?',(digest(token),)).fetchone() if token else None
  def auth(self):
   try:
-   ck=SimpleCookie(self.headers.get('Cookie','')); token=ck['session'].value
+   token=self.cookie('session')
+   if not token: return False
    with db() as c: return bool(c.execute('SELECT 1 FROM sessions WHERE token=? AND expires>?',(token,int(time.time()))).fetchone())
   except (KeyError,ValueError): return False
  def limited(self,box,key,most,seconds):
@@ -288,13 +329,107 @@ class Handler(BaseHTTPRequestHandler):
    last=None; quiet=0
    # La conexión se renueva cada 10 minutos; el navegador reconecta solo.
    for _ in range(600):
+    if quiet and quiet%10==0 and multibar.get(multibar.current_id())['status']!='active': break
     data=json.dumps(tv_state(),ensure_ascii=False)
     if data!=last: self.wfile.write(('data: '+data+'\n\n').encode()); last=data; quiet=0
     elif quiet>=15: self.wfile.write(b': ok\n\n'); quiet=0
     self.wfile.flush(); time.sleep(1); quiet+=1
   except (BrokenPipeError,ConnectionResetError): pass
   finally: tv_slots.release()
- def do_GET(self):
+ def route(self,method):
+  """Decide a qué bar pertenece la solicitud antes de tocar cualquier dato."""
+  u=urllib.parse.urlparse(self.path); p=u.path; multibar.enter(1); self.raw_page=False
+  if p=='/super' or p.startswith('/api/super/'): return self.super_area(method,p)
+  prefix=''; bar_id=1
+  m=re.match(r'^/bar/([a-z0-9-]{1,40})(/.*)?$',p)
+  if m:
+   bar=multibar.get(m[1])
+   if not bar: return self.send_error_page(404,'Ese establecimiento no existe.',p)
+   bar_id=bar['id']; prefix='/bar/'+bar['slug']; p=m[2] or '/'
+   self.path=p+('?'+u.query if u.query else '')
+  bar=multibar.get(bar_id); multibar.enter(bar_id,prefix)
+  if bar['status']!='active': return self.send_error_page(503,'Este establecimiento está suspendido. Comunícate con el administrador de la plataforma.',p)
+  off=multibar.module_off(bar,p)
+  if off: return self.send_error_page(403,'Este módulo no está habilitado en este bar: %s.'%off.lower(),p)
+  if method=='GET' and p=='/logo.jpg':
+   logo=multibar.logo()
+   if logo: return self.send(200,*logo)
+  return self.get_bar() if method=='GET' else self.post_bar()
+ def send_error_page(self,status,text,p):
+  if self.command=='POST':
+   # Se descarta el cuerpo antes de responder para que el navegador reciba el mensaje.
+   n=self.headers.get('Content-Length','0')
+   if n.isdigit(): self.rfile.read(min(int(n),600000))
+  if '/api/' in p: return self.send(status,{'error':text})
+  self.raw_page=True
+  return self.send(status,('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#0c0818;color:#fff;font:18px system-ui;padding:40px;text-align:center"><p>%s</p>'%text).encode(),'text/html; charset=utf-8')
+ def do_GET(self): self.route('GET')
+ def do_POST(self): self.route('POST')
+ def super_area(self,method,p):
+  self.raw_page=True
+  token=self.cookie('superadmin'); ok=multibar.is_super(token,PASSWORD); secure='; Secure' if SECURE else ''
+  if method=='GET':
+   if p=='/super': return self.send(200,page_super(),'text/html; charset=utf-8')
+   if not ok: return self.send(401,{'error':'Solo el superadministrador.','configured':multibar.configured(PASSWORD)})
+   if p=='/api/super/state': return self.send(200,multibar.overview())
+   if p=='/api/super/clients':
+    args=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query); bar=(args.get('bar') or [''])[0]
+    bar=multibar.get(int(bar)) if re.fullmatch(r'\d{1,6}',bar) else None
+    if not bar: return self.send(404,{'error':'Bar no encontrado.'})
+    with multibar.use(bar['id']), db() as c: items=clientes.listing(c)['items']
+    return self.send(200,{'items':items})
+   return self.send(404,{'error':'No encontrado'})
+  if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
+  try:
+   n=int(self.headers.get('Content-Length','0'))
+   if n>(600000 if ok else 2000) or n<0: raise ValueError()
+   d=json.loads(self.rfile.read(n)); assert isinstance(d,dict)
+  except Exception: return self.send(400,{'error':'Solicitud inválida o imagen demasiado grande.'})
+  if p=='/api/super/login':
+   if not multibar.configured(PASSWORD): return self.send(503,{'error':'Falta configurar la variable SUPERADMIN_PASSWORD en Railway (mínimo 10 caracteres, distinta de la del administrador).'})
+   key='super:'+self.ip(); now=time.time()
+   with lock:
+    a=[t for t in attempts.get(key,[]) if now-t<900]; attempts[key]=a
+    if len(a)>=5: return self.send(429,{'error':'Espera quince minutos.'})
+    good=hmac.compare_digest(str(d.get('username','')).strip().lower().encode(),multibar.SUPER_USER.encode())&hmac.compare_digest(str(d.get('password','')).encode(),multibar.SUPER_PASSWORD.encode())
+    if not good: a.append(now); return self.send(403,{'error':'Usuario o contraseña incorrectos.'})
+    attempts.pop(key,None)
+   token=secrets.token_urlsafe(32)
+   with multibar.platform() as c:
+    c.execute('DELETE FROM super_sessions WHERE expires<?',(int(now),)); c.execute('INSERT INTO super_sessions VALUES(?,?)',(multibar.digest(token),int(now)+14400))
+   return self.send(200,{'ok':True},cookie='superadmin='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=14400'+secure)
+  if not ok: return self.send(401,{'error':'Solo el superadministrador.'})
+  action=p.rsplit('/',1)[1]
+  if action=='logout':
+   with multibar.platform() as c: c.execute('DELETE FROM super_sessions WHERE token=?',(multibar.digest(token),))
+   return self.send(200,{'ok':True},cookie='superadmin=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'+secure)
+  try:
+   if action in ('enter','credits'):
+    bar=multibar.get(d.get('bar')) if type(d.get('bar')) is int else None
+    if not bar: raise multibar.Stop('Bar no encontrado.',404)
+    if action=='enter':
+     if bar['status']!='active': raise multibar.Stop('Activa el bar antes de entrar a su panel.',409)
+     session=secrets.token_urlsafe(32)
+     with multibar.use(bar['id']):
+      with db() as c: c.execute('INSERT INTO sessions VALUES(?,?)',(session,int(time.time())+14400))
+      name=multibar.cookie_name('session')
+     with multibar.platform() as c: multibar.audit(c,bar['id'],'Entró al panel del bar')
+     self.send_response(200); body=json.dumps({'url':'/bar/%s/admin'%bar['slug']}).encode()
+     self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(body))); self.send_header('Cache-Control','no-store')
+     self.send_header('Set-Cookie',name+'='+session+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=14400'+secure); self.end_headers(); self.wfile.write(body); return
+    amount=d.get('amount'); phone=phone_number(d.get('phone',''))
+    if type(amount) is not int or not 0<abs(amount)<=1000: return self.send(400,{'error':'Cantidad entre 1 y 1000.'})
+    with multibar.use(bar['id']), db() as c:
+     c.execute('BEGIN IMMEDIATE')
+     if not c.execute('SELECT 1 FROM customers WHERE phone=?',(phone,)).fetchone(): return self.send(404,{'error':'Cliente no encontrado en ese bar.'})
+     if balance(c,phone)+amount<0: return self.send(400,{'error':'El saldo no puede quedar negativo.'})
+     movement(c,phone,amount,'administrador')
+     c.execute('INSERT INTO admin_log(actor,action,phone,detail,created) VALUES(?,?,?,?,?)',('Superadministrador','Agregó créditos' if amount>0 else 'Descontó créditos',phone,'%+d · saldo %d'%(amount,balance(c,phone)),int(time.time())))
+    with multibar.platform() as c: multibar.audit(c,bar['id'],'Ajustó créditos','%+d'%amount)
+    return self.send(200,{'ok':True})
+   return self.send(200,multibar.action(action,d,init_bar))
+  except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+ def get_bar(self):
   u=urllib.parse.urlparse(self.path); p=u.path; args=urllib.parse.parse_qs(u.query)
   if p=='/pos': return self.send(200,(ROOT/'pos.html').read_bytes(),'text/html; charset=utf-8')
   if p=='/api/pos/backup':
@@ -435,7 +570,7 @@ class Handler(BaseHTTPRequestHandler):
    try: return self.send(200,{'items':yt(q)})
    except Exception as e: return self.send(502,{'error':youtube_error(e)})
   return self.send(404,{'error':'No encontrado'})
- def do_POST(self):
+ def post_bar(self):
   p=urllib.parse.urlparse(self.path).path
   # JSON-only requests prevent cross-site form submissions; no CORS is enabled.
   if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
@@ -453,7 +588,7 @@ class Handler(BaseHTTPRequestHandler):
     a=[t for t in attempts.get(ip,[]) if now-t<300]; attempts[ip]=a
     if len(a)>=10: return self.send(429,{'error':'Espera cinco minutos.'})
   if p.startswith('/api/pos/'):
-   with db() as c: result=pos.post(self,c,p,d,PASSWORD)
+   with db() as c: result=pos.post(self,c,p,d,PASSWORD if multibar.current_id()==1 else None)
    if p=='/api/pos/login' and result[0]==403:
     with lock: attempts.setdefault(self.ip(),[]).append(time.time())
    return self.send(result[0],result[1],cookie=(result[2]+('; Secure' if SECURE else '')) if len(result)>2 else None)
@@ -573,8 +708,11 @@ class Handler(BaseHTTPRequestHandler):
    with lock:
     a=[t for t in attempts.get(ip,[]) if now-t<300]; attempts[ip]=a
     if len(a)>=10: return self.send(429,{'error':'Espera cinco minutos.'})
-    if not hmac.compare_digest(str(d.get('password','')).encode(),PASSWORD.encode()):
-     a.append(now); return self.send(403,{'error':'Contraseña incorrecta'})
+    username=str(d.get('username','')).strip(); password=str(d.get('password',''))[:100]
+    # La clave de Railway solo abre el primer bar; los demás entran con su usuario.
+    good=multibar.check_admin(username,password) if username else multibar.current_id()==1 and hmac.compare_digest(password.encode(),PASSWORD.encode())
+    if not good:
+     a.append(now); return self.send(403,{'error':'Usuario o contraseña incorrectos' if username else 'Contraseña incorrecta'})
     attempts.pop(ip,None)
    token=secrets.token_urlsafe(32)
    with db() as c:
@@ -625,7 +763,7 @@ class Handler(BaseHTTPRequestHandler):
   with db() as c:
    c.execute('BEGIN IMMEDIATE')
    if p=='/api/logout':
-    ck=SimpleCookie(self.headers.get('Cookie','')); c.execute('DELETE FROM sessions WHERE token=?',(ck['session'].value,)); return self.send(200,{'ok':True},cookie='session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict')
+    c.execute('DELETE FROM sessions WHERE token=?',(self.cookie('session'),)); return self.send(200,{'ok':True},cookie='session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict')
    if p=='/api/settings':
     for key in ('autodj','show_next'):
      if key in d: setval(c,key,'1' if d[key] else '0')
@@ -729,6 +867,6 @@ class Handler(BaseHTTPRequestHandler):
    else: return self.send(404,{'error':'No encontrado'})
   return self.send(200,{'ok':True})
 if __name__=='__main__':
- radio.start(db,KEY,music.artist,youtube_error,kick)
+ radio.start(library)
  print('TuRockola: http://localhost:'+os.environ.get('PORT','8000'),flush=True)
  ThreadingHTTPServer(('0.0.0.0',int(os.environ.get('PORT','8000'))),Handler).serve_forever()

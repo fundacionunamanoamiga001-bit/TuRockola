@@ -10,3 +10,7 @@ Esta es una preparación para desplegar un prototipo, no una publicación realiz
 6. Abre el dominio en el celular o PC. Inicia sesión en administrador con tu contraseña. Abre el reproductor en el equipo conectado al sonido; activa la reproducción manualmente si el navegador lo exige.
 
 Antes de uso público: revisar seguridad, límites de tráfico y respaldos; el servidor HTTP incluido es un prototipo. Verificar condiciones de YouTube y derechos de reproducción pública en Colombia. La API no concede autorización comercial ni garantiza que todos los videos sean reproducibles. Ver README.md.
+
+## Superadministrador (multibar)
+
+En Variables agrega `SUPERADMIN_PASSWORD` (mínimo 10 caracteres, distinta de `ADMIN_PASSWORD`) y entra en `/super` con el usuario `superadmin`.
