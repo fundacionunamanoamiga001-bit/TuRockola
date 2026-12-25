@@ -62,6 +62,7 @@ def render(raw):
  text=raw.decode('utf-8')
  if prefix: text=re.sub(r'''(["'`])/(api/|logo\.jpg|admin\b|cliente\b|pos\b|parques\b|tv\b|player\b)''',lambda m:m[1]+prefix+'/'+m[2],text)
  name=html.escape(bar['name'])
+ if bar['id']!=1: text=re.sub(r'/\*S\*/.*?/\*/S\*/','',text,flags=re.S)   # solo el primer bar (el del propietario) enlaza al panel de la plataforma
  text=text.replace('NEBULA CLUB BAR',name).replace('Nebula Club Bar',name)
  if bar['welcome']: text=text.replace('Pide música, juega y pide atención desde tu mesa.',html.escape(bar['welcome']))
  extra=''

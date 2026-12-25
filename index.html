@@ -37,6 +37,7 @@ form{display:grid;gap:10px}.card{background:#1c1630e6;border:1px solid #3d3159;b
 .clientsBtn{display:flex;flex-direction:column;align-items:flex-start;gap:0;min-height:0;background:#4c2889;border:2px solid #a78bfa;border-radius:16px;padding:14px;text-align:left;color:#fff;font:inherit;cursor:pointer}.clientsBtn b{display:block;font-size:28px;color:#ffd166}.clientsBtn small{display:block;font-weight:400;color:#e3dbff}
 .clientRow{display:block;width:100%;text-align:left;background:#261e40;border-radius:14px;padding:12px;margin:8px 0;color:#fff;font:inherit;overflow-wrap:anywhere}.clientRow small{display:block;color:#bdb2d6;font-weight:400}#clientCard .acts button{min-height:52px;flex:1 1 140px}
 [hidden]{display:none!important}
+.wideTile{grid-column:1/-1}
 </style></head><body>
 <header><button class="alt" id="back" hidden>← Menú</button><img class="logo" src="/logo.jpg" alt="Logo Nebula Club Bar"><div class="brand"><h1>NEBULA CLUB BAR</h1><p id="room"></p></div></header>
 <main><p id="msg" role="status"></p>
@@ -331,6 +332,7 @@ $('resetBtn').onclick=()=>run(async()=>{if(!confirm('¿Poner en cero todas las p
 
 // ---- Administrador ----
 $('adminMenu').append(tile('💼','POS – PUNTO DE VENTA','c5',()=>{location.href='/pos'}),tile('🔥','Canciones populares','c2',async()=>{await open('catalogAdmin');await loadCatalog()}),tile('🎧','Género musical automático','c5',openGenre),tile('👑','Música del administrador','c3',async()=>{await open('adminMusic');await loadVip()}),ordersTile=tile('🛎️','Solicitudes de atención','c3',()=>adminList('services')),ordersBadge=tile('🍻','Pedidos de consumo','c2',()=>adminList('orders')),tile('💞','Solos y solas','c3',async()=>{await open('chatAdmin');await loadChatAdmin()}),tile('🎲','Parqués','c1',()=>{location.href='/parques?admin'}),tile('🎮','Juegos y concursos','c2',async()=>{await open('partyAdmin');await loadParty()}),tile('🪑','Mesas','c4',async()=>{await open('tables');await loadTables()}),tile('👥','Ver clientes','c1',openPanel),tile('➕','Registrar cliente','c2',()=>open('newClient')),tile('💰','Entregar créditos','c5',()=>people('give')),tile('➖','Retirar créditos','c3',()=>people('take')),tile('🧾','Movimientos','c4',allHistory),tile('🏷️','Costo de canciones','c2',openCost),tile('⛔','Bloquear / desbloquear','c3',()=>people('block')),tile('📊','Estadísticas','c4',stats),tile('⚙️','Configuración','c6',openConfig),tile('🎶','Solicitudes musicales en tiempo real','c1',async()=>{await open('control');$('logCard').hidden=true;liveKey='';await loadLive()}),tile('🔊','Reproductor','c5',()=>open('play')),tile('🚪','Salir','c6',async()=>{await api('logout',{});await refresh();show('login')}));
+/*S*/$('adminMenu').prepend(tile('🏢','CREAR Y ADMINISTRAR BARES','c5 wideTile',()=>{location.href='/super'}));/*/S*/
 $('loginForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('login',{username:$('adminUser').value.trim(),password:$('pass').value});$('pass').value='';await refresh();show('admin');msg('')})};
 let panel=[],panelFilter='todos',panelKey='',card='',cardKey='';
 const stateText=x=>x.blocked?'⛔ Bloqueado':x.online?'🟢 Conectado':'⚪ Desconectado';
