@@ -53,6 +53,18 @@ with db() as c:
  c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
  # Sin datos personales: sirve para comprobar en los registros que la base persiste.
  print('Base de datos:',DB,'| creada:',c.execute("SELECT value FROM settings WHERE key='installed'").fetchone()[0],'| clientes:',c.execute('SELECT COUNT(*) FROM customers').fetchone()[0],flush=True)
+WELCOME=int(os.environ.get('WELCOME_CREDITS','20'))  # créditos con los que arranca cada cliente
+def welcome_credits(c,phone):
+ if WELCOME>0: movement(c,phone,WELCOME,'bienvenida')
+def welcome_existing(c):
+ # Una sola vez: quien ya estaba registrado y tiene menos, queda con 20. A nadie se le quitan créditos.
+ if WELCOME<=0 or c.execute("SELECT 1 FROM settings WHERE key='welcome_done'").fetchone(): return
+ c.execute('BEGIN IMMEDIATE'); n=0
+ for r in c.execute('SELECT phone FROM customers').fetchall():
+  missing=WELCOME-balance(c,r['phone'])
+  if missing>0: movement(c,r['phone'],missing,'bienvenida'); n+=1
+ c.execute("INSERT INTO settings VALUES('welcome_done','1')")
+ print('Créditos de bienvenida completados a',n,'clientes',flush=True)
 with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); parques.setup(c); radio.setup(c)
 def daily_backup():
  while True:
@@ -74,6 +86,7 @@ BLOCKED='Tu cuenta está bloqueada. Habla con el administrador.'
 def balance(c,phone): return c.execute('SELECT COALESCE(SUM(delta),0) FROM credits WHERE phone=?',(phone,)).fetchone()[0]
 def movement(c,phone,delta,reason,request=None):
  c.execute('INSERT INTO credits(phone,delta,reason,request,created) VALUES(?,?,?,?,?)',(phone,delta,reason,request,int(time.time())))
+with db() as c: welcome_existing(c)
 def refund(c,where,value):
  # Devuelve el crédito de canciones que aún no sonaban; llamar antes de rechazarlas.
  for r in c.execute("SELECT id,phone FROM requests WHERE status IN ('pending','queued') AND phone IS NOT NULL AND "+where+"=?",(value,)).fetchall():
@@ -263,7 +276,8 @@ class Handler(BaseHTTPRequestHandler):
    c.execute('BEGIN IMMEDIATE')
    user=c.execute('SELECT blocked FROM customers WHERE phone=?',(phone,)).fetchone()
    if user and user['blocked']: return self.send(403,{'error':BLOCKED})
-   if not user: c.execute('INSERT INTO customers(phone,created,name,mesa) VALUES(?,?,?,?)',(phone,int(time.time()),name,mesa))
+   if not user:
+    c.execute('INSERT INTO customers(phone,created,name,mesa) VALUES(?,?,?,?)',(phone,int(time.time()),name,mesa)); welcome_credits(c,phone)
    else: c.execute("UPDATE customers SET name=CASE WHEN name='' THEN ? ELSE name END,mesa=? WHERE phone=?",(name,mesa,phone))
    self.session(c,phone,token)
   return self.welcome(token)
@@ -644,7 +658,7 @@ class Handler(BaseHTTPRequestHandler):
     if not phone or not name: return self.send(400,{'error':'Escribe nombre completo y un celular válido.'})
     if c.execute('SELECT 1 FROM customers WHERE phone=?',(phone,)).fetchone(): return self.send(409,{'error':'Ese número ya está registrado.'})
     c.execute('INSERT INTO customers(phone,created,name,mesa) VALUES(?,?,?,?)',(phone,int(time.time()),name,table(d.get('mesa',''))))
-    clientes.log(c,phone,'Registró al cliente',name)
+    welcome_credits(c,phone); clientes.log(c,phone,'Registró al cliente',name)
    elif p=='/api/admin/functions':
     if not isinstance(d.get('off'),list): return self.send(400,{'error':'Solicitud no válida.'})
     if not clientes.set_functions(c,phone_number(d.get('phone','')),d['off']): return self.send(404,{'error':'Cliente no encontrado.'})

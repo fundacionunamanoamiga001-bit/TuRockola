@@ -127,7 +127,7 @@ function item(title,sub,thumb){let d=el('div','item');if(thumb){let i=el('img');
 function fill(box,nodes,empty){$(box).replaceChildren(...nodes);if(!nodes.length)$(box).append(el('p','muted',empty))}
 function tile(icon,text,color,fn){let b=btn('',fn,'tile '+color);b.append(el('i','',icon),el('span','',text));return b}
 const when=t=>new Date(t*1000).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'});
-const label=x=>({'canción':'Canción','devolución':'Devolución','administrador':x.delta>0?'Créditos entregados':'Créditos retirados'})[x.reason]||x.reason;
+const label=x=>({'canción':'Canción','devolución':'Devolución','bienvenida':'Créditos de bienvenida','administrador':x.delta>0?'Créditos entregados':'Créditos retirados'})[x.reason]||x.reason;
 const who=x=>(x.name||'Sin nombre')+' · +'+x.phone;
 
 async function open(v){msg('');show(v);await refresh()}
