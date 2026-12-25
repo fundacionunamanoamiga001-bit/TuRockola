@@ -1,0 +1,103 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#120e1f"><title>TuRockola · Portal para propietarios</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at 10% 0,#3b1d6e 0,#120e1f 45%,#0b0912 100%) fixed;color:#f7f4ff;font:16px/1.45 system-ui,sans-serif}
+main{max-width:1040px;margin:auto;padding:16px 16px 48px}
+h1,h2,p{margin:0}h2{font-size:20px;margin-bottom:12px}a{color:#ffd166}
+.muted{color:#c3b8dc;font-size:14px;overflow-wrap:anywhere}
+.card{background:#1c1630e6;border:1px solid #3d3159;border-radius:20px;padding:18px;margin-top:14px}
+button,.btn{font:inherit;font-weight:600;min-height:48px;padding:11px 18px;border:0;border-radius:14px;color:#fff;background:linear-gradient(135deg,#7c3aed,#c026d3);cursor:pointer;touch-action:manipulation;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button.alt,.btn.alt{background:#32274c}button.link{background:none;color:#ffd166;min-height:44px;padding:8px;text-decoration:underline;text-underline-offset:3px}button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+label{display:block;font-size:14px;color:#d9d0ee;font-weight:600}label.check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:400;font-size:15px;color:#f7f4ff}
+input{font:inherit;width:100%;min-height:50px;margin-top:6px;padding:11px 14px;border-radius:14px;border:1px solid #5b4a82;background:#140f22;color:#fff}input[type=checkbox]{width:22px;min-height:22px;margin:0}
+form{display:grid;gap:14px}
+.gate{max-width:420px;margin:0 auto;padding-top:min(7vh,56px)}.gate .card{padding:24px 20px}
+.brand{text-align:center;margin-bottom:20px}.brand svg{width:92px;height:auto;display:block;margin:0 auto 10px}
+.word{font-size:30px;font-weight:800;letter-spacing:-.5px;background:linear-gradient(90deg,#ffb86b,#ff6ec7,#9b8cff);-webkit-background-clip:text;background-clip:text;color:transparent;display:inline-block}
+.brand h1{font-size:19px;font-weight:600;margin-top:2px}
+.wide{width:100%}.center{text-align:center}.home{display:block;text-align:center;padding:16px}
+#msg{position:sticky;top:8px;z-index:5;max-width:1008px;margin:0 auto 10px;background:#ffd166;color:#1b1300;border-radius:14px;padding:12px 16px;font-weight:600}#msg:empty{display:none}
+.top{display:flex;align-items:center;gap:12px}.top img{width:64px;height:64px;border-radius:16px;object-fit:cover;flex:none}.top div{flex:1;min-width:0}.top h1{font-size:22px;line-height:1.2;overflow-wrap:anywhere}
+.state{display:inline-block;border-radius:20px;padding:3px 12px;font-size:14px;font-weight:600;background:#14532d;color:#dcfce7}.state.off{background:#7f1d1d;color:#fee2e2}
+.hello{margin-top:18px;font-size:18px}
+.groups{display:grid;gap:14px;margin-top:14px}@media(min-width:720px){.groups{grid-template-columns:1fr 1fr}}.groups .card{margin:0}
+.nums{display:flex;flex-wrap:wrap;gap:10px 28px}.nums div{font-size:14px;color:#c3b8dc}.nums b{display:block;font-size:28px;line-height:1.2;color:#ffd166;font-variant-numeric:tabular-nums}
+.song{margin-top:12px;padding-top:12px;border-top:1px solid #3d3159;overflow-wrap:anywhere}
+ol{margin:12px 0 0;padding:12px 0 0 22px;border-top:1px solid #3d3159}li{padding:2px 0;overflow-wrap:anywhere}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}@media(min-width:620px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(min-width:900px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.tile{position:relative;flex-direction:column;gap:6px;min-height:108px;border-radius:20px;text-align:center;line-height:1.2;padding:12px 8px}.tile i{font-style:normal;font-size:34px;line-height:1}
+.tile.closed{background:#241d3a;color:#a99fc4;cursor:default}.tile small{font-weight:400;font-size:12px}
+.tile em{position:absolute;top:8px;right:8px;font-style:normal;font-size:13px;background:#ffd166;color:#1b1300;border-radius:20px;padding:1px 9px}
+.notice{border-color:#ffd166}.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}summary::after{content:'›';margin-left:8px;color:#ffd166;font-size:22px}details[open] summary::after{transform:rotate(90deg)}details form{margin:8px 0 14px;max-width:420px}
+</style></head><body><main><p id="msg" role="status"></p>
+
+<div class="gate" id="gate" hidden>
+ <div class="brand"><svg viewBox="0 0 96 108" role="img" aria-label="Logo de TuRockola"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffb86b"/><stop offset=".5" stop-color="#ff6ec7"/><stop offset="1" stop-color="#7c3aed"/></linearGradient></defs><path d="M8 102V48a40 40 0 0 1 80 0v54z" fill="url(#g)"/><path d="M17 94V48a31 31 0 0 1 62 0v46z" fill="#1c1630"/><path d="M26 58V48a22 22 0 0 1 44 0v10z" fill="#ffd166"/><path d="M44 52V34l14-3v16" fill="none" stroke="#1c1630" stroke-width="4" stroke-linejoin="round"/><circle cx="40" cy="52" r="4.6" fill="#1c1630"/><circle cx="54" cy="48" r="4.6" fill="#1c1630"/><path d="M27 69h42M27 78h42M27 87h42" stroke="#9b8cff" stroke-width="4" stroke-linecap="round"/></svg><span class="word">TuRockola</span><h1 id="gateTitle">Portal para propietarios</h1></div>
+ <section class="card" id="login" hidden><form id="loginForm"><label>Usuario o correo electrónico<input id="user" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="80" required></label><label>Contraseña<input id="pass" type="password" autocomplete="current-password" maxlength="100" required></label><label class="check"><input type="checkbox" id="see">Mostrar contraseña</label><button class="wide">INGRESAR</button></form><p class="center"><button type="button" class="link" id="toForgot">Recuperar contraseña</button></p></section>
+ <section class="card" id="forgot" hidden><h2>Recuperar contraseña</h2><form id="forgotForm"><p class="muted">Te enviaremos un enlace al correo que verificaste en tu portal.</p><label>Correo o usuario<input id="forgotUser" autocapitalize="none" autocomplete="username" maxlength="80" required></label><button class="wide">Enviar enlace</button></form><p id="forgotDone" hidden>Si la cuenta existe y su correo está verificado, el enlace llegará en unos minutos. Revisa también el correo no deseado. Vence en 1 hora.</p><p class="center"><button type="button" class="link toLogin">Volver a ingresar</button></p></section>
+ <section class="card" id="fresh" hidden><h2 id="freshTitle"></h2><form id="freshForm"><p class="muted" id="freshNote"></p><label id="oldBox">Contraseña actual o temporal<input id="freshOld" type="password" autocomplete="current-password" maxlength="100"></label><label>Contraseña nueva (mínimo 10 caracteres)<input id="fresh1" type="password" autocomplete="new-password" minlength="10" maxlength="100" required></label><label>Repite la contraseña nueva<input id="fresh2" type="password" autocomplete="new-password" minlength="10" maxlength="100" required></label><label class="check"><input type="checkbox" id="seeFresh">Mostrar contraseña</label><button class="wide">Guardar contraseña</button></form><p class="center"><button type="button" class="link" id="freshOut">Cancelar</button></p></section>
+ <a class="home" href="/">Volver al inicio</a>
+</div>
+
+<div id="panel" hidden>
+ <div class="top"><img id="logo" alt=""><div><h1 id="barName"></h1><span class="state" id="barState"></span></div><button class="alt" id="out">Salir</button></div>
+ <p class="hello" id="hello"></p>
+ <section class="card notice" id="verify" hidden><h2 id="verifyTitle"></h2><p class="muted" id="verifyText"></p><div class="acts"><button id="verifyBtn">Enviar correo de confirmación</button></div></section>
+ <section class="card notice" id="paused" hidden><h2>Establecimiento suspendido</h2><p class="muted">Tus datos siguen guardados. Comunícate con el administrador de TuRockola para reactivarlo.</p></section>
+ <div class="groups" id="groups"></div>
+ <section class="card" id="access"><h2>Administrar mi bar</h2><div class="tiles" id="tiles"></div></section>
+ <section class="card"><h2>Mi cuenta</h2><p class="muted" id="account"></p>
+  <details><summary>Cambiar contraseña</summary><form id="passForm"><label>Contraseña actual<input id="old" type="password" autocomplete="current-password" maxlength="100" required></label><label>Contraseña nueva (mínimo 10 caracteres)<input id="new1" type="password" autocomplete="new-password" minlength="10" maxlength="100" required></label><button>Guardar contraseña</button></form></details>
+  <details id="mailBox"><summary>Cambiar correo</summary><form id="mailForm"><label>Correo nuevo<input id="mail" type="email" autocomplete="email" maxlength="80" required></label><label>Contraseña actual<input id="mailPass" type="password" autocomplete="current-password" maxlength="100" required></label><button>Guardar correo</button></form></details></section>
+</div></main>
+<script>
+const $=id=>document.getElementById(id),el=(t,c,x)=>{let e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
+const msg=t=>{$('msg').textContent=t||'';if(t)scrollTo(0,0)};
+let data=null,resetToken='',mustChange=false,busy=false;
+async function api(path,body){let r;try{r=await fetch('/api/owner/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined)}catch(e){throw Error('Sin conexión. Revisa tu internet e intenta de nuevo.')}let j=await r.json().catch(()=>({}));if(!r.ok){let e=Error(j.error||'No se pudo completar. Intenta de nuevo.');e.status=r.status;throw e}return j}
+async function run(f,button){if(busy)return;busy=true;if(button)button.disabled=true;try{msg('');await f()}catch(e){if(e.status===401)gate('login');msg(e.message)}finally{busy=false;if(button)button.disabled=false}}
+const submit=(id,f)=>$(id).onsubmit=e=>{e.preventDefault();run(f,$(id).querySelector('button'))};
+function gate(v){for(let s of ['login','forgot','fresh'])$(s).hidden=s!==v;$('gate').hidden=!v;$('panel').hidden=!!v}
+const reveal=(box,...ids)=>$(box).onchange=()=>{for(let i of ids)$(i).type=$(box).checked?'text':'password'};
+reveal('see','pass');reveal('seeFresh','freshOld','fresh1','fresh2');
+const money=n=>'$'+Number(n).toLocaleString('es-CO'),num=n=>Number(n).toLocaleString('es-CO');
+function askFresh(first){mustChange=first;$('freshForm').reset();$('seeFresh').onchange();$('freshTitle').textContent=first?'Crea tu contraseña':'Contraseña nueva';$('freshNote').textContent=first?'Estás usando una contraseña temporal. Crea una que solo tú conozcas para entrar a tu bar.':'Al guardarla se cierran tus sesiones abiertas en otros equipos.';$('oldBox').hidden=!first;$('freshOld').required=first;gate('fresh')}
+function group(title,pairs,...more){let d=el('section','card'),n=el('div','nums');n.append(...pairs.map(([v,t])=>{let x=el('div','',t);x.prepend(el('b','',v));return x}));d.append(el('h2','',title),n,...more.filter(Boolean));return d}
+const TILES={clientes:['👥','admin#clientes'],musica:['🎵','admin#musica'],juegos:['🎮','admin#juegos'],parques:['🎲','parques?admin'],solos:['💞','admin#solos'],mensajes:['💬','admin#mensajes'],pos:['💼','pos'],productos:['🍺','pos#productos'],tv:['📺','tv'],estadisticas:['📊','admin#estadisticas'],configuracion:['⚙️','admin#configuracion']};
+function paint(){let b=data.bar,s=data.summary,base='/bar/'+b.slug;
+ document.title=b.name+' · Portal para propietarios';$('barName').textContent=b.name;$('logo').hidden=!b.active;if(b.active){let src=base+'/logo.jpg';if($('logo').getAttribute('src')!==src)$('logo').src=src}
+ $('barState').textContent=b.active?'Activo':'Suspendido';$('barState').className='state'+(b.active?'':' off');$('paused').hidden=b.active;
+ $('hello').textContent='Te damos la bienvenida, '+data.owner.name+'.';
+ let m=data.owner.email;$('verify').hidden=data.verified;$('verifyTitle').textContent=m?'Confirma tu correo':'Registra tu correo';$('verifyText').textContent=!m?'Lo necesitas para recuperar tu contraseña. Agrégalo abajo, en Mi cuenta.':data.mail?'Confirma '+m+' para poder recuperar tu contraseña si la olvidas.':'El envío de correos todavía no está activado. Si olvidas tu contraseña, pide al administrador de TuRockola que la restablezca.';$('verifyBtn').hidden=!m||!data.mail;
+ let c=s.clients,u=s.music,p=s.pos,t=s.stats,g=[];
+ if(c)g.push(group('Clientes',[[num(c.total),'registrados'],[num(c.online),'conectados ahora'],[num(c.credits),'créditos disponibles']]));
+ if(u){let x=el('p','song');x.append(el('span','muted',u.now?(u.paused?'En pausa: ':'Sonando: '):''),u.now?u.now.title:'No hay música sonando.');g.push(group('Actividad musical',[[num(u.today),'canciones pedidas hoy'],[num(u.queue),'en la cola']],x))}
+ if(p)g.push(group('Ventas POS',[[money(p.money),'recaudado hoy'],[num(p.sales),'ventas pagadas hoy'],[num(p.open),'cuentas abiertas']],el('p','song muted',p.cash?'La caja está abierta.':'La caja está cerrada.')));
+ if(t){let list=el('ol');list.append(...t.top.map(x=>el('li','',x.title+' ('+x.times+')')));g.push(group('Estadísticas',[[num(t.week),'canciones en 7 días'],[num(t.total),'canciones en total'],[num(t.used),'créditos consumidos']],t.top.length&&list))}
+ $('groups').replaceChildren(...g);
+ $('access').hidden=!b.active;let wait=s.messages?s.messages.services+s.messages.orders:0;
+ $('tiles').replaceChildren(...(data.modules.length?data.modules.map(x=>{let [icon,to]=TILES[x.key],on=x.state==='on',a=el(on?'a':'div','btn tile'+(on?'':' closed'));if(on){a.href=base+'/'+to;if(x.key==='tv'){a.target='_blank';a.rel='noopener'}}a.append(el('i','',icon),el('span','',x.key==='mensajes'?'Mensajes y pedidos':x.name));if(!on)a.append(el('small','','No habilitado en tu bar'));if(x.key==='mensajes'&&wait)a.append(el('em','',wait));return a}):[el('p','muted','Tu cuenta todavía no tiene secciones asignadas. Pídelas al administrador de TuRockola.')]));
+ $('account').textContent='Usuario: '+data.owner.username+(m?' · Correo: '+m+(data.verified?' (verificado)':' (sin verificar)'):' · Sin correo')}
+async function load(){data=await api('state');if(data.must_change)return askFresh(true);paint();gate('')}
+submit('loginForm',async()=>{await api('login',{login:$('user').value,password:$('pass').value});$('loginForm').reset();$('see').onchange();await load()});
+submit('forgotForm',async()=>{await api('forgot',{login:$('forgotUser').value});$('forgotForm').hidden=true;$('forgotDone').hidden=false});
+submit('freshForm',async()=>{if($('fresh1').value!==$('fresh2').value)throw Error('Las dos contraseñas nuevas no coinciden.');
+ if(mustChange){await api('password',{current:$('freshOld').value,password:$('fresh1').value});$('freshForm').reset();await load();msg('Contraseña guardada.')}
+ else{await api('reset',{token:resetToken,password:$('fresh1').value});$('freshForm').reset();resetToken='';gate('login');msg('Contraseña cambiada. Ya puedes ingresar.')}});
+submit('passForm',async()=>{await api('password',{current:$('old').value,password:$('new1').value});$('passForm').reset();await load();msg('Contraseña cambiada. Se cerraron tus otras sesiones.')});
+submit('mailForm',async()=>{await api('email',{email:$('mail').value,current:$('mailPass').value});$('mailForm').reset();await load();msg('Correo guardado.'+(data.mail?' Ahora confírmalo.':''))});
+$('verifyBtn').onclick=()=>run(async()=>{await api('verify_send',{});msg('Te enviamos un correo a '+data.owner.email+'. Abre el enlace para confirmarlo.')},$('verifyBtn'));
+$('toForgot').onclick=()=>{msg('');$('forgotUser').value=$('user').value;$('forgotForm').hidden=false;$('forgotDone').hidden=true;gate('forgot')};
+for(let b of document.querySelectorAll('.toLogin'))b.onclick=()=>{msg('');gate('login')};
+const leave=async()=>{await api('logout',{});data=null;gate('login')};
+$('out').onclick=()=>run(leave);$('freshOut').onclick=()=>run(async()=>{if(mustChange)await leave();else{resetToken='';gate('login')}});
+$('logo').onerror=()=>$('logo').hidden=true;
+async function boot(){let [kind,token]=location.hash.slice(1).split('=');if(token)history.replaceState(null,'',location.pathname);   // el enlace secreto no queda en el historial
+ if(kind==='restablecer'&&token){resetToken=token;return askFresh(false)}
+ let note='';if(kind==='verificar'&&token)try{await api('verify',{token});note='Correo confirmado. Ya puedes usarlo para recuperar tu contraseña.'}catch(e){note=e.message}
+ try{await load()}catch(e){gate('login');if(e.status!==401)note=note||e.message}msg(note)}
+boot();addEventListener('hashchange',boot);
+setInterval(async()=>{if(!data||!data.bar||$('panel').hidden||document.hidden||busy)return;try{let d=await api('state');if(d.bar){data=d;paint()}}catch(e){if(e.status===401){data=null;gate('login');msg(e.message)}}},15000);
+</script></body></html>

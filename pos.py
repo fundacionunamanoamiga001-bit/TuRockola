@@ -247,7 +247,11 @@ def report(c,start,end,finance):
 # ---- sesión ----
 def pin_hash(c,pin): return hashlib.pbkdf2_hmac('sha256',str(pin).encode(),bytes.fromhex(setting(c,'pos_salt')),100000).hex()
 def current(h,c):
- if h.auth(): return ADMIN
+ if h.auth():
+  o=None if h.admin_session() else h.owner()
+  if not o: return ADMIN
+  if 'pos' in o['perms']: return {**ADMIN,'name':o['name']}
+  return {**ADMIN,'name':o['name'],'role':'propietario','perms':['productos','inventario']}   # solo módulo Productos
  token=h.cookie('pos')
  if not token: return None
  u=one(c,'SELECT u.* FROM pos_sessions s JOIN pos_users u ON u.id=s.user WHERE s.token=? AND s.expires>? AND u.active=1',hashlib.sha256(token.encode()).hexdigest(),int(time.time()))

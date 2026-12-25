@@ -2,14 +2,14 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
 PASSWORD=os.environ.get('ADMIN_PASSWORD','')
 SECURE=os.environ.get('COOKIE_SECURE','0')=='1'
 if len(PASSWORD)<8: raise SystemExit('Configura ADMIN_PASSWORD con al menos 8 caracteres.')
-multibar.init(DB)
+multibar.init(DB); owners.setup()
 def db():
  c=sqlite3.connect(multibar.path(),timeout=15); c.row_factory=sqlite3.Row; return c
 def backup_multibar():
@@ -256,8 +256,24 @@ def page(path):
  for k in (('C',) if path in ('/admin','/player') else ('A',)):
   html=re.sub(r'<!--%s-->.*?<!--/%s-->|/\*%s\*/.*?/\*/%s\*/'%(k,k,k,k),'',html,flags=re.S)
  return html.encode()
+def page_owners(): return (ROOT/'propietarios.html').read_bytes()
 def page_super(): return (ROOT/'super.html').read_bytes()
 def page_parques(): return (ROOT/'parques.html').read_bytes()
+def owner_summary(bar_id,allowed):
+ """Resumen del bar para su propietario: solo lo que sus permisos dejan ver."""
+ out={}; now=int(time.time()); day=(now-18000)//86400*86400+18000
+ with multibar.use(bar_id), db() as c:
+  one=lambda sql,*a:c.execute(sql,a).fetchone()[0] or 0
+  asked="SELECT COUNT(*) FROM requests WHERE status!='rejected' AND mesa NOT IN ('DJ','Barra')"
+  if 'clientes' in allowed: out['clients']={'total':one('SELECT COUNT(*) FROM customers'),'online':one('SELECT COUNT(*) FROM customers WHERE blocked=0 AND seen>?',now-clientes.ONLINE),'credits':one('SELECT SUM(delta) FROM credits')}
+  if 'musica' in allowed:
+   cur=c.execute("SELECT title,artist,mesa FROM requests WHERE id=? AND status='playing'",(setting(c,'current') or 0,)).fetchone()
+   out['music']={'now':clean(cur),'paused':setting(c,'paused')=='1','queue':one("SELECT COUNT(*) FROM requests WHERE status='queued'"),'today':one(asked+' AND created>=?',day)}
+  if 'pos' in allowed:
+   out['pos']={'sales':one("SELECT COUNT(*) FROM pos_sales WHERE status='paid' AND paid_at>=?",day),'money':one('SELECT SUM(amount) FROM pos_payments WHERE created>=?',day),'open':one("SELECT COUNT(*) FROM pos_sales WHERE status='open'"),'cash':bool(pos.open_cash(c))}
+  if 'mensajes' in allowed: out['messages']={'services':one("SELECT COUNT(*) FROM services WHERE status='pending'"),'orders':one("SELECT COUNT(*) FROM orders WHERE status='pending'")}
+  if 'estadisticas' in allowed: out['stats']={'week':one(asked+' AND created>=?',day-6*86400),'total':one(asked),'used':-one('SELECT SUM(delta) FROM credits WHERE request IS NOT NULL'),'top':rows(c,"SELECT title,COUNT(*) AS times FROM requests WHERE status!='rejected' AND mesa NOT IN ('DJ','Barra') AND created>=? GROUP BY video ORDER BY times DESC,MAX(id) DESC LIMIT 3",day-6*86400)}
+ return out
 def library():
  """Llena la música automática de cada bar, de a una búsqueda por turno. La cuota diaria de YouTube se reparte."""
  bars=[b['id'] for b in multibar.all_bars() if b['status']=='active']
@@ -274,25 +290,40 @@ class Handler(BaseHTTPRequestHandler):
  def send(self,status,data,ctype='application/json; charset=utf-8',cookie=None):
   raw=json.dumps(data,ensure_ascii=False).encode() if ctype.startswith('application/json') else data
   if ctype.startswith('text/html') and not getattr(self,'raw_page',False): raw=multibar.render(raw)
-  if cookie and not cookie.startswith('superadmin='): cookie=multibar.cookie_header(cookie)
+  used=getattr(self,'owner_used',None)
+  if used and status==200 and self.command=='POST':
+   self.owner_used=None; owners.log_use(used,urllib.parse.urlparse(self.path).path,getattr(self,'body',{}))
+  cookies=cookie if isinstance(cookie,list) else [cookie] if cookie else []   # una lista ya trae los nombres definitivos
+  if isinstance(cookie,str) and not cookie.startswith('superadmin='): cookies=[multibar.cookie_header(cookie)]
   self.send_response(status); self.send_header('Content-Type',ctype); self.send_header('Content-Length',str(len(raw))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Referrer-Policy','strict-origin-when-cross-origin'); self.send_header('X-Frame-Options','DENY')
-  if cookie: self.send_header('Set-Cookie',cookie)
+  for value in cookies: self.send_header('Set-Cookie',value)
   self.end_headers(); self.wfile.write(raw)
  def ip(self):
   # Detrás del proxy de Railway todas las conexiones llegan desde la misma IP.
   return (ON_RAILWAY and self.headers.get('X-Real-IP')) or self.client_address[0]
  def cookie(self,name):
-  try: return SimpleCookie(self.headers.get('Cookie',''))[name if name=='superadmin' else multibar.cookie_name(name)].value
+  try: return SimpleCookie(self.headers.get('Cookie',''))[name if name in ('superadmin','propietario') else multibar.cookie_name(name)].value
   except Exception: return ''
  def device(self,c):
   token=self.cookie('device')
   return c.execute('SELECT * FROM devices WHERE token=?',(digest(token),)).fetchone() if token else None
- def auth(self):
+ def admin_session(self):
   try:
    token=self.cookie('session')
    if not token: return False
    with db() as c: return bool(c.execute('SELECT 1 FROM sessions WHERE token=? AND expires>?',(token,int(time.time()))).fetchone())
   except (KeyError,ValueError): return False
+ def owner(self):
+  """Propietario con sesión en ESTE bar. Un propietario de otro bar es un desconocido aquí."""
+  if not hasattr(self,'owner_row'): self.owner_row=owners.find(self.cookie('propietario'))
+  o=self.owner_row
+  return o if o and o['bar_id']==multibar.current_id() and not o['must_change'] else None
+ def auth(self):
+  """Administrador del bar, o su propietario si tiene permiso para esta dirección."""
+  if self.admin_session(): return True
+  o=self.owner()
+  if not o or not owners.allowed(o,urllib.parse.urlparse(self.path).path): return False
+  self.owner_used=o; return True
  def limited(self,box,key,most,seconds):
   now=time.time()
   with lock:
@@ -340,6 +371,7 @@ class Handler(BaseHTTPRequestHandler):
   """Decide a qué bar pertenece la solicitud antes de tocar cualquier dato."""
   u=urllib.parse.urlparse(self.path); p=u.path; multibar.enter(1); self.raw_page=False
   if p=='/super' or p.startswith('/api/super/'): return self.super_area(method,p)
+  if p in ('/propietarios','/propietarios/') or p.startswith('/api/owner/'): return self.owner_area(method,p)
   prefix=''; bar_id=1
   m=re.match(r'^/bar/([a-z0-9-]{1,40})(/.*)?$',p)
   if m:
@@ -351,6 +383,9 @@ class Handler(BaseHTTPRequestHandler):
   if bar['status']!='active': return self.send_error_page(503,'Este establecimiento está suspendido. Comunícate con el administrador de la plataforma.',p)
   off=multibar.module_off(bar,p)
   if off: return self.send_error_page(403,'Este módulo no está habilitado en este bar: %s.'%off.lower(),p)
+  # Sin permiso: respuesta clara. (El POS y la entrada de empleados deciden aparte.)
+  if owners.required(p) and not p.startswith('/api/pos/') and self.owner() and not self.admin_session() and not owners.allowed(self.owner(),p):
+   return self.send_error_page(403,'Tu cuenta de propietario no tiene permiso para esta sección.',p)
   if method=='GET' and p=='/logo.jpg':
    logo=multibar.logo()
    if logo: return self.send(200,*logo)
@@ -365,15 +400,48 @@ class Handler(BaseHTTPRequestHandler):
   return self.send(status,('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#0c0818;color:#fff;font:18px system-ui;padding:40px;text-align:center"><p>%s</p>'%text).encode(),'text/html; charset=utf-8')
  def do_GET(self): self.route('GET')
  def do_POST(self): self.route('POST')
+ def owner_area(self,method,p):
+  """Portal para propietarios: aparte del acceso de clientes, de /admin y de /super."""
+  self.raw_page=True; token=self.cookie('propietario'); action=p.rsplit('/',1)[1]
+  if method=='GET':
+   if not p.startswith('/api/'): return self.send(200,page_owners(),'text/html; charset=utf-8')
+   if action!='state': return self.send(404,{'error':'No encontrado'})
+   owner=owners.find(token)
+   if not owner: return self.send(401,{'error':'Ingresa con tu cuenta.','mail':owners.mail_ready()})
+   return self.send(200,owners.state(owner,owner_summary))
+  if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
+  try:
+   n=int(self.headers.get('Content-Length','0'))
+   if n>2000 or n<0: raise ValueError()
+   d=json.loads(self.rfile.read(n)); assert isinstance(d,dict)
+  except Exception: return self.send(400,{'error':'Solicitud inválida'})
+  try: data,fresh,bar_id=owners.post(action,d,token,self.ip())
+  except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+  if fresh is None: return self.send(200,data)
+  if fresh and token and action=='login': owners.close(token)
+  tail='; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d'+('; Secure' if SECURE else '')
+  cookies=['propietario='+fresh+tail%(owners.SESSION if fresh else 0)]
+  if action=='login':
+   # En este navegador manda la cuenta del propietario, no una sesión de administrador anterior.
+   with multibar.use(bar_id):
+    old=self.cookie('session')
+    if old:
+     with db() as c: c.execute('DELETE FROM sessions WHERE token=?',(old,))
+     cookies.append(multibar.cookie_name('session')+'='+tail%0)
+  return self.send(200,data,cookie=cookies)
  def super_area(self,method,p):
   self.raw_page=True
   token=self.cookie('superadmin'); ok=multibar.is_super(token,PASSWORD); secure='; Secure' if SECURE else ''
   if method=='GET':
    if p=='/super': return self.send(200,page_super(),'text/html; charset=utf-8')
    if not ok: return self.send(401,{'error':'Solo el superadministrador.','configured':multibar.configured(PASSWORD)})
-   if p=='/api/super/state': return self.send(200,multibar.overview())
+   if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready()})
+   args=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+   if p=='/api/super/owner_log':
+    who=(args.get('owner') or [''])[0]
+    return self.send(200,{'items':owners.history(int(who)) if re.fullmatch(r'\d{1,9}',who) else []})
    if p=='/api/super/clients':
-    args=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query); bar=(args.get('bar') or [''])[0]
+    bar=(args.get('bar') or [''])[0]
     bar=multibar.get(int(bar)) if re.fullmatch(r'\d{1,6}',bar) else None
     if not bar: return self.send(404,{'error':'Bar no encontrado.'})
     with multibar.use(bar['id']), db() as c: items=clientes.listing(c)['items']
@@ -427,6 +495,7 @@ class Handler(BaseHTTPRequestHandler):
      c.execute('INSERT INTO admin_log(actor,action,phone,detail,created) VALUES(?,?,?,?,?)',('Superadministrador','Agregó créditos' if amount>0 else 'Descontó créditos',phone,'%+d · saldo %d'%(amount,balance(c,phone)),int(time.time())))
     with multibar.platform() as c: multibar.audit(c,bar['id'],'Ajustó créditos','%+d'%amount)
     return self.send(200,{'ok':True})
+   if action.startswith('owner_'): return self.send(200,owners.manage(action,d))
    return self.send(200,multibar.action(action,d,init_bar))
   except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
  def get_bar(self):
@@ -473,7 +542,11 @@ class Handler(BaseHTTPRequestHandler):
      one=lambda sql:c.execute(sql).fetchone()[0]
      data['pendingOrders']=one("SELECT COUNT(*) FROM orders WHERE status='pending'")
      data['pendingServices']=one("SELECT COUNT(*) FROM services WHERE status='pending'")
-     data['dash']={'clients':one('SELECT COUNT(*) FROM customers'),'tables':one("SELECT COUNT(DISTINCT mesa) FROM customers WHERE mesa!=''")}
+     owner=None if self.admin_session() else self.owner()
+     if owner: data['owner']={'name':owner['name'],'perms':owner['perms']}
+     see=lambda perm:not owner or perm in owner['perms']
+     if not see('mensajes'): data['pendingOrders']=data['pendingServices']=None
+     data['dash']={'clients':None,'tables':None} if not see('clientes') else {'clients':one('SELECT COUNT(*) FROM customers'),'tables':one("SELECT COUNT(DISTINCT mesa) FROM customers WHERE mesa!=''")}
    return self.send(200,data)
   if p.startswith('/api/chat/'):
    with db() as c: result=chat.get(self,c,p)
@@ -577,7 +650,7 @@ class Handler(BaseHTTPRequestHandler):
   try:
    n=int(self.headers.get('Content-Length','0'))
    if n>8192 or n<0: raise ValueError()
-   d=json.loads(self.rfile.read(n)); assert isinstance(d,dict)
+   d=json.loads(self.rfile.read(n)); assert isinstance(d,dict); self.body=d
   except Exception: return self.send(400,{'error':'Solicitud inválida'})
   if p.startswith('/api/') and clientes.needed(p,d):
    with db() as c: reason=clientes.denied(c,self.device(c),p,d)
@@ -763,7 +836,9 @@ class Handler(BaseHTTPRequestHandler):
   with db() as c:
    c.execute('BEGIN IMMEDIATE')
    if p=='/api/logout':
-    c.execute('DELETE FROM sessions WHERE token=?',(self.cookie('session'),)); return self.send(200,{'ok':True},cookie='session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict')
+    c.execute('DELETE FROM sessions WHERE token=?',(self.cookie('session'),))
+    if self.owner(): owners.close(self.cookie('propietario'))
+    return self.send(200,{'ok':True},cookie='session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict')
    if p=='/api/settings':
     for key in ('autodj','show_next'):
      if key in d: setval(c,key,'1' if d[key] else '0')

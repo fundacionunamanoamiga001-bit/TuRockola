@@ -98,4 +98,15 @@ sigue sonando lo guardado y, si no hay nada, la lista del DJ. Un video automáti
 - Panel del propietario: `/super` (variables `SUPERADMIN_PASSWORD`, mínimo 10 caracteres y distinta de `ADMIN_PASSWORD`; `SUPERADMIN_USER` es opcional, por defecto `superadmin`).
 - Cada bar: `/bar/<enlace>` (clientes), `/bar/<enlace>/admin`, `/bar/<enlace>/tv`, `/bar/<enlace>/pos`. Los enlaces sin `/bar/` siguen siendo del primer bar (`/bar/nebula`).
 - Datos: el primer bar conserva `rockola.db`; cada bar nuevo tiene `bares/<id>/rockola.db`; los bares y sus administradores están en `plataforma.db`. Copias diarias en `backups/` de cada bar y en `backups-plataforma/`. Antes de la conversión se crea `rockola.db.antes-multibar.bak`.
+## Portal para propietarios (`/propietarios`)
+
+Botón **SOY PROPIETARIO DE UN BAR** en la pantalla inicial. Las cuentas las crea el superadministrador en `/super` → **Propietarios**: establecimiento, permisos, contraseña temporal, suspender, activar y ver actividad. Al primer ingreso el propietario crea su propia contraseña.
+
+- El bar sale siempre de la cuenta (`owners.bar_id` en `plataforma.db`), nunca del navegador. Cada solicitud valida sesión, bar y permiso (`owners.py`, `RULES`); una dirección administrativa nueva queda cerrada para propietarios hasta agregarla ahí.
+- La base impide cuentas sin bar, sesiones de un bar ajeno y roles distintos de `propietario`, y cierra las sesiones al suspender, reasignar o cambiar la contraseña.
+- Las sesiones duran 12 horas. Diez intentos fallidos por cuenta en 15 minutos la pausan.
+- **Recuperación por correo**: requiere en Railway `BREVO_API_KEY` (clave API de Brevo) y `MAIL_FROM` (remitente verificado en Brevo). Se usa HTTPS porque Railway bloquea SMTP en los planes básicos. Los enlaces usan el dominio de Railway; con dominio propio agrega `PUBLIC_URL=https://tudominio`. Solo se envía a correos que el propietario ya confirmó.
+
+## Notas de la plataforma
+
 - La clave de YouTube y su cuota diaria son compartidas por todos los bares.

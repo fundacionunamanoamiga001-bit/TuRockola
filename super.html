@@ -16,7 +16,7 @@ label{font-size:14px;color:#c4bfe0}label input[type=checkbox]{width:22px;height:
 <header><h1>👑 SUPERADMINISTRADOR</h1><span><a class="btn" href="/admin">← Mi bar</a> <button class="alt" id="out" hidden>Salir</button></span></header>
 <section id="login" class="card" hidden><h2>Acceso del propietario de la plataforma</h2><p class="muted" id="setup" hidden>Todavía no está activado. En Railway, abre el servicio TuRockola → Variables y agrega SUPERADMIN_PASSWORD (mínimo 10 caracteres, distinta de ADMIN_PASSWORD).</p>
 <form id="loginForm"><input id="user" placeholder="Usuario" value="superadmin" autocapitalize="none" autocomplete="username" required><input id="pass" type="password" placeholder="Contraseña" autocomplete="current-password" required><button class="big">Entrar</button></form></section>
-<section id="home" hidden><div class="stats card" id="totals"></div><button class="big" id="new">➕ CREAR NUEVO BAR</button><div class="card"><h2>Establecimientos</h2><div id="bars"></div></div><div class="card"><h2>Registro de cambios</h2><div id="audit"></div></div></section>
+<section id="home" hidden><div class="stats card" id="totals"></div><button class="big" id="new">➕ CREAR NUEVO BAR</button><div class="card"><h2>Establecimientos</h2><div id="bars"></div></div><div class="card"><h2>🏪 Propietarios</h2><p class="muted">Cuentas del portal <b>/propietarios</b>. Cada una abre solo el bar que le asignes.</p><p class="muted" id="mailNote" hidden>⚠️ La recuperación por correo está apagada: faltan las variables BREVO_API_KEY y MAIL_FROM en Railway. Mientras tanto, restablece las contraseñas desde aquí.</p><button class="big" id="newOwner">➕ CREAR PROPIETARIO</button><div id="owners"></div></div><div class="card"><h2>Registro de cambios</h2><div id="audit"></div></div></section>
 <section id="edit" class="card" hidden><button class="alt back" type="button">← Volver</button><h2 id="editTitle"></h2><form id="barForm">
  <label>Nombre del bar<input name="name" maxlength="40" required></label>
  <label id="slugBox">Enlace (opcional): /bar/…<input name="slug" maxlength="30" autocapitalize="none" placeholder="se crea con el nombre"></label>
@@ -30,6 +30,12 @@ label{font-size:14px;color:#c4bfe0}label input[type=checkbox]{width:22px;height:
  <div class="card"><h2>Administradores</h2><div id="admins"></div><h2>Agregar administrador</h2><form id="adminForm"><input name="admin_name" placeholder="Nombre" required><input name="username" placeholder="Usuario" autocapitalize="none" autocomplete="off" required><input name="password" placeholder="Contraseña inicial (mínimo 8)" minlength="8" autocomplete="off" required><button>Crear administrador</button></form></div>
  <div class="card"><h2>Módulos</h2><div id="modules"></div></div>
  <div class="card"><h2>Clientes y créditos</h2><button class="alt" id="loadClients" type="button">Ver clientes de este bar</button><input id="find" placeholder="Buscar por nombre o celular" hidden><div id="clients"></div></div></section>
+<section id="owner" hidden><div class="card"><button class="alt back" type="button">← Volver</button><h2 id="ownerTitle"></h2><p class="muted" id="ownerInfo"></p><div class="acts" id="ownerActs"></div>
+ <form id="ownerForm"><label>Nombre completo<input name="name" maxlength="50" required></label><label>Establecimiento<select name="bar" required></select></label><label>Usuario<input name="username" maxlength="30" autocapitalize="none" autocomplete="off" required></label><label>Correo electrónico (para recuperar la contraseña)<input name="email" type="email" maxlength="80" autocomplete="off"></label>
+ <h2>Permisos</h2><div id="ownerPerms"></div>
+ <div id="ownerPassBox"><label>Contraseña temporal (mínimo 10; la cambia al ingresar)<input name="password" type="password" minlength="10" maxlength="100" autocomplete="new-password"></label><label><input type="checkbox" id="seeNew">Mostrar lo que escribo</label></div><button class="big">Guardar</button></form></div>
+ <div id="ownerMore"><div class="card"><h2>🔑 Restablecer contraseña</h2><p class="muted">Se cierran sus sesiones y deberá crear una clave propia al ingresar.</p><form id="ownerPass"><input name="password" type="password" minlength="10" maxlength="100" autocomplete="new-password" placeholder="Nueva contraseña temporal (mínimo 10)" required><label><input type="checkbox" id="seePass">Mostrar lo que escribo</label><button>Restablecer</button></form></div>
+ <div class="card"><h2>📜 Actividad</h2><div id="ownerLog"></div></div></div></section>
 </main><div id="msg" role="status" hidden></div>
 <script>
 const $=id=>document.getElementById(id),el=(t,c,x)=>{let e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
@@ -38,15 +44,34 @@ let data=null,current=0,editing=0,clients=[],timer;
 function msg(t){$('msg').textContent=t;$('msg').hidden=!t;clearTimeout(timer);timer=setTimeout(()=>$('msg').hidden=true,5000)}
 async function api(path,body){let r=await fetch('/api/super/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined),j=await r.json().catch(()=>({error:'Sin respuesta del servidor.'}));if(!r.ok){let e=Error(j.error||'Error');e.status=r.status;e.data=j;throw e}return j}
 async function run(f){try{await f()}catch(e){if(e.status===401){show('login')}msg(e.message)}}
-function show(v){for(let s of ['login','home','edit','bar'])$(s).hidden=s!==v;$('out').hidden=v==='login';scrollTo(0,0)}
+function show(v){for(let s of ['login','home','edit','bar','owner'])$(s).hidden=s!==v;$('out').hidden=v==='login';scrollTo(0,0)}
 const stat=(k,v)=>{let d=el('div','',k);d.prepend(el('b','',v));return d};
 const money=n=>'$'+Number(n).toLocaleString('es-CO');
 const when=t=>t?new Date(t*1000).toLocaleString('es-CO',{timeZone:'America/Bogota',dateStyle:'medium',timeStyle:'short'}):'sin actividad';
 const link=(text,href)=>{let a=el('a','btn',text);a.href=href;a.target='_blank';a.rel='noopener';return a};
-async function load(){data=await api('state');let t=data.totals;
+async function load(){data=await api('state');paintOwners();let t=data.totals;
  $('totals').replaceChildren(stat('Establecimientos',t.bars),stat('Bares activos',t.active),stat('Bares suspendidos',t.suspended),stat('Clientes totales',t.clients),stat('Canciones hoy',t.songs_today),stat('Canciones en total',t.songs),stat('Ventas POS hoy',t.sales_today),stat('Recaudo POS hoy',money(t.money_today)));
  $('bars').replaceChildren(...data.bars.map(b=>{let d=el('div','row');d.append(el('b','',b.name+' '),el('span','badge'+(b.status==='active'?'':' off'),b.status==='active'?'Activo':'Suspendido'),el('div','muted','/bar/'+b.slug+(b.city?' · '+b.city:'')),el('div','muted','Clientes: '+b.stats.clients+' · Canciones hoy: '+b.stats.songs_today+' · Ventas hoy: '+b.stats.sales_today+' · Última actividad: '+when(b.stats.last)));let a=el('div','acts');a.append(btn('⚙️ Administrar',()=>openBar(b.id),''));d.append(a);return d}));
  $('audit').replaceChildren(...data.audit.map(x=>el('p','muted',when(x.created)+' · '+(x.bar||'')+' · '+x.action+(x.detail?': '+x.detail:''))))}
+// ---- Propietarios ----
+let ownerNow=0;
+const ownerOf=()=>data.owners.find(o=>o.id===ownerNow),barName=id=>(data.bars.find(b=>b.id===id)||{}).name||'';
+function paintOwners(){$('mailNote').hidden=data.mail;$('owners').replaceChildren(...(data.owners.length?data.owners.map(o=>{let d=el('div','row');d.append(el('b','',o.name+' '),el('span','badge'+(o.active?'':' off'),o.active?'Activo':'Suspendido'),el('div','muted',barName(o.bar_id)+' · Usuario: '+o.username+' · Último ingreso: '+(o.last_login?when(o.last_login):'nunca')));let a=el('div','acts');a.append(btn('⚙️ Administrar',()=>openOwner(o.id)));d.append(a);return d}):[el('p','muted','Todavía no hay propietarios.')]))}
+async function openOwner(id){ownerNow=id;let o=ownerOf(),f=$('ownerForm');f.reset();$('seeNew').onchange();$('ownerPass').reset();$('ownerPass').elements.password.type='password';show('owner');
+ $('ownerTitle').textContent=o?o.name:'Crear propietario';$('ownerMore').hidden=!o;$('ownerPassBox').hidden=!!o;f.elements.password.required=!o;
+ f.elements.bar.replaceChildren(...data.bars.map(b=>{let x=el('option','',b.name);x.value=b.id;return x}));
+ $('ownerPerms').replaceChildren(...Object.entries(data.owner_perms).map(([k,t])=>{let l=el('label','row'),c=el('input');l.style.display='block';c.type='checkbox';c.value=k;c.checked=!o||o.perms.includes(k);l.append(c,t);return l}));
+ $('ownerActs').replaceChildren();$('ownerInfo').textContent=o?(o.active?'Activo':'Suspendido')+' · Creado '+when(o.created)+(o.email?' · Correo '+(o.email_verified?'verificado':'sin verificar'):' · Sin correo')+(o.must_change?' · Aún no crea su clave propia':''):'Entrará en '+location.origin+'/propietarios';
+ if(!o)return;f.elements.bar.value=o.bar_id;for(let n of ['name','username','email'])f.elements[n].value=o[n];
+ $('ownerActs').append(btn(o.active?'⛔ Suspender acceso':'✅ Activar cuenta',async()=>{if(o.active&&!confirm('¿Suspender a '+o.name+'? Se cierran sus sesiones de inmediato.'))return;await api('owner_active',{owner:o.id,active:!o.active});await load();await openOwner(o.id);msg('✅ Guardado.')},o.active?'red':''));
+ $('ownerLog').replaceChildren();let r=await api('owner_log?owner='+o.id);if(ownerNow!==id)return;$('ownerLog').replaceChildren(...(r.items.length?r.items.map(x=>el('p','muted',when(x.created)+' · '+(x.bar||'')+' · '+x.action+(x.detail?': '+x.detail:''))):[el('p','muted','Sin actividad todavía.')]))}
+$('newOwner').onclick=()=>run(()=>openOwner(0));
+$('ownerForm').onsubmit=e=>{e.preventDefault();run(async()=>{let o=ownerOf(),v=Object.fromEntries(new FormData($('ownerForm'))),body={bar:Number(v.bar),name:v.name,username:v.username,email:v.email,perms:[...$('ownerPerms').querySelectorAll('input:checked')].map(c=>c.value)};
+ if(o){if(body.bar!==o.bar_id&&!confirm('¿Pasar a '+o.name+' de '+barName(o.bar_id)+' a '+barName(body.bar)+'? Perderá el acceso al bar anterior.'))return;await api('owner_update',{owner:o.id,...body});await load();await openOwner(o.id);msg('✅ Cambios guardados.')}
+ else{await api('owner_create',{...body,password:v.password});$('ownerForm').reset();await load();show('home');msg('✅ Propietario creado. Entrégale su usuario y la contraseña temporal.')}})};
+$('ownerPass').onsubmit=e=>{e.preventDefault();run(async()=>{await api('owner_password',{owner:ownerNow,password:$('ownerPass').elements.password.value});await load();await openOwner(ownerNow);msg('✅ Contraseña restablecida.')})};
+$('seeNew').onchange=()=>{$('ownerForm').elements.password.type=$('seeNew').checked?'text':'password'};
+$('seePass').onchange=()=>{$('ownerPass').elements.password.type=$('seePass').checked?'text':'password'};
 const barOf=()=>data.bars.find(b=>b.id===current);
 function openBar(id){if(current!==id){clients=[];$('clients').replaceChildren();$('find').hidden=true;$('find').value='';$('adminForm').reset()}current=id;let b=barOf();show('bar');paintBar()}
 function paintBar(){let b=barOf(),s=b.stats,base='/bar/'+b.slug;

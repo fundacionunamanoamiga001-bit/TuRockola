@@ -191,7 +191,7 @@ async function empleados(){let r=await api('users'),after=async()=>{me=await api
 
 $('loginForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('login',{password:$('pass').value});$('pass').value='';msg('');await start()})};
 $('out').onclick=()=>run(async()=>{await api('logout',{});me=null;showLogin()});
-async function start(){try{me=await api('me')}catch(e){showLogin();return}view='home';await render()}
+async function start(){try{me=await api('me')}catch(e){showLogin();return}view=location.hash==='#productos'&&can('productos')?'productos':'home';await render()}
 setInterval(()=>{if(me&&$('modal').hidden&&['mesas','pedidos','caja'].includes(view))run(async()=>{await ({mesas,pedidos,caja})[view]()})},4000);
 run(start);
 </script></body></html>
