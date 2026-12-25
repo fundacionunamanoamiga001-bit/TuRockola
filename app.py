@@ -1,3 +1,4 @@
+import unicodedata
 import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urllib.parse, threading
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
@@ -25,12 +26,24 @@ def backup_pos():
   if c.execute("SELECT 1 FROM sqlite_master WHERE name='pos_sales'").fetchone() or not c.execute("SELECT 1 FROM sqlite_master WHERE name='orders'").fetchone(): return
   copy=sqlite3.connect(DB+'.antes-pos.bak'); c.backup(copy); copy.close()
 backup_pos()
+def backup_accounts():
+ # Copia única antes de agregar correo y contraseña.
+ if not os.path.exists(DB) or os.path.exists(DB+'.antes-claves.bak'): return
+ with db() as c:
+  columns=[r['name'] for r in c.execute('PRAGMA table_info(customers)')]
+  if not columns or 'password' in columns: return
+  copy=sqlite3.connect(DB+'.antes-claves.bak'); c.backup(copy); copy.close()
+backup_accounts()
 with db() as c:
  c.executescript('''CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY AUTOINCREMENT,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,mesa TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,expires INTEGER); CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE IF NOT EXISTS blocked(video TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS customers(phone TEXT PRIMARY KEY,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY AUTOINCREMENT,token TEXT UNIQUE NOT NULL,phone TEXT NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS credits(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT NOT NULL,delta INTEGER NOT NULL,reason TEXT NOT NULL,request INTEGER,created INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS favorites(phone TEXT NOT NULL,video TEXT NOT NULL,title TEXT NOT NULL,thumb TEXT NOT NULL,PRIMARY KEY(phone,video)); CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT,mesa TEXT NOT NULL,items TEXT NOT NULL,status TEXT NOT NULL,origin TEXT NOT NULL,phone TEXT,created INTEGER NOT NULL,accepted INTEGER,closed INTEGER); CREATE TABLE IF NOT EXISTS services(id INTEGER PRIMARY KEY AUTOINCREMENT,mesa TEXT NOT NULL,status TEXT NOT NULL,phone TEXT,created INTEGER NOT NULL,closed INTEGER); CREATE TABLE IF NOT EXISTS tables(mesa TEXT PRIMARY KEY,last_order INTEGER NOT NULL);''')
  # Bases creadas antes de los créditos: se agrega la columna sin borrar datos.
  if 'phone' not in [r['name'] for r in c.execute('PRAGMA table_info(requests)')]: c.execute('ALTER TABLE requests ADD COLUMN phone TEXT')
- for table,column,kind in (('customers','name',"TEXT NOT NULL DEFAULT ''"),('customers','blocked','INTEGER NOT NULL DEFAULT 0'),('devices','active','INTEGER NOT NULL DEFAULT 1'),('customers','mesa',"TEXT NOT NULL DEFAULT ''"),('services','kind',"TEXT NOT NULL DEFAULT 'servicio'"),('services','message',"TEXT NOT NULL DEFAULT ''"),('requests','seconds','INTEGER NOT NULL DEFAULT 0'),('requests','started','INTEGER NOT NULL DEFAULT 0')):
+ for table,column,kind in (('customers','name',"TEXT NOT NULL DEFAULT ''"),('customers','blocked','INTEGER NOT NULL DEFAULT 0'),('devices','active','INTEGER NOT NULL DEFAULT 1'),('customers','mesa',"TEXT NOT NULL DEFAULT ''"),('services','kind',"TEXT NOT NULL DEFAULT 'servicio'"),('services','message',"TEXT NOT NULL DEFAULT ''"),('requests','seconds','INTEGER NOT NULL DEFAULT 0'),('requests','started','INTEGER NOT NULL DEFAULT 0'),('customers','email',"TEXT NOT NULL DEFAULT ''"),('customers','password',"TEXT NOT NULL DEFAULT ''")):
   if column not in [r['name'] for r in c.execute('PRAGMA table_info(%s)'%table)]: c.execute('ALTER TABLE %s ADD COLUMN %s %s'%(table,column,kind))
+ c.execute("CREATE UNIQUE INDEX IF NOT EXISTS customers_email ON customers(email) WHERE email!=''")
+ # Ya no existe la aprobación: las solicitudes sin verificar se descartan (esas personas entran con su contraseña).
+ c.execute("DELETE FROM devices WHERE status!='ok'")
+ c.execute('UPDATE devices SET active=0 WHERE phone IN (SELECT phone FROM customers WHERE blocked=1)')
  c.execute("INSERT OR IGNORE INTO settings VALUES('cost','1')")
  c.execute("INSERT OR IGNORE INTO settings VALUES('contact','')")
  c.execute("INSERT OR IGNORE INTO settings VALUES('paused','0')")
@@ -58,6 +71,20 @@ def phone_number(v):
  if len(n)==10 and n.startswith('3'): n='57'+n  # celular colombiano sin indicativo
  return n if 11<=len(n)<=15 else ''
 def digest(token): return hashlib.sha256(token.encode()).hexdigest()
+def email_address(v):
+ v=str(v or '').strip().lower()
+ return v if len(v)<=120 and re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s.]{2,}',v) else ''
+def valid_password(v): return isinstance(v,str) and 6<=len(v)<=100
+def hash_password(v,salt=None):
+ salt=salt or secrets.token_bytes(16)
+ return salt.hex()+'$'+hashlib.pbkdf2_hmac('sha256',v.encode(),salt,200000).hex()
+def check_password(v,stored):
+ if not stored or not isinstance(v,str): return False
+ return secrets.compare_digest(hash_password(v,bytes.fromhex(stored.split('$')[0])),stored)
+def same_name(a,b):
+ plain=lambda v:''.join(x for x in unicodedata.normalize('NFD',' '.join(v.split()).casefold()) if not unicodedata.combining(x))
+ return plain(a)==plain(b)
+BLOCKED='Tu cuenta está bloqueada. Habla con el administrador.'
 def balance(c,phone): return c.execute('SELECT COALESCE(SUM(delta),0) FROM credits WHERE phone=?',(phone,)).fetchone()[0]
 def movement(c,phone,delta,reason,request=None):
  c.execute('INSERT INTO credits(phone,delta,reason,request,created) VALUES(?,?,?,?,?)',(phone,delta,reason,request,int(time.time())))
@@ -225,6 +252,73 @@ class Handler(BaseHTTPRequestHandler):
    ck=SimpleCookie(self.headers.get('Cookie','')); token=ck['session'].value
    with db() as c: return bool(c.execute('SELECT 1 FROM sessions WHERE token=? AND expires>?',(token,int(time.time()))).fetchone())
   except (KeyError,ValueError): return False
+ def limited(self,box,key,most,seconds):
+  now=time.time()
+  with lock:
+   found=[t for t in box.get(key,[]) if now-t<seconds]; box[key]=found
+   return len(found)>=most
+ def session(self,c,phone,token):
+  old=self.device(c)
+  if old: c.execute('DELETE FROM devices WHERE id=?',(old['id'],))
+  c.execute("INSERT INTO devices(token,phone,status,created) VALUES(?,?,'ok',?)",(digest(token),phone,int(time.time())))
+ def welcome(self,token):
+  return self.send(200,{'ok':True,'status':'ok'},cookie='device='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+str(DEVICE_AGE)+('; Secure' if SECURE else ''))
+ def account(self,p,d):
+  """Registro e inicio de sesión de clientes. El acceso es inmediato: nadie necesita aprobación."""
+  ip=self.ip(); token=secrets.token_urlsafe(32); password=d.get('password'); mesa=table(d.get('mesa',''))
+  if not mesa: return self.send(400,{'error':'Escribe tu número de mesa.'})
+  if p=='/api/register':
+   phone=phone_number(d.get('phone','')); name=full_name(d.get('name','')); email=email_address(d.get('email'))
+   if not name: return self.send(400,{'error':'Escribe tu nombre completo.'})
+   if not phone: return self.send(400,{'error':'Escribe un número de celular válido, por ejemplo 300 123 4567.'})
+   if not email: return self.send(400,{'error':'Escribe un correo válido.'})
+   if not valid_password(password): return self.send(400,{'error':'La contraseña debe tener al menos 6 caracteres.'})
+   if self.limited(signups,ip,60,600): return self.send(429,{'error':'Demasiados intentos. Espera unos minutos.'})
+   with lock: signups.setdefault(ip,[]).append(time.time())
+   secret=hash_password(password)
+   with db() as c:
+    c.execute('BEGIN IMMEDIATE')
+    user=c.execute('SELECT name,password,blocked FROM customers WHERE phone=?',(phone,)).fetchone()
+    if user and user['blocked']: return self.send(403,{'error':BLOCKED})
+    if user and user['password']: return self.send(409,{'error':'Ese celular ya tiene cuenta. Toca "Ya tengo cuenta".'})
+    if c.execute('SELECT 1 FROM customers WHERE email=? AND phone!=?',(email,phone)).fetchone(): return self.send(409,{'error':'Ese correo ya tiene cuenta. Toca "Ya tengo cuenta".'})
+    if not user: c.execute('INSERT INTO customers(phone,created,name,mesa,email,password) VALUES(?,?,?,?,?,?)',(phone,int(time.time()),name,mesa,email,secret))
+    else:
+     # Cuenta anterior sin contraseña: la completa su dueño (mismo celular ya vinculado o mismo nombre).
+     old=self.device(c)
+     if not (old and old['phone']==phone) and user['name'] and not same_name(user['name'],name): return self.send(409,{'error':'Ese celular ya está registrado con otro nombre. Escribe el nombre que usaste o pide ayuda en la barra.'})
+     c.execute("UPDATE customers SET name=CASE WHEN name='' THEN ? ELSE name END,mesa=?,email=?,password=? WHERE phone=?",(name,mesa,email,secret,phone))
+    self.session(c,phone,token)
+   return self.welcome(token)
+  who=str(d.get('user','')).strip().lower()[:120]
+  if self.limited(attempts,(ip,who),10,300) or self.limited(attempts,('clientes',ip),120,300): return self.send(429,{'error':'Demasiados intentos. Espera cinco minutos.'})
+  with db() as c:
+   c.execute('BEGIN IMMEDIATE')
+   key=email_address(who) if '@' in who else phone_number(who)
+   user=c.execute('SELECT phone,password,blocked FROM customers WHERE %s=?'%('email' if '@' in who else 'phone'),(key,)).fetchone() if key else None
+   if user and not user['password']:
+    return self.send(403 if user['blocked'] else 409,{'error':BLOCKED if user['blocked'] else 'Tu cuenta aún no tiene contraseña. Toca "Crear cuenta" y usa el mismo celular y nombre.'})
+   if not user or not check_password(password,user['password']):
+    with lock:
+     for k in ((ip,who),('clientes',ip)): attempts.setdefault(k,[]).append(time.time())
+    return self.send(403,{'error':'Correo, celular o contraseña incorrectos.'})
+   if user['blocked']: return self.send(403,{'error':BLOCKED})
+   c.execute('UPDATE customers SET mesa=? WHERE phone=?',(mesa,user['phone']))
+   self.session(c,user['phone'],token)
+  return self.welcome(token)
+ def set_password(self,d):
+  email=email_address(d.get('email')); password=d.get('password')
+  if not email: return self.send(400,{'error':'Escribe un correo válido.'})
+  if not valid_password(password): return self.send(400,{'error':'La contraseña debe tener al menos 6 caracteres.'})
+  secret=hash_password(password)
+  with db() as c:
+   c.execute('BEGIN IMMEDIATE')
+   dev=self.device(c)
+   if not dev or not dev['active']: return self.send(401,{'error':'Inicia sesión.'})
+   if c.execute('SELECT 1 FROM customers WHERE email=? AND phone!=?',(email,dev['phone'])).fetchone(): return self.send(409,{'error':'Ese correo ya tiene otra cuenta.'})
+   # Solo para cuentas que todavía no tienen contraseña.
+   if not c.execute("UPDATE customers SET email=?,password=? WHERE phone=? AND password=''",(email,secret,dev['phone'])).rowcount: return self.send(409,{'error':'Tu cuenta ya tiene contraseña.'})
+  return self.send(200,{'ok':True})
  def tv_events(self):
   if not tv_slots.acquire(blocking=False): return self.send(503,{'error':'Demasiadas pantallas conectadas.'})
   try:
@@ -269,8 +363,8 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c:
     d=self.device(c); me=None
     if d and d['active']:
-     u=c.execute('SELECT name,blocked,mesa FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
-     me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'credits':balance(c,d['phone']) if ok else None}
+     u=c.execute('SELECT name,blocked,mesa,password FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
+     me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'has_password':bool(u['password']),'credits':balance(c,d['phone']) if ok else None}
     queue=rows(c,"SELECT id,video,title,artist,thumb,mesa,genre,status,priority FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER)
     data={'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
@@ -278,7 +372,6 @@ class Handler(BaseHTTPRequestHandler):
      data['pendingOrders']=one("SELECT COUNT(*) FROM orders WHERE status='pending'")
      data['pendingServices']=one("SELECT COUNT(*) FROM services WHERE status='pending'")
      data['dash']={'clients':one('SELECT COUNT(*) FROM customers'),'tables':one("SELECT COUNT(DISTINCT mesa) FROM customers WHERE mesa!=''")}
-    if admin: data['waiting']=rows(c,"SELECT d.id,d.phone,u.name FROM devices d JOIN customers u ON u.phone=d.phone WHERE d.status='pending' ORDER BY d.id")
    return self.send(200,data)
   if p.startswith('/api/chat/'):
    with db() as c: result=chat.get(self,c,p)
@@ -342,7 +435,7 @@ class Handler(BaseHTTPRequestHandler):
   if p.startswith('/api/admin/'):
    if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
    with db() as c:
-    if p=='/api/admin/clients': data={'items':rows(c,'SELECT phone,name,blocked,mesa,(SELECT COALESCE(SUM(delta),0) FROM credits m WHERE m.phone=u.phone) AS credits FROM customers u ORDER BY name COLLATE NOCASE,phone')}
+    if p=='/api/admin/clients': data={'items':rows(c,'SELECT phone,name,email,blocked,mesa,(SELECT COALESCE(SUM(delta),0) FROM credits m WHERE m.phone=u.phone) AS credits FROM customers u ORDER BY name COLLATE NOCASE,phone')}
     elif p=='/api/admin/orders': data={'orders':orders(c),'services':rows(c,"SELECT s.*,u.name FROM services s LEFT JOIN customers u ON u.phone=s.phone ORDER BY s.id DESC LIMIT 100")}
     elif p=='/api/admin/history': data={'items':rows(c,'SELECT m.delta,m.reason,m.created,m.phone,u.name,r.title FROM credits m JOIN customers u ON u.phone=m.phone LEFT JOIN requests r ON r.id=m.request ORDER BY m.id DESC LIMIT 200')}
     elif p=='/api/admin/stats':
@@ -450,43 +543,13 @@ class Handler(BaseHTTPRequestHandler):
   if p.startswith('/api/party/'):
    with db() as c: result=party.post(self,c,p,d)
    return self.send(*result)
-  if p in ('/api/access','/api/register','/api/enter'):
-   # access: botón único; registra si el número es nuevo, si no, entra.
-   register=p=='/api/register'
-   phone=phone_number(d.get('phone','')); name=full_name(d.get('name',''))
-   if not phone: return self.send(400,{'error':'Escribe un número de celular válido, por ejemplo 300 123 4567.'})
-   mesa=table(d.get('mesa',''))
-   if register and not name: return self.send(400,{'error':'Escribe tu nombre completo.'})
-   if not mesa: return self.send(400,{'error':'Escribe tu número de mesa.'})
-   ip=self.ip(); now=time.time()
-   with lock:
-    a=[t for t in signups.get(ip,[]) if now-t<600]; signups[ip]=a
-    if len(a)>=60: return self.send(429,{'error':'Demasiados intentos. Espera unos minutos.'})
-    a.append(now)
-   token=secrets.token_urlsafe(32)
-   with db() as c:
-    c.execute('BEGIN IMMEDIATE')
-    old=self.device(c)
-    user=c.execute('SELECT name FROM customers WHERE phone=?',(phone,)).fetchone()
-    if not user and p=='/api/enter': return self.send(404,{'error':'Ese número no está registrado.'})
-    if not user and not name: return self.send(400,{'error':'Es tu primera vez: escribe también tu nombre.'})
-    if user and old and old['phone']==phone:
-     # Este celular ya estaba vinculado: vuelve a entrar sin aprobación.
-     c.execute('UPDATE devices SET active=1 WHERE id=?',(old['id'],))
-     if name and old['status']=='ok' and not user['name']: c.execute('UPDATE customers SET name=? WHERE phone=?',(name,phone))
-     if old['status']=='ok': c.execute('UPDATE customers SET mesa=? WHERE phone=?',(mesa,phone))
-     return self.send(200,{'ok':True,'status':old['status']})
-    if user and c.execute("SELECT count(*) FROM devices WHERE phone=? AND status='pending'",(phone,)).fetchone()[0]>=3: return self.send(429,{'error':'Este número ya tiene solicitudes en espera. Habla con el administrador.'})
-    if old: c.execute('DELETE FROM devices WHERE id=?',(old['id'],))
-    if not user: c.execute('INSERT INTO customers(phone,created,name,mesa) VALUES(?,?,?,?)',(phone,int(now),name,mesa))
-    status='pending' if user else 'ok'
-    c.execute('INSERT INTO devices(token,phone,status,created) VALUES(?,?,?,?)',(digest(token),phone,status,int(now)))
-   return self.send(200,{'ok':True,'status':status},cookie='device='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+str(DEVICE_AGE)+('; Secure' if SECURE else ''))
+  if p in ('/api/register','/api/enter'): return self.account(p,d)
+  if p=='/api/my/password': return self.set_password(d)
   if p=='/api/leave':
    with db() as c:
     old=self.device(c)
-    if old: c.execute('UPDATE devices SET active=0 WHERE id=?',(old['id'],))
-   return self.send(200,{'ok':True})
+    if old: c.execute('DELETE FROM devices WHERE id=?',(old['id'],))
+   return self.send(200,{'ok':True},cookie='device=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'+('; Secure' if SECURE else ''))
   if p in ('/api/repeat','/api/service','/api/my/mesa'):
    now=int(time.time())
    with db() as c:
@@ -545,7 +608,7 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c:
     dev=self.device(c)
     if not dev or not dev['active']: return self.send(401,{'error':'Regístrate o ingresa con tu número.'})
-    if dev['status']!='ok': return self.send(403,{'error':'El administrador aún no ha aprobado este celular.'})
+    if dev['status']!='ok': return self.send(403,{'error':'Vuelve a iniciar sesión.'})
     if c.execute('SELECT blocked FROM customers WHERE phone=?',(dev['phone'],)).fetchone()[0]: return self.send(403,{'error':'Tu cuenta está bloqueada. Habla con el administrador.'})
     mesa=c.execute('SELECT mesa FROM customers WHERE phone=?',(dev['phone'],)).fetchone()[0]
     if not mesa: return self.send(400,{'error':'Primero indica tu número de mesa.'})
@@ -631,6 +694,8 @@ class Handler(BaseHTTPRequestHandler):
     phone=phone_number(d.get('phone',''))
     if not c.execute('UPDATE customers SET blocked=? WHERE phone=?',(1 if d.get('blocked') else 0,phone)).rowcount: return self.send(404,{'error':'Cliente no encontrado.'})
     if d.get('blocked'):
+     # Cierra sus sesiones de inmediato.
+     c.execute('UPDATE devices SET active=0 WHERE phone=?',(phone,))
      refund(c,'phone',phone); c.execute("UPDATE requests SET status='rejected' WHERE phone=? AND status IN ('pending','queued')",(phone,))
    elif p=='/api/credits':
     phone=phone_number(d.get('phone','')); amount=d.get('amount')
@@ -638,12 +703,10 @@ class Handler(BaseHTTPRequestHandler):
     if not c.execute('SELECT 1 FROM customers WHERE phone=?',(phone,)).fetchone(): return self.send(404,{'error':'Cliente no encontrado.'})
     if balance(c,phone)+amount<0: return self.send(400,{'error':'El saldo no puede quedar negativo.'})
     movement(c,phone,amount,'administrador')
-   elif p=='/api/device':
-    dev=c.execute("SELECT * FROM devices WHERE id=? AND status='pending'",(d.get('id') if type(d.get('id')) is int else 0,)).fetchone()
-    if not dev or d.get('action') not in ('approve','reject'): return self.send(404,{'error':'Solicitud no encontrada.'})
-    if d['action']=='approve':
-     c.execute("DELETE FROM devices WHERE phone=? AND id<>?",(dev['phone'],dev['id'])); c.execute("UPDATE devices SET status='ok' WHERE id=?",(dev['id'],))
-    else: c.execute('DELETE FROM devices WHERE id=?',(dev['id'],))
+   elif p=='/api/admin/password_reset':
+    phone=phone_number(d.get('phone',''))
+    if not c.execute("UPDATE customers SET password='' WHERE phone=?",(phone,)).rowcount: return self.send(404,{'error':'Cliente no encontrado.'})
+    c.execute('DELETE FROM devices WHERE phone=?',(phone,))
    elif p=='/api/control':
     action=d.get('action'); rid=d.get('id'); cur=setting(c,'current')
     r=c.execute('SELECT * FROM requests WHERE id=?',(rid,)).fetchone() if rid else None

@@ -1,15 +1,15 @@
 # TuRockola — versión web autohospedada
 
-Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fila compartida, aprobación y bloqueo, acceso administrador, reproductor y base SQLite. Un establecimiento por instalación. Incluye créditos por número de WhatsApp cargados por el administrador. No incluye pagos en línea ni facturación. Requiere Python 3.10+ y conexión a internet. No hay contraseña predeterminada.
+Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fila compartida, aprobación y bloqueo, acceso administrador, reproductor y base SQLite. Un establecimiento por instalación. Incluye créditos cargados por el administrador. No incluye pagos en línea ni facturación. Requiere Python 3.10+ y conexión a internet. No hay contraseña predeterminada.
 
 ## Menús
-**Clientes** (dirección principal): un solo botón REGISTRO / ENTRAR, sin contraseña ni códigos; menú Pedir servicios, Jugar y Pedir canciones. Buscar y solicitar canciones, ver lo que suena, mi lista, populares, créditos, historial de consumo y **Solicitar atención**: Misma tanda, Servicio, Cuenta, Limpieza y Otra.
+**Clientes** (dirección principal): un solo botón REGISTRO / ENTRAR (correo o celular y contraseña; acceso inmediato, sin aprobación); menú Pedir servicios, Jugar y Pedir canciones. Buscar y solicitar canciones, ver lo que suena, mi lista, populares, créditos, historial de consumo y **Solicitar atención**: Misma tanda, Servicio, Cuenta, Limpieza y Otra.
 
 **Administrador** (botón "Administrador" o `/admin`): solo la contraseña `ADMIN_PASSWORD`. Resumen, clientes, registro, mesas, entregar y retirar créditos, movimientos, solicitudes, pedidos, costo por canción, bloqueo, estadísticas, configuración, fila y reproductor.
 
 - El primer pedido de cada mesa se anota en el panel. Misma tanda repite el último confirmado (máximo 12 horas), no cobra y no se confirma sola.
 - Al irse los clientes usa **Liberar mesa**, para que los siguientes no repitan su pedido.
-- El celular queda vinculado al número. Desde otro equipo, el administrador debe aprobarlo.
+- La sesión se recuerda en el celular. El administrador puede bloquear, desbloquear o restablecer la contraseña de un cliente.
 - Las notificaciones son contadores en el panel (sin sonido).
 
 ## Canciones populares
@@ -50,7 +50,7 @@ $env:YOUTUBE_API_KEY='tu-clave-api'
 py app.py
 ```
 4. Abre http://localhost:8000 . Para una prueba en la misma red Wi-Fi, usa http://IP-LOCAL-DEL-PC:8000 desde los celulares, si el firewall lo permite. No expongas este servidor de prueba directamente a internet.
-5. Entra en http://localhost:8000/admin con la contraseña. Abre Reproductor en el equipo conectado al sonido, activa el reproductor e inicia la fila. El navegador puede requerir pulsar reproducir. Los clientes se registran y buscan por nombre. Las solicitudes requieren aprobación por defecto.
+5. Entra en http://localhost:8000/admin con la contraseña. Abre Reproductor en el equipo conectado al sonido, activa el reproductor e inicia la fila. El navegador puede requerir pulsar reproducir. Los clientes se registran y buscan por nombre.
 
 ## Publicación
 Para acceso desde internet necesitas un servidor con Python, almacenamiento persistente para DB_PATH, dominio y HTTPS mediante un proxy inverso. Configura ADMIN_PASSWORD, YOUTUBE_API_KEY, COOKIE_SECURE=1 y PORT como variables de entorno. El servidor incluido es una base de prototipo, no un servicio endurecido para producción: antes de comercializar, migrar a un servidor de aplicación de producción, añadir protección antiabuso, gestión de secretos, copias de seguridad, monitorización y controles de acceso por establecimiento. Las sesiones duran 12 horas. La clave se mantiene en el servidor. El acceso por IP detrás de un proxy comparte límites de búsqueda e inicio de sesión; configura correctamente la protección de tráfico en el proxy.
@@ -64,7 +64,7 @@ La interfaz web se adapta a pantallas pequeñas y grandes. No requiere instalar 
 ## Entrada de clientes
 Un solo botón **REGISTRO / ENTRAR**. El número de celular identifica al cliente (no hay cuentas repetidas).
 La primera vez pide nombre; después basta celular y mesa. Si el cliente entra desde otro celular o borra los datos
-del navegador, el administrador debe aprobarlo en /admin.
+del navegador, el cliente vuelve a iniciar sesión con su contraseña.
 
 ## SOLOS Y SOLAS (chat)
 Chat privado y voluntario para mayores de 18. Viene **desactivado**: actívalo en /admin → Solos y solas.
