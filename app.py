@@ -577,6 +577,11 @@ class Handler(BaseHTTPRequestHandler):
      copy=sqlite3.connect(f.name); c.backup(copy); copy.close()
     data=Path(f.name).read_bytes()
    self.send_response(200); self.send_header('Content-Type','application/octet-stream'); self.send_header('Content-Disposition','attachment; filename="copia-nebula-club.db"'); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.end_headers(); self.wfile.write(data); return
+  if p=='/api/pos/photo':
+   pid=(args.get('id') or ['0'])[0]
+   with db() as c: data=pos.photo(self,c,int(pid) if re.fullmatch(r'\d{1,9}',pid) else 0)
+   if not data: return self.send(404,{'error':'Sin imagen'})
+   return self.send(200,data,'image/png' if data[:4]==b'\x89PNG' else 'image/jpeg',cache='private, max-age=86400')
   if p.startswith('/api/pos/'):
    with db() as c: result=pos.get(self,c,p,args)
    return self.send(*result)
@@ -717,7 +722,8 @@ class Handler(BaseHTTPRequestHandler):
   if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
   try:
    n=int(self.headers.get('Content-Length','0'))
-   if n>8192 or n<0: raise ValueError()
+   # Solo el personal con sesión puede enviar la foto de un producto.
+   if n>(160000 if p=='/api/pos/product' and (self.cookie('pos') or self.auth()) else 8192) or n<0: raise ValueError()
    d=json.loads(self.rfile.read(n)); assert isinstance(d,dict); self.body=d
   except Exception: return self.send(400,{'error':'Solicitud inválida'})
   if p.startswith('/api/') and clientes.needed(p,d):

@@ -1,6 +1,6 @@
 """TuRockola POS. Dinero en pesos enteros. Todo permiso, precio, existencia y saldo se valida aquí.
 Los créditos musicales son aparte: nunca mueven la caja."""
-import datetime, hashlib, hmac, json, os, re, secrets, sqlite3, time
+import base64, datetime, hashlib, hmac, json, os, re, secrets, sqlite3, time
 import multibar
 
 PERMS={'ventas':'Registrar consumos y ventas','cobrar':'Cobrar','pedidos':'Gestionar pedidos','mesas':'Mesas y cuentas',
@@ -49,6 +49,12 @@ def setup(c):
  for kind,many in (('mesa',TABLES),('barra',BARS)):
   for n in range(1,many+1): c.execute('INSERT OR IGNORE INTO pos_places VALUES(?,?,?)',(str(n) if kind=='mesa' else 'barra %d'%n,kind,n))
  c.execute("CREATE INDEX IF NOT EXISTS pos_sales_open ON pos_sales(mesa) WHERE status='open'")
+ columns=[r['name'] for r in c.execute('PRAGMA table_info(pos_products)')]
+ for name,kind in (('code',"TEXT NOT NULL DEFAULT ''"),('photo','INTEGER NOT NULL DEFAULT 0')):
+  if name not in columns: c.execute('ALTER TABLE pos_products ADD COLUMN %s %s'%(name,kind))
+ c.execute("CREATE UNIQUE INDEX IF NOT EXISTS pos_products_code ON pos_products(code) WHERE code!=''")
+ c.execute('CREATE INDEX IF NOT EXISTS pos_stock_product ON pos_stock(product)')
+ c.execute('CREATE TABLE IF NOT EXISTS pos_photos(product INTEGER PRIMARY KEY,data BLOB NOT NULL)')   # aparte: las listas no cargan imágenes
  for table,column in (('pos_items','sale'),('pos_payments','sale'),('pos_payments','created'),('pos_returns','sale'),('pos_returns','created'),('pos_sales','paid_at')):
   c.execute('CREATE INDEX IF NOT EXISTS %s_%s ON %s(%s)'%(table,column,table,column))
  for key,value in (('pos_name','NEBULA CLUB BAR'),('pos_nit',''),('pos_methods',json.dumps([CASH,'Transferencia','Tarjeta','Otro'])),('pos_salt',secrets.token_hex(16))):
@@ -101,6 +107,46 @@ def product(c,pid,active=True):
  p=one(c,'SELECT * FROM pos_products WHERE id=?',ident(pid))
  if not p or (active and not p['active']): raise Stop('Producto no disponible.',404)
  return p
+
+def check_digit(digits): return str(-sum(int(x)*(3 if i%2==0 else 1) for i,x in enumerate(reversed(digits)))%10)
+def barcode(v):
+ """Código tal como se guarda. UPC-A (12 dígitos) y EAN-13 con cero delante son el mismo."""
+ s=words(v,60)
+ if not s: return ''
+ if s.replace(' ','').isdigit(): s=s.replace(' ','')
+ if not re.fullmatch(r'[A-Za-z0-9 ./+$%_-]{3,48}',s): raise Stop('Ese código no es válido: usa entre 3 y 48 letras o números.')
+ if s.isdigit() and len(s)==12: s='0'+s
+ if s.isdigit() and len(s)==13 and check_digit(s[:-1])!=s[-1]: raise Stop('Revisa el código: algún número no coincide.')
+ return s
+def by_code(c,code): return one(c,'SELECT * FROM pos_products WHERE code=?',code) if code else None
+def set_code(c,pid,code,auto=False):
+ """Un código pertenece a un solo producto del bar. Los internos empiezan por 20, reservado para uso propio."""
+ if not code and auto:
+  n=pid
+  while True:
+   code='20%010d'%n; code+=check_digit(code)
+   if not by_code(c,code): break
+   n+=1000000
+ other=by_code(c,code)
+ if other and other['id']!=pid: raise Stop('Ese código ya es de %s%s.'%(other['name'],'' if other['active'] else ' (desactivado)'),409)
+ c.execute('UPDATE pos_products SET code=? WHERE id=?',(code,pid)); return code
+def set_photo(c,pid,v):
+ if v=='': c.execute('DELETE FROM pos_photos WHERE product=?',(pid,)); c.execute('UPDATE pos_products SET photo=0 WHERE id=?',(pid,)); return
+ try: data=base64.b64decode(str(v).split(',')[-1],validate=True)
+ except Exception: raise Stop('No se pudo leer la imagen.')
+ if len(data)>90000 or not (data[:4]==b'\x89PNG' or data[:3]==b'\xff\xd8\xff'): raise Stop('La imagen debe ser una foto JPG o PNG pequeña.')
+ c.execute('INSERT OR REPLACE INTO pos_photos VALUES(?,?)',(pid,data)); c.execute('UPDATE pos_products SET photo=? WHERE id=?',(int(time.time()),pid))
+def photo(h,c,pid):
+ """Imagen de un producto del bar, solo para su personal."""
+ if not current(h,c): return None
+ r=one(c,'SELECT data FROM pos_photos WHERE product=?',pid); return bytes(r['data']) if r else None
+LOW="active=1 AND track=1 AND stock<=minimum"
+def low_after(c,sid):
+ """Productos de esa venta que quedaron en nivel bajo."""
+ return rows(c,'SELECT DISTINCT p.name,p.stock,p.minimum FROM pos_products p JOIN pos_items i ON i.product=p.id WHERE i.sale=? AND i.qty>0 AND p.'+LOW.replace(' AND ',' AND p.'),sid)
+def same_total(d,total):
+ """Si un precio cambió mientras se escaneaba, se avisa antes de registrar."""
+ if type(d.get('expected')) is int and d['expected']!=total: raise Stop('Un precio cambió mientras vendías: ahora son $%s. Revisa y confirma otra vez.'%'{:,}'.format(total).replace(',','.'),409)
 
 def stock(c,user,pid,delta,reason,ref='',force=False):
  p=one(c,'SELECT * FROM pos_products WHERE id=?',pid)
@@ -367,12 +413,16 @@ def get(h,c,path,args):
 
 def read(c,user,what,q):
  finance='finanzas' in user['perms']
- if what=='me': return {'user':user,'perm_names':PERMS,'roles':ROLES,'methods':methods(c),'name':setting(c,'pos_name'),'nit':setting(c,'pos_nit'),'cash_open':bool(open_cash(c))}
+ if what=='me': return {'user':user,'perm_names':PERMS,'roles':ROLES,'methods':methods(c),'name':setting(c,'pos_name'),'nit':setting(c,'pos_nit'),'cash_open':bool(open_cash(c)),'low':val(c,'SELECT COUNT(*) FROM pos_products WHERE '+LOW) if any(p in user['perms'] for p in ('inventario','productos')) else 0}
  if what=='products':
   items=rows(c,'SELECT * FROM pos_products ORDER BY active DESC,category,name')
   if not (finance or 'productos' in user['perms']):
    items=[{k:v for k,v in x.items() if k!='cost'} for x in items if x['active']]
   return {'items':items}
+ if what=='code':
+  need(user,'productos','inventario','ventas','cobrar','mesas'); code=barcode(q.get('code')); p=by_code(c,code)
+  if p and not (finance or 'productos' in user['perms']): p={k:v for k,v in dict(p).items() if k!='cost'}
+  return {'code':code,'product':dict(p) if p else None}
  if what=='accounts':
   need(user,'mesas','ventas','cobrar')
   mesas=[r['mesa'] for r in c.execute("SELECT DISTINCT mesa FROM customers WHERE mesa!='' UNION SELECT DISTINCT mesa FROM pos_sales WHERE status='open' AND mesa!=''")]
@@ -396,8 +446,9 @@ def read(c,user,what,q):
   return {'items':data}
  if what=='inventory':
   need(user,'inventario')
-  return {'items':rows(c,'SELECT id,name,stock,minimum FROM pos_products WHERE active=1 AND track=1 ORDER BY stock-minimum,name'),
-   'moves':rows(c,'SELECT p.name,s.delta,s.reason,s.ref,s.actor,s.created FROM pos_stock s JOIN pos_products p ON p.id=s.product ORDER BY s.id DESC LIMIT 60')}
+  only=int(q['product']) if q.get('product','').isdigit() else 0
+  return {'items':rows(c,'SELECT id,name,code,category,photo,stock,minimum FROM pos_products WHERE active=1 AND track=1 ORDER BY stock-minimum,name'),
+   'moves':rows(c,'SELECT p.name,s.delta,s.reason,s.ref,s.actor,s.created FROM pos_stock s JOIN pos_products p ON p.id=s.product WHERE ?=0 OR s.product=? ORDER BY s.id DESC LIMIT 200',only,only)}
  if what=='cash':
   need(user,'caja','retiros')
   box=open_cash(c)
@@ -466,12 +517,22 @@ def write(c,user,action,d,admin_password):
   if d.get('id'):
    p=product(c,d.get('id'),False)
    c.execute('UPDATE pos_products SET name=?,category=?,price=?,cost=?,minimum=?,track=? WHERE id=?',(name,category,price,cost,minimum,track,p['id']))
-   log(c,user,'Editó producto','%s · $%d → $%d'%(name,p['price'],price))
+   pid=p['id']; log(c,user,'Editó producto','%s · $%d → $%d'%(name,p['price'],price))
   else:
    pid=c.execute('INSERT INTO pos_products(name,category,price,cost,minimum,track,created) VALUES(?,?,?,?,?,?,?)',(name,category,price,cost,minimum,track,now)).lastrowid
    first=number(d.get('stock',0),'Existencias',0,100000)
    stock(c,user,pid,first,'inventario inicial'); log(c,user,'Creó producto','%s · $%d'%(name,price))
-  return ok
+  code=set_code(c,pid,barcode(d.get('code')),d.get('auto_code') is True) if 'code' in d or d.get('auto_code') is True else ''
+  if isinstance(d.get('photo'),str): set_photo(c,pid,d['photo'])
+  return {'ok':True,'id':pid,'code':code}
+ if action=='receive':
+  # Entrada de unidades: suma existencias y deja el movimiento. Si el producto no llevaba control, lo empieza.
+  need(user,'inventario'); p=product(c,d.get('product')); qty=number(d.get('qty'),'Cantidad',1,100000)
+  if not p['track']: c.execute('UPDATE pos_products SET track=1 WHERE id=?',(p['id'],))
+  if d.get('cost') is not None:
+   need(user,'productos','compras'); c.execute('UPDATE pos_products SET cost=? WHERE id=?',(number(d.get('cost'),'Precio de compra',0),p['id']))
+  stock(c,user,p['id'],qty,'entrada de mercancía',words(d.get('ref'),40) or 'escáner'); log(c,user,'Ingresó mercancía','%s +%d'%(p['name'],qty))
+  return {'ok':True,'name':p['name'],'stock':val(c,'SELECT stock FROM pos_products WHERE id=?',p['id'])}
  if action=='stock':
   need(user,'inventario')
   p=product(c,d.get('product'),False); delta=number(d.get('delta'),'Cantidad',-100000,100000); reason=words(d.get('reason'),100)
@@ -480,10 +541,10 @@ def write(c,user,action,d,admin_password):
  if action=='sale':
   # Venta de mostrador: se registra y se cobra en un solo paso.
   need(user,'cobrar'); sid=new_account(c,user,''); add_items(c,user,sid,d.get('items'),force)
-  discount(c,user,sid,d.get('discount',0))
+  discount(c,user,sid,d.get('discount',0)); same_total(d,totals(c,sid)['total'])
   if totals(c,sid)['total']: pay(c,user,sid,d.get('method'),totals(c,sid)['total'])
   else: close_if_paid(c,user,sid)
-  return {'ok':True,'sale':sid}
+  return {'ok':True,'sale':sid,'low':low_after(c,sid)}
  if action=='quick':
   # Calculadora: un solo valor, sin productos. Usa las mismas tablas, caja y reportes que las demás ventas.
   need(user,'cobrar','ventas'); amount=d.get('amount')
@@ -534,7 +595,8 @@ def write(c,user,action,d,admin_password):
    mesa=mesa_name(d.get('mesa',''))
    if not mesa: raise Stop('Escribe el número de mesa.')
    sid=table_account(c,user,mesa)
-  c.execute('UPDATE pos_sales SET asked=0 WHERE id=?',(sid,)); add_items(c,user,sid,d.get('items'),force); log(c,user,'Agregó consumo','Cuenta %d'%sid); return {'ok':True,'sale':sid}
+  c.execute('UPDATE pos_sales SET asked=0 WHERE id=?',(sid,)); before=totals(c,sid)['subtotal']; add_items(c,user,sid,d.get('items'),force); same_total(d,totals(c,sid)['subtotal']-before)
+  mesa=one(c,'SELECT mesa FROM pos_sales WHERE id=?',sid)['mesa']; log(c,user,'Agregó consumo','%s · cuenta %d'%(label(mesa),sid)); return {'ok':True,'sale':sid,'place':label(mesa),'balance':pending_total(c,mesa),'low':low_after(c,sid)}
  if action=='open_table':
   need(user,'mesas'); mesa=mesa_name(d.get('mesa',''))
   if not mesa: raise Stop('Escribe el número de mesa.')

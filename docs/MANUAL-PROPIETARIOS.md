@@ -36,6 +36,14 @@ Si el enlace venció, pide uno nuevo a NEBULA CLUB.
 9. En **Ver ventas** consultas lo cobrado hoy, en la semana o en el mes, y las cuentas cerradas.
 10. Al cerrar, cuenta el efectivo y revisa el reporte.
 
+## Productos con código de barras
+- **INGRESAR PRODUCTOS:** apunta la cámara al código. Si el producto existe, escribe cuántas unidades entran. Si es nuevo, se abre el formulario para crearlo.
+- **ESCANEAR PARA COBRAR:** cada lectura suma una unidad. Toca **TERMINAR** y elige **COBRAR DIRECTAMENTE**, **ENVIAR A MESA** o **ENVIAR A BARRA**. Para repetir el mismo producto, retíralo un momento de la cámara o usa **+**.
+- **Sin código:** deja ese campo vacío al crear el producto y se le asigna uno interno. En **PRODUCTOS** toca **Etiqueta** para imprimirlo.
+- **Si no lee:** usa más luz, la linterna o **Acercar**, léelo de una foto o escribe el número.
+- **Permiso de cámara:** el celular lo pide la primera vez. Si lo negaste, actívalo en los ajustes del navegador para este sitio.
+- **Existencias:** bajan al cobrar o al cargar a una mesa o barra, y vuelven al anular. En **INVENTARIO** están los movimientos y los productos por agotarse.
+
 Crea una clave para cada empleado en **Empleados y permisos**. El comprobante es interno: no reemplaza la factura electrónica.
 
 ## Tu plan y tus pagos

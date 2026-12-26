@@ -62,8 +62,19 @@ body.pos header{background:#14073a}.grid button{background:var(--nube);border:1p
 .spot.libre,.chip.libre,.legend .libre{background:#04784f}.spot.ocupada,.chip.ocupada,.legend .ocupada{background:#c0244f}.spot.cobrar,.chip.cobrar,.legend .cobrar{background:#ffc857;color:#2a1500}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--suave);margin-bottom:10px}.legend span{display:flex;align-items:center;gap:6px}.legend i{width:14px;height:14px;border-radius:4px}
 .placehead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:4px 0 10px}.placehead h2{margin:0;font-size:28px}.chip{border-radius:20px;padding:3px 12px;font-size:14px;font-weight:700}
-.card .save{width:100%;margin:10px 0 12px}.tools button{flex:1 1 140px;font-size:15px}
+.card .save{width:100%;margin:10px 0 12px}.sends+.tools{margin-top:10px}.tools button{flex:1 1 140px;font-size:15px}
 .due{font-size:44px;font-weight:800;color:var(--ambar);font-variant-numeric:tabular-nums;line-height:1.2}.paybtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.paybtns button{min-height:60px;font-size:17px}#box>button.alt{width:100%;margin-top:10px}#modal.wide>div{max-width:720px}
+
+/* Escáner y productos */
+.two{display:grid;gap:10px;margin:10px 0}@media(min-width:560px){.two{grid-template-columns:1fr 1fr}}.two .send{min-height:76px;font-size:18px}.send.full{width:100%;margin:10px 0}.save.wide{grid-column:1/-1}
+.thumb{width:52px;height:52px;object-fit:cover;border-radius:10px;background:#fff;flex:none}.thumb.big{width:84px;height:84px}.withphoto{display:flex;gap:12px;align-items:flex-start;border-bottom:1px solid var(--linea);padding-top:10px}.withphoto .item{border:0;flex:1;padding-top:0}
+#sell{display:grid;gap:12px}#sell>div{min-width:0}@media(max-width:849px){#sell.has .side{order:-1}}
+.cartline{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.cartline .thumb{width:40px;height:40px}.cartline .grow{flex:1;min-width:78px}.stepper{display:flex;gap:4px}.step{min-width:42px;padding:4px}.stepper .step{font-size:22px}.stepper .qty{width:46px;text-align:center;padding:6px 2px;font-weight:700;-moz-appearance:textfield}.stepper .qty::-webkit-inner-spin-button{appearance:none}
+#scan{position:fixed;inset:0;z-index:8;background:var(--noche);overflow:auto;padding:0 12px 24px}#scan>*{max-width:640px;margin-left:auto;margin-right:auto}
+.scanbar{display:flex;align-items:center;justify-content:space-between;padding:10px 0;font-size:19px}.cam{position:relative;border-radius:16px;overflow:hidden;background:#000;aspect-ratio:4/3;max-height:46vh}.cam video{width:100%;height:100%;object-fit:cover;display:block}
+.aim{position:absolute;inset:25% 6%;border:3px solid var(--ambar);border-radius:14px;box-shadow:0 0 0 400px #0006;pointer-events:none}#camNote{position:absolute;left:0;right:0;bottom:0;margin:0;padding:10px 14px;background:#0d0526e6;font-weight:700;font-size:15px;text-align:center}#camNote:empty{display:none}#camNote.bad{color:#ffc9d6}
+.scantools{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.scantools button,.scantools .btn{flex:1 1 auto;font-size:14px}#codeForm{display:flex;gap:8px;margin-top:10px}#codeForm input{flex:1}.scanend{width:100%;margin-top:12px;position:sticky;bottom:10px}
+.tag{text-align:center;font-family:system-ui,sans-serif}.tag svg{max-width:280px;margin-top:6px}
 
 /* Control Central y portal */
 body.super a.btn{background:#442a8c}body.super header{flex-wrap:wrap}body.super header>span{display:flex;gap:8px;flex-wrap:wrap}

@@ -205,6 +205,47 @@ class T(unittest.TestCase):
   st={q['id']:q['stats']['open'] for q in state()['bars']}; self.assertEqual((st[A['id']],st[B['id']]),({'count':1,'total':7000},{'count':0,'total':0}))
   self.assertEqual([(x['name'],x['balance']) for x in self.ok(SU('/api/super/sales?bar=%d&period=dia'%A['id']))['open']],[('Mesa 20',7000)])
   self.ok(a(pa+'void',{'sale':s20,'reason':'prueba terminada'})); self.assertEqual(at('20')['state'],'libre')
+ def test_05d_codigos_e_inventario(self):
+  import base64
+  A,B=T.bars[2],T.bars[3]; a,b=A['owner'],B['owner']; pa,pb=A['base']+'/api/pos/',B['base']+'/api/pos/'
+  c=Person(); m=Person(); self.ok(c(pa+'login',{'password':'caja-2026'})); self.ok(m(pa+'login',{'password':'mesero-2026'}))
+  look=lambda code,who=a,p=pa: self.ok(who(p+'code?code='+urllib.parse.quote(code))); left=lambda pid: next(x for x in self.ok(a(pa+'products'))['items'] if x['id']==pid)['stock']
+  code='7702004003508'; img='data:image/jpeg;base64,'+base64.b64encode(b'\xff\xd8\xff'+b'x'*30000).decode()
+  # Código nuevo: no existe, se crea con foto y cantidad inicial.
+  self.assertEqual(look(code),{'code':code,'product':None})
+  r=self.ok(a(pa+'product',{'name':'Cerveza lata','category':'Cervezas','price':6000,'cost':3500,'stock':10,'minimum':3,'code':code,'photo':img})); pid=r['id']; p=look(code)['product']; self.assertEqual((p['id'],p['stock'],p['price'],r['code']),(pid,10,6000,code)); self.assertTrue(p['photo'])
+  self.assertEqual(a(pa+'photo?id=%d'%pid,raw=True)[1][:3],b'\xff\xd8\xff'); self.assertEqual(Person()(pa+'photo?id=%d'%pid)[0],404); self.assertNotIn('cost',look(code,c)['product'])
+  # Códigos repetidos, mal escritos y equivalentes.
+  self.assertEqual(a(pa+'product',{'name':'Otra','price':1,'code':code})[0],409); self.assertEqual(a(pa+'product',{'name':'Otra','price':1,'code':'7702004003509'})[0],400); self.assertEqual(a(pa+'product',{'name':'Otra','price':1,'code':'<b>'})[0],400)
+  self.ok(a(pa+'product',{'name':'Gaseosa importada','price':5000,'track':False,'code':'036000291452'})); self.assertEqual(look('0036000291452')['product']['name'],'Gaseosa importada')
+  self.assertNotIn('Otra',[x['name'] for x in self.ok(a(pa+'products'))['items']])   # el intento fallido no dejó nada a medias
+  self.assertEqual(a(pa+'product',{'name':'Foto rara','price':1,'photo':'data:image/svg+xml;base64,PHN2Zz4='})[0],400); self.assertEqual(m(pa+'product',{'name':'Sin permiso','price':1})[0],403)
+  # Código interno único y válido.
+  x=self.ok(a(pa+'product',{'name':'Shot de la casa','price':9000,'track':False,'auto_code':True})); y=self.ok(a(pa+'product',{'name':'Picada','price':30000,'track':False,'code':'','auto_code':True})); self.assertNotEqual(x['code'],y['code']); self.assertRegex(x['code'],r'^20\d{11}$'); self.assertEqual(look(x['code'])['product']['name'],'Shot de la casa')
+  # Entrada de unidades: suma una sola vez y queda en el historial.
+  self.assertEqual(self.ok(a(pa+'receive',{'product':pid,'qty':24,'cost':3600,'key':'e1'}))['stock'],34); self.assertEqual(self.ok(a(pa+'receive',{'product':pid,'qty':24,'cost':3600,'key':'e1'}))['stock'],34); self.assertEqual(left(pid),34)
+  for bad in (0,-5,'3',1.5,None): self.assertEqual(a(pa+'receive',{'product':pid,'qty':bad})[0],400,bad)
+  self.assertEqual(m(pa+'receive',{'product':pid,'qty':5})[0],403); self.assertEqual(look(code)['product']['cost'],3600)
+  # Cobro directo: descuenta una vez aunque se repita; precio cambiado o sin existencias no registra nada.
+  sale={'items':[{'product':pid,'qty':30}],'method':'Efectivo','expected':180000,'key':'v1'}; r=self.ok(c(pa+'sale',sale)); self.assertEqual(self.ok(c(pa+'sale',sale))['sale'],r['sale']); self.assertEqual(left(pid),4); self.assertEqual(r['low'],[])
+  n=self.ok(c(pa+'sales?period=dia'))['count']; self.assertEqual(c(pa+'sale',{'items':[{'product':pid,'qty':1}],'method':'Efectivo','expected':5500})[0],409); self.assertEqual(c(pa+'sale',{'items':[{'product':pid,'qty':5}],'method':'Efectivo'})[0],409); self.assertEqual((left(pid),self.ok(c(pa+'sales?period=dia'))['count']),(4,n))
+  # A mesa y a barra, sobre una cuenta ya abierta; avisa cuando queda poco.
+  self.ok(m(pa+'charge',{'place':'14','amount':1000})); q=self.ok(m(pa+'add',{'mesa':'14','items':[{'product':pid,'qty':1}],'expected':6000,'key':'m1'})); self.assertEqual((q['place'],q['balance'],q['low']),('Mesa 14',7000,[{'name':'Cerveza lata','stock':3,'minimum':3}])); self.ok(m(pa+'add',{'mesa':'14','items':[{'product':pid,'qty':1}],'expected':6000,'key':'m1'})); self.assertEqual(left(pid),3)
+  w=self.ok(m(pa+'add',{'mesa':'barra 4','items':[{'product':pid,'qty':2}]})); self.assertEqual((w['place'],left(pid)),('Barra 4',1)); self.assertEqual(self.ok(a(pa+'me'))['low'],1)
+  self.assertTrue(self.ok(c(pa+'pay',{'sale':q['sale'],'method':'Efectivo','amount':7000}))['closed']); self.assertEqual(left(pid),1)   # cobrar no vuelve a descontar
+  # Anular devuelve existencias, una sola vez.
+  self.ok(a(pa+'void',{'sale':r['sale'],'reason':'prueba terminada'})); self.assertEqual(a(pa+'void',{'sale':r['sale'],'reason':'prueba terminada'})[0],409); self.assertEqual(left(pid),31); self.ok(a(pa+'void',{'sale':w['sale'],'reason':'prueba terminada'})); self.assertEqual(left(pid),33)
+  moves=[(x['delta'],x['reason']) for x in self.ok(a(pa+'inventory?product=%d'%pid))['moves']][::-1]; self.assertEqual(moves,[(10,'inventario inicial'),(24,'entrada de mercancía'),(-30,'venta'),(-1,'venta'),(-2,'venta'),(30,'anulación'),(2,'anulación')]); self.assertEqual(sum(x[0] for x in moves),33)
+  # Dos cajas venden a la vez las últimas unidades: nunca queda en negativo.
+  self.ok(a(pa+'stock',{'product':pid,'delta':-30,'reason':'conteo'})); got=[]; ts=[threading.Thread(target=lambda:got.append(c(pa+'sale',{'items':[{'product':pid,'qty':1}],'method':'Efectivo'})[0])) for _ in range(8)]; [x.start() for x in ts]; [x.join() for x in ts]; self.assertEqual((sorted(got),left(pid)),([200]*3+[409]*5,0))
+  # El otro bar: mismo código, producto, precio y existencias propios.
+  self.assertEqual(look(code,b,pb)['product'],None); z=self.ok(b(pb+'product',{'name':'Lata tres','price':8000,'stock':5,'code':code})); self.assertEqual(look(code,b,pb)['product']['price'],8000); self.assertEqual(look(code)['product']['price'],6000)
+  self.assertEqual((left(pid),[x['name'] for x in self.ok(b(pb+'inventory'))['items']]),(0,['Lata tres'])); self.assertEqual({x['name'] for x in self.ok(b(pb+'inventory'))['moves']},{'Lata tres'})
+  for path in ('code?code='+code,'products','inventory'): self.assertEqual(c(pb+path)[0],401,path); self.assertNotEqual(b(pa+path)[0],200,path)
+  for act,d in (('receive',{'product':z['id'],'qty':5}),('product',{'name':'Intruso','price':1}),('sale',{'items':[{'product':z['id'],'qty':1}],'method':'Efectivo'})): self.assertEqual(c(pb+act,d)[0],401,act); self.assertNotEqual(b(pa+act,d)[0],200,act)
+  self.assertNotEqual(b(pa+'photo?id=%d'%pid,raw=True)[0],200); self.assertEqual(self.ok(b(pb+'products'))['items'][0]['stock'],5)
+  # Un envío grande solo se acepta al guardar un producto con sesión.
+  self.assertEqual(Person()(pa+'product',{'name':'x','photo':img})[0],400); self.assertEqual(c(pa+'sale',{'items':[],'x':'y'*20000})[0],400)
  def test_06_mensajes_y_tiempo_real_separados(self):
   # Solo el Premium tiene Solos y Solas; se da otro bar Premium para comprobar que los mensajes no cruzan.
   r=self.ok(SU('/api/super/onboard',{'name':'Bar Cuatro','plan':T.P['premium']['id'],'owner_name':'Dueño 4'})); o=Person(); self.ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-dueno-4','invite':True})); self.ok(o('/api/owner/login',{'login':r['username'],'password':'clave-dueno-4'}))

@@ -18,12 +18,16 @@ input,select{background:#140f22;color:#fff;width:100%;min-width:0}input[type=che
 #modal label{display:block;margin:8px 0 4px;font-size:14px}.receipt{background:#fff;color:#000;border-radius:8px;padding:14px;font:14px monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(min-width:850px){#sell{display:grid;grid-template-columns:1.5fr 1fr;gap:12px;align-items:start}}
 @media print{body>*:not(#modal){display:none!important}#modal{position:static;background:none;padding:0}#modal>div{background:none;padding:0}#modal button{display:none}}
-</style><link rel="stylesheet" href="/nebula/imagen.css?v=4"><script src="/nebula/iconos.js?v=1"></script></head><body class="pos">
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=5"><script src="/nebula/iconos.js?v=1"></script></head><body class="pos">
 <header><button class="alt" id="back" hidden>←</button><img src="/logo.jpg" alt=""><div><b>NEBULA CLUB POS</b><small id="who">Punto de venta</small></div><button class="alt" id="out" hidden>Salir</button></header>
 <main><p id="msg" role="status"></p>
 <section id="login" hidden><div class="card"><h2>🔒 Acceso al punto de venta</h2><form id="loginForm"><input id="pass" type="password" placeholder="Tu clave" required autocomplete="current-password"><p><button>Entrar</button></p></form><p class="muted">Cada empleado entra con su propia clave. El dueño entra primero por <a href="/admin" style="color:#ffd166">/admin</a>.</p></div></section>
 <section id="page"></section>
-</main><div id="modal" hidden><div id="box"></div></div>
+</main><div id="scan" hidden role="dialog" aria-label="Escáner"><div class="scanbar"><b id="scanTitle"></b><button class="alt" id="scanClose">Cerrar</button></div>
+<div class="cam"><video id="cam" playsinline muted autoplay></video><div class="aim"></div><p id="camNote" role="status"></p></div>
+<div class="scantools"><button class="alt" id="torch" hidden>🔦 Linterna</button><button class="alt" id="zoom" hidden>🔍 Acercar</button><button class="alt" id="flip" hidden>🔄 Cambiar cámara</button><label class="btn alt" id="fromPhoto">🖼 Leer de una foto<input type="file" accept="image/*" capture="environment" hidden></label></div>
+<form id="codeForm"><input id="codeText" placeholder="O escribe el código" autocomplete="off" autocapitalize="off" maxlength="48" aria-label="Escribe el código"><button>Buscar</button></form><div id="scanBody"></div></div>
+<div id="modal" hidden><div id="box"></div></div>
 <script>
 const $=id=>document.getElementById(id);
 let me=null,view='home',cart=[],target=null,catSel='',products=[],seen='',busy=false,openId=null,sendTo=null,kind='mesa',where='',range={from:'',to:''};
@@ -47,6 +51,8 @@ function form(title,fields,submit,okText='Guardar'){return new Promise(done=>{
  for(let x of fields){
   if(x.type==='info'){f.append(el('p',{class:'muted'},x.label));continue}
   if(x.type==='checks'){let boxes=Object.entries(x.options).map(([v,t])=>{let c=el('input',{type:'checkbox',value:v,checked:(x.value||[]).includes(v)});return el('label',{},c,t)});inputs[x.k]={node:el('div',{},...boxes),get(){return [...this.node.querySelectorAll('input:checked')].map(c=>c.value)}};f.append(el('label',{},x.label),inputs[x.k].node);continue}
+  if(x.type==='photo'){let data,img=el('img',{class:'thumb big',alt:'',hidden:!x.value,src:x.value||''}),file=el('input',{type:'file',accept:'image/*'}),off=el('button',{type:'button',className:'alt',hidden:!x.value,onclick:()=>{data='';img.hidden=off.hidden=true;file.value=''}},'Quitar imagen');
+   file.onchange=async()=>{if(!file.files[0])return;try{data=await shrink(file.files[0]);img.src=data;img.hidden=off.hidden=false}catch(e){err.textContent='No se pudo abrir esa imagen.'}};inputs[x.k]={node:file,get:()=>data};f.append(el('label',{},x.label),el('div',{class:'row'},img,file,off));continue}
   let n;if(x.type==='select'){n=el('select',{},...x.options.map(([v,t])=>el('option',{value:v},t)));if(x.value!==undefined)n.value=x.value}
   else if(x.type==='checkbox'){n=el('input',{type:'checkbox',checked:!!x.value});inputs[x.k]={node:n,get:()=>n.checked};f.append(el('label',{},n,x.label));continue}
   else{n=el('input',{type:x.type||'text',value:x.value??'',required:!!x.required,placeholder:x.hint||''});if(x.type==='number'){n.inputMode='numeric';n.step=1}}
@@ -56,6 +62,10 @@ function form(title,fields,submit,okText='Guardar'){return new Promise(done=>{
  f.onsubmit=async e=>{e.preventDefault();let v={key};for(let k in inputs)v[k]=inputs[k].get();let b=f.querySelector('button');b.disabled=true;
   try{await submit(v);close(true)}catch(x){err.textContent=x.message;if(/existencias/.test(x.message)&&can('negativo')&&confirm(x.message+' ¿Registrar de todas formas?')){try{await submit({...v,force:true,key:newKey()});close(true)}catch(y){err.textContent=y.message}}}finally{b.disabled=false}};
  $('box').replaceChildren(f);$('modal').hidden=false})}
+// La foto se reduce en el celular antes de enviarla.
+const shrink=file=>new Promise((ok,no)=>{let u=URL.createObjectURL(file),i=new Image();i.onload=()=>{let c=document.createElement('canvas'),k=Math.min(1,360/Math.max(i.width,i.height));c.width=Math.max(1,Math.round(i.width*k));c.height=Math.max(1,Math.round(i.height*k));let x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.75))};i.onerror=no;i.src=u});
+const thumb=p=>p&&p.photo?el('img',{class:'thumb',alt:'',loading:'lazy',src:'/api/pos/photo?id='+p.id+'&v='+p.photo}):null;
+const lowText=l=>l&&l.length?' ⚠ Por agotarse: '+l.map(p=>p.name+' (quedan '+p.stock+')').join(', ')+'.':'';
 const post=(action,data)=>api(action,{key:newKey(),...data});
 async function postStock(action,data){try{return await post(action,data)}catch(e){if(/existencias/.test(e.message)&&can('negativo')&&confirm(e.message+' ¿Registrar de todas formas?'))return post(action,{...data,force:true});throw e}}
 
@@ -70,15 +80,17 @@ const showSale=async id=>receipt(await api('sale?id='+id));
 const SECTIONS=[['ventas','🛒','VENTAS',['cobrar','ventas']],['mesas','🪑','MESAS Y BARRAS',['mesas','cobrar']],['pedidos','🧾','PEDIDOS',['pedidos']],['productos','🍺','PRODUCTOS',['productos']],['inventario','📦','INVENTARIO',['inventario']],['caja','💵','CAJA',['caja','retiros']],['compras','🚚','COMPRAS Y GASTOS',['compras']],['reportes','📊','REPORTES',['reportes']],['empleados','👥','EMPLEADOS Y PERMISOS',null]];
 function showLogin(){$('page').hidden=true;$('login').hidden=false;$('back').hidden=$('out').hidden=true;$('who').textContent='Punto de venta'}
 async function openPlace(m){view='mesas';openId=m;sendTo=null;seen='';msg('');kind=/^barra /.test(m)?'barra':kind==='otra'?'otra':'mesa';await render();scrollTo(0,0)}
-async function go(v){view=v;seen='';msg('');openId=null;sendTo=null;if(v!=='historial')where='';if(v!=='carrito')target=null;await render()}
-async function render(){$('login').hidden=true;$('page').hidden=false;$('back').hidden=view==='home'&&!me.user.admin;$('out').hidden=me.user.admin;$('who').textContent=me.user.name+' · '+me.user.role+(me.cash_open?' · Caja abierta':' · Caja cerrada');
+async function go(v){view=v;seen='';msg('');openId=null;sendTo=null;if(v!=='historial')where='';moveOf=0;if(v!=='carrito')target=null;await render()}
+async function render(){if(view!=='carrito')drawCart=()=>{};$('login').hidden=true;$('page').hidden=false;$('back').hidden=view==='home'&&!me.user.admin;$('out').hidden=me.user.admin;$('who').textContent=me.user.name+' · '+me.user.role+(me.cash_open?' · Caja abierta':' · Caja cerrada');
  await ({home,ventas,carrito,historial,mesas,pedidos,productos,inventario,caja,compras,reportes,empleados})[view]()}
 const show=(...n)=>$('page').replaceChildren(...n.filter(Boolean));
 async function reload(){me=await api('me');seen='';await render()}
 $('back').onclick=()=>run(async()=>{if(view==='home'){location.href='/admin'}else if(view==='ventas'&&sendTo)await openPlace(sendTo);else if(view==='carrito'&&target)await openPlace(target.mesa);else if(view==='historial'&&where&&!/^(mesas|barras)$/.test(where))await openPlace(where);else if(openId){openId=null;seen='';await render()}else await go(view==='historial'||(view==='carrito'&&!target)?'ventas':view==='carrito'?'mesas':'home')});
 
 async function home(){let allowed=SECTIONS.filter(s=>s[3]?can(...s[3]):me.user.role==='administrador');
- show(!me.cash_open&&can('caja')?card('',el('p',{class:'warn'},'La caja está cerrada: ábrela para poder cobrar.'),btn('Abrir caja',()=>go('caja'),'green')):null,
+ show(el('div',{class:'two'},can('productos','inventario')?btn('📷 INGRESAR PRODUCTOS',async()=>{await go(can('inventario')?'inventario':'productos');scanIn()},'send'):null,can('cobrar','ventas','mesas')?btn('📷 ESCANEAR PARA COBRAR',async()=>{cart=[];await go('carrito');scanSell()},'send'):null),
+  me.low?card('',el('p',{class:'warn'},'⚠ '+me.low+(me.low===1?' producto por agotarse.':' productos por agotarse.')),btn('Ver inventario',()=>go(can('inventario')?'inventario':'productos'),'alt')):null,
+  !me.cash_open&&can('caja')?card('',el('p',{class:'warn'},'La caja está cerrada: ábrela para poder cobrar.'),btn('Abrir caja',()=>go('caja'),'green')):null,
   el('div',{class:'grid home'},...allowed.map(([id,icon,text],n)=>el('button',{type:'button',class:'tile c'+[2,1,3,5,4,5,3,4,1][n%9],onclick:()=>run(()=>go(id))},icono(el('i',{},icon)),el('span',{},text)))))}
 
 // ---- Ventas: calculadora ----
@@ -111,22 +123,93 @@ async function ventas(){method=me.methods[0];
 addEventListener('keydown',e=>{if(view!=='ventas'||!me||!pad||!$('modal').hidden||$('page').hidden||e.ctrlKey||e.metaKey||e.altKey||/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))return;
  if(/^[0-9]$/.test(e.key))pad.press(e.key);else if(e.key==='Backspace')pad.press('⌫');else if(e.key==='Escape'||e.key==='Delete')pad.press('C');else if(e.key==='Enter'&&!e.repeat&&(e.target===document.body||e.target.closest('.calc')))sendTo?pad.charge(sendTo):pad.register();else return;e.preventDefault()});
 
-// ---- Venta con productos (mostrador y mesas) ----
-async function carrito(){products=(await api('products')).items.filter(p=>p.active);
- let search=el('input',{placeholder:'🔎 Buscar producto'}),chips=el('div',{class:'row'}),grid=el('div',{class:'grid'}),side=el('div',{});
- let paintGrid=()=>{let q=search.value.toLowerCase();grid.replaceChildren(...list(products.filter(p=>(!catSel||p.category===catSel)&&p.name.toLowerCase().includes(q)).map(p=>el('button',{type:'button',className:'alt',onclick:()=>{let x=cart.find(c=>c.product===p.id);if(x)x.qty++;else cart.push({product:p.id,qty:1});paintCart()}},p.name,el('small',{},money(p.price)+(p.track?' · quedan '+p.stock:'')))),'No hay productos. Créalos en PRODUCTOS.'))};
+// ---- Venta con productos: escáner, búsqueda, mostrador, mesas y barras ----
+let cartKey=newKey(),cartOff=0,drawCart=()=>{};
+const cartItems=()=>cart.map(c=>({...c,p:products.find(p=>p.id===c.product)})).filter(c=>c.p),cartTotal=()=>Math.max(0,cartItems().reduce((a,c)=>a+c.qty*c.p.price,0)-cartOff);
+function changeQty(id,n){let x=cart.find(c=>c.product===id);if(x)x.qty=Math.min(999,x.qty+n);else if(n>0)cart.push({product:id,qty:n});cart=cart.filter(c=>c.qty>0);cartKey=newKey();drawCart()}
+const stepper=(id,qty)=>{let v=el('input',{type:'number',inputMode:'numeric',min:0,max:999,value:qty,className:'qty'});v.setAttribute('aria-label','Cantidad');v.onchange=()=>{let n=Math.floor(Number(v.value));if(n>=0)changeQty(id,n-qty);else drawCart()};
+ let b=(t,n,l)=>{let e=el('button',{type:'button',className:'alt step',onclick:()=>changeQty(id,n)},t);e.setAttribute('aria-label',l);return e};return el('div',{class:'stepper'},b('−',-1,'Quitar uno'),v,b('+',1,'Agregar uno'))};
+async function sendCart(action,data){if(!cart.length)throw Error('Agrega al menos un producto.');let body={key:cartKey,items:cart,expected:cartTotal(),...data};
+ try{return await api(action,body)}catch(e){if(e instanceof TypeError)throw Error('Sin conexión. Repite la misma acción sin cambiar nada: no se registra ni descuenta dos veces.');
+  if(/cambió mientras/.test(e.message)){products=(await api('products')).items.filter(p=>p.active);cartKey=newKey();drawCart()}
+  if(/existencias/.test(e.message)&&can('negativo')&&confirm(e.message+' ¿Registrar de todas formas?')){cartKey=newKey();return api(action,{...body,force:true,key:cartKey})}throw e}}
+async function carrito(){products=(await api('products')).items.filter(p=>p.active);cart=cart.filter(c=>products.some(p=>p.id===c.product));cartOff=0;
+ let search=el('input',{placeholder:'🔎 Buscar por nombre o código'}),chips=el('div',{class:'ways'}),grid=el('div',{class:'grid'}),side=el('div',{class:'side'}),box=el('div',{id:'sell'});
+ let paintGrid=()=>{let q=search.value.trim().toLowerCase();grid.replaceChildren(...list(products.filter(p=>(!catSel||p.category===catSel)&&(p.name.toLowerCase().includes(q)||p.code.toLowerCase().includes(q))).map(p=>el('button',{type:'button',className:'alt',onclick:()=>changeQty(p.id,1)},thumb(p),p.name,el('small',{},money(p.price)+(p.track?' · quedan '+p.stock:'')))),products.length?'Ningún producto coincide.':'No hay productos. Créalos en PRODUCTOS.'))};
  let paintChips=()=>chips.replaceChildren(...['',...new Set(products.map(p=>p.category))].map(c=>el('button',{type:'button',className:c===catSel?'on':'alt',onclick:()=>{catSel=c;paintChips();paintGrid()}},c||'Todo')));
- let mesa=el('input',{placeholder:'Mesa o barra (vacío = mostrador)',value:target?place(target.mesa):'',disabled:!!target}),disc=el('input',{type:'number',placeholder:'Descuento en pesos',min:0}),key=newKey();
- let paintCart=()=>{key=newKey();let items=cart.map(c=>({...c,p:products.find(p=>p.id===c.product)})).filter(c=>c.p),sum=items.reduce((a,c)=>a+c.qty*c.p.price,0),off=Number(disc.value)||0;
-  let finish=async()=>{cart=[];target=null;me=await api('me');await carrito()};
-  let send=async(action,data)=>{if(!cart.length)throw Error('El carrito está vacío.');let body={key,items:cart,...data};try{return await api(action,body)}catch(e){if(/existencias/.test(e.message)&&can('negativo')&&confirm(e.message+' ¿Registrar de todas formas?'))return api(action,{...body,force:true,key:newKey()});throw e}};
-  side.replaceChildren(card(target?'Agregar a '+place(target.mesa):'Carrito',...list(items.map(c=>line(c.p.name,c.qty+' × '+money(c.p.price)+' = '+money(c.qty*c.p.price),btn('−',()=>{let x=cart.find(y=>y.product===c.product);if(--x.qty<1)cart=cart.filter(y=>y!==x);paintCart()},'alt'),btn('+',()=>{cart.find(y=>y.product===c.product).qty++;paintCart()},'alt'),btn('Quitar',()=>{cart=cart.filter(y=>y.product!==c.product);paintCart()},'red'))),'Toca un producto para agregarlo.'),
-   el('div',{class:'total'},'Total '+money(Math.max(0,sum-off))),el('p',{},mesa),!target&&can('descuento')?el('p',{},disc):null,
-   mesa.value.trim()&&can('ventas','mesas')?btn('➕ Cargar a la cuenta de la mesa',async()=>{await send('add',target?{sale:target.id}:{mesa:mesa.value});await finish();msg('✅ Consumo cargado a la mesa.')},'green'):null,
-   !target&&!mesa.value.trim()&&can('cobrar')?el('div',{},el('h3',{},'Cobrar ahora'),el('div',{class:'row'},...me.methods.map(m=>btn(m,async()=>{let r=await send('sale',{method:m,discount:off});await finish();await showSale(r.sale);msg('✅ Venta registrada.')},'green grow')))):null))};
- search.oninput=paintGrid;mesa.onchange=paintCart;disc.onchange=paintCart;
- paintChips();paintGrid();paintCart();
- show(el('div',{class:'row'},can('cobrar','reportes','anular')?btn('📜 Historial de ventas',()=>go('historial'),'alt'):null),el('div',{id:'sell'},el('div',{},el('p',{},search),chips,el('p',{}),grid),side))}
+ let done=async(text,low)=>{cart=[];cartKey=newKey();let t=target;me=await api('me');if(t)await openPlace(t.mesa);else await carrito();msg(text+lowText(low))};
+ let toPlace=async k=>{let to=target?{key:target.mesa}:await pick('¿A qué '+k+' va? '+money(cartTotal()),{kind:k,other:true});if(!to)return;let r=await sendCart('add',target?{sale:target.id}:{mesa:to.key});await done('✅ Agregado a '+r.place+'. Debe '+money(r.balance)+'.',r.low)};
+ let direct=async()=>{if(!cart.length)throw Error('Agrega al menos un producto.');let r=await payBox('Cobrar',cartTotal(),'',m=>sendCart('sale',{method:m,discount:cartOff}));if(!r)return;await done('✅ Venta registrada.',r.low);await showSale(r.sale)};
+ drawCart=()=>{let items=cartItems(),n=items.reduce((a,c)=>a+c.qty,0);box.classList.toggle('has',!!n);
+  side.replaceChildren(card(target?'Agregar a '+place(target.mesa):'Venta',...list(items.map(c=>el('div',{class:'item cartline'},thumb(c.p),el('div',{class:'grow'},el('div',{},c.p.name),el('small',{},money(c.p.price)+' c/u · '+money(c.qty*c.p.price)+(c.p.track&&c.p.stock<c.qty?' · ⚠ quedan '+c.p.stock:''))),stepper(c.product,c.qty),el('button',{type:'button',className:'red step',title:'Quitar '+c.p.name,onclick:()=>changeQty(c.product,-999)},'✕'))),'Escanea o toca un producto para agregarlo.'),
+   el('div',{class:'total'},'Total '+money(cartTotal())),
+   target?btn('AGREGAR A '+place(target.mesa).toUpperCase(),()=>toPlace(),'save'):el('div',{class:'sends'},can('cobrar')?btn('COBRAR DIRECTAMENTE',direct,'save wide'):null,can('ventas','mesas')?btn('ENVIAR A MESA',()=>toPlace('mesa'),'send'):null,can('ventas','mesas')?btn('ENVIAR A BARRA',()=>toPlace('barra'),'send'):null),
+   n?el('div',{class:'row tools'},!target&&can('descuento')?btn(cartOff?'Descuento '+money(cartOff):'Descuento',async()=>{let v;if(await form('Descuento',[{k:'value',label:'Valor en pesos',type:'number',value:cartOff}],async x=>{let sum=cartTotal()+cartOff;if(x.value<0||x.value>sum)throw Error('El descuento no puede superar '+money(sum)+'.');v=x.value},'Aplicar')){cartOff=v;cartKey=newKey();drawCart()}},'alt'):null,btn('Vaciar',async()=>{if(confirm('¿Quitar todos los productos?')){cart=[];cartOff=0;cartKey=newKey();drawCart()}},'alt')):null));
+  for(let b of side.querySelectorAll('.save,.send'))b.disabled=!n;paintGrid();scanCart()};
+ search.oninput=paintGrid;search.onkeydown=e=>{if(e.key==='Enter'){let p=products.find(p=>p.code&&p.code===norm(search.value));if(p){search.value='';changeQty(p.id,1)}}};
+ paintChips();box.append(el('div',{class:'pickside'},el('p',{},search),chips,el('p',{}),grid),side);
+ show(btn('📷 ESCANEAR PRODUCTOS',()=>scanSell(),'send full'),box);drawCart()}
+
+// ---- Escáner de cámara ----
+// Usa el lector del navegador si existe; si no (iPhone, por ejemplo), el lector propio de /nebula/lector.js.
+const norm=v=>{v=String(v||'').trim();let d=v.replace(/ /g,'');if(/^\d+$/.test(d))v=d;return /^\d{12}$/.test(v)?'0'+v:v};
+const scan={on:false,hold:false,stream:null,handler:null,seen:'',seenAt:0,last:'',times:0,lastAt:0,facing:'environment',detector:undefined,canvas:document.createElement('canvas'),run:0};
+let audio=null;addEventListener('pointerdown',()=>{try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume()}catch(e){}});
+function beep(ok){try{let o=audio.createOscillator(),g=audio.createGain();o.frequency.value=ok?1100:300;g.gain.value=.12;o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+(ok?.09:.25))}catch(e){}if(navigator.vibrate)navigator.vibrate(ok?60:[80,60,80])}
+const camNote=(t,bad)=>{$('camNote').textContent=t||'';$('camNote').className=bad?'bad':''};
+const loadReader=()=>window.Lector?Promise.resolve():new Promise((ok,no)=>{let x=document.createElement('script');x.src='/nebula/lector.js?v=1';x.onload=ok;x.onerror=()=>{x.remove();no(Error('No se pudo cargar el lector. Revisa tu internet.'))};document.head.append(x)});
+async function engine(){await loadReader();if(scan.detector===undefined){scan.detector=null;try{if('BarcodeDetector' in window){let has=await BarcodeDetector.getSupportedFormats(),want=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'].filter(f=>has.includes(f));if(want.includes('ean_13'))scan.detector=new BarcodeDetector({formats:want})}}catch(e){}}}
+const clean8=r=>r.format==='upc_e'&&/^\d{8}$/.test(r.rawValue)?Lector.expand(r.rawValue):r.rawValue;
+function pixels(src,w,h,crop,max,ms){let c=scan.canvas,cw=Math.round(w*(crop?.94:1)),ch=Math.round(h*(crop?.5:1)),k=Math.min(1,max/Math.max(cw,ch));c.width=Math.round(cw*k);c.height=Math.round(ch*k);let x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,(w-cw)/2,(h-ch)/2,cw,ch,0,0,c.width,c.height);
+ let d=x.getImageData(0,0,c.width,c.height).data;return Lector.decode(Lector.toGray(d,c.width*c.height),c.width,c.height,ms)}
+async function look(v){if(scan.detector){try{let r=await scan.detector.detect(v);if(!r.length)return '';let cx=v.videoWidth/2,cy=v.videoHeight/2,far=b=>Math.hypot(b.boundingBox.x+b.boundingBox.width/2-cx,b.boundingBox.y+b.boundingBox.height/2-cy);r.sort((a,b)=>far(a)-far(b));return clean8(r[0])}catch(e){scan.detector=null}}
+ let r=pixels(v,v.videoWidth,v.videoHeight,true,1100,70);return r?r.code:''}
+async function loop(id){while(scan.on&&scan.run===id){let v=$('cam'),t=Date.now();
+  if(!scan.hold&&$('modal').hidden&&!document.hidden&&v.readyState>=2&&v.videoWidth){let code='';try{code=await look(v)}catch(e){}
+   if(!scan.on||scan.run!==id)return;t=Date.now();
+   if(code){code=norm(code);if(code===scan.last&&t-scan.lastAt<1500)scan.times++;else scan.times=1;scan.last=code;scan.lastAt=t;
+    if(code===scan.seen&&t-scan.seenAt<1300)scan.seenAt=t;   // sigue frente a la cámara: no se cuenta otra vez
+    else if(scan.times>=2){scan.seen=code;scan.seenAt=t;await got(code);scan.seenAt=Date.now()}}}
+  await new Promise(ok=>setTimeout(ok,70))}}
+async function got(code){if(scan.hold||!scan.handler)return;scan.hold=true;try{await scan.handler(code)}catch(e){beep(false);camNote(e instanceof TypeError?'Sin conexión. Intenta otra vez.':e.message,true)}finally{scan.hold=false}}
+function stopCam(){if(scan.stream)for(let t of scan.stream.getTracks())t.stop();scan.stream=null;$('cam').srcObject=null}
+async function startCam(){stopCam();let id=++scan.run;for(let b of ['torch','zoom','flip'])$(b).hidden=true;camNote('Abriendo la cámara…');
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){camNote('Este navegador no permite usar la cámara. Escribe el código o léelo de una foto.',true);return}
+ let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:scan.facing},width:{ideal:1920},height:{ideal:1080}}})}
+ catch(e){camNote(e.name==='NotAllowedError'||e.name==='SecurityError'?'Falta el permiso de la cámara. Actívalo en los ajustes del navegador para este sitio y vuelve a abrir el escáner. Mientras tanto, escribe el código o léelo de una foto.':e.name==='NotFoundError'||e.name==='OverconstrainedError'?'No se encontró una cámara. Escribe el código o léelo de una foto.':'La cámara está ocupada por otra aplicación. Ciérrala y vuelve a abrir el escáner.',true);return}
+ if(!scan.on||scan.run!==id){for(let t of stream.getTracks())t.stop();return}
+ scan.stream=stream;let v=$('cam'),track=stream.getVideoTracks()[0],cap={};v.srcObject=stream;try{await v.play()}catch(e){}
+ try{cap=track.getCapabilities?track.getCapabilities():{}}catch(e){}
+ if(cap.focusMode&&cap.focusMode.includes('continuous'))track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+ let light=false,near=false;$('torch').textContent='🔦 Linterna';$('zoom').textContent='🔍 Acercar';
+ $('torch').hidden=!cap.torch;$('torch').onclick=async()=>{try{await track.applyConstraints({advanced:[{torch:!light}]});light=!light;$('torch').textContent=light?'🔦 Apagar':'🔦 Linterna'}catch(e){camNote('No se pudo encender la linterna.',true)}};
+ $('zoom').hidden=!(cap.zoom&&cap.zoom.max>=2);$('zoom').onclick=async()=>{try{await track.applyConstraints({advanced:[{zoom:near?Math.max(1,cap.zoom.min):2}]});near=!near;$('zoom').textContent=near?'🔍 Alejar':'🔍 Acercar'}catch(e){}};
+ try{$('flip').hidden=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput').length<2}catch(e){}
+ camNote('Pon el código dentro del recuadro.');loop(id)}
+async function openScan(title,handler){scan.on=true;scan.hold=false;scan.handler=handler;scan.seen=scan.last='';$('scanTitle').textContent=title;$('scanBody').replaceChildren();$('codeText').value='';$('scan').hidden=false;document.body.style.overflow='hidden';
+ try{await engine()}catch(e){camNote(e.message,true);return}await startCam()}
+function closeScan(){scan.on=false;scan.run++;stopCam();$('scan').hidden=true;document.body.style.overflow=''}
+$('scanClose').onclick=closeScan;$('flip').onclick=()=>{scan.facing=scan.facing==='environment'?'user':'environment';startCam()};
+document.addEventListener('visibilitychange',()=>{if(!scan.on)return;if(document.hidden){scan.run++;stopCam()}else startCam()});
+$('codeForm').onsubmit=e=>{e.preventDefault();let v=norm($('codeText').value);if(!v)return;$('codeText').value='';$('codeText').blur();got(v)};
+$('fromPhoto').querySelector('input').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(!f)return;camNote('Leyendo la foto…');
+ try{await engine();let i=new Image(),u=URL.createObjectURL(f);await new Promise((ok,no)=>{i.onload=ok;i.onerror=no;i.src=u});let code='';if(scan.detector)try{let r=await scan.detector.detect(i);if(r.length)code=clean8(r[0])}catch(x){}
+  for(let m of [1400,900,2200])if(!code){let r=pixels(i,i.width,i.height,false,m,900);if(r)code=r.code}URL.revokeObjectURL(u);if(code){camNote('');await got(norm(code))}else{beep(false);camNote('No se vio un código en la foto. Acércate, con buena luz, y que se vean todas las barras.',true)}}
+ catch(x){camNote('No se pudo abrir esa foto.',true)}};
+// Vender: cada lectura suma una unidad.
+function scanCart(){if(!scan.on||scan.handler!==sellCode)return;let items=cartItems(),n=items.reduce((a,c)=>a+c.qty,0);
+ $('scanBody').replaceChildren(...items.slice().reverse().map(c=>el('div',{class:'item cartline'},thumb(c.p),el('div',{class:'grow'},el('div',{},c.p.name),el('small',{},money(c.p.price)+(c.p.track?' · quedan '+c.p.stock:''))),stepper(c.product,c.qty))),el('button',{type:'button',className:'save scanend',disabled:!n,onclick:()=>{closeScan();scrollTo(0,0)}},n?'TERMINAR · '+n+(n===1?' producto · ':' productos · ')+money(cartTotal()):'Escanea el primer producto'))}
+async function sellCode(code){let p=products.find(x=>x.code===code);if(!p){let r=await api('code?code='+encodeURIComponent(code));code=r.code;if(r.product&&r.product.active){p=r.product;products=products.filter(x=>x.id!==p.id).concat(p)}else if(r.product)throw Error(r.product.name+' está desactivado.')}
+ if(!p){beep(false);camNote('El código '+code+' no está registrado.',true);if(can('productos')&&confirm('El código '+code+' no está registrado. ¿Crear el producto ahora?')&&await productForm(null,code)){products=(await api('products')).items.filter(x=>x.active);p=products.find(x=>x.code===code)}if(!p)return}
+ changeQty(p.id,1);beep(true);let c=cart.find(c=>c.product===p.id);camNote('✅ '+p.name+' · '+money(p.price)+' · Cantidad '+c.qty+(p.track&&p.stock<c.qty?' · ⚠ quedan '+p.stock:''))}
+function scanSell(){openScan('Escanear para cobrar',sellCode);scanCart()}
+// Ingresar mercancía: suma unidades al producto o abre el formulario para crearlo.
+async function inCode(code){let r=await api('code?code='+encodeURIComponent(code)),p=r.product;beep(true);
+ if(!p){if(!can('productos'))throw Error('El código '+r.code+' no está registrado. Pide a quien maneja los productos que lo cree.');camNote('Código nuevo: '+r.code);if(await productForm(null,r.code)){camNote('✅ Producto creado con el código '+r.code+'.');await render()}else camNote('Pon el código dentro del recuadro.');return}
+ if(!p.active){if(!can('productos')||!confirm(p.name+' está desactivado. ¿Activarlo?'))return;await post('product',{id:p.id,remove:true})}
+ if(!can('inventario'))throw Error(p.name+' ya existe. Tu usuario no puede agregar unidades.');
+ let out;if(await form('Agregar unidades',[{type:'info',label:p.name+' · '+(p.track?'Hay '+p.stock:'Todavía no llevaba existencias')},{k:'qty',label:'¿Cuántas unidades entran?',type:'number',value:1,required:true},...(can('productos','compras')&&p.cost!==undefined?[{k:'cost',label:'Precio de compra por unidad',type:'number',value:p.cost}]:[])],async v=>{out=await api('receive',{...v,product:p.id})},'Agregar')){camNote('✅ '+out.name+': ahora hay '+out.stock+'.');await render()}else camNote('Pon el código dentro del recuadro.')}
+const scanIn=()=>openScan('Ingresar productos',inCode);
 
 const saleLine=(s,after)=>line((s.number?'No. '+s.number:'Sin número')+' · '+money(s.total)+(s.status==='void'?' · ANULADA':''),[when(s.paid_at||s.opened),s.mesa?place(s.mesa):'',s.closed_by,[...new Set(s.payments.map(p=>p.method))].join(', '),s.status==='void'?'Motivo: '+s.void_reason+(s.voided_by?' · Autorizó '+s.voided_by:''):''].filter(Boolean).join(' · '),
   btn('Comprobante',()=>receipt(s),'alt'),
@@ -143,22 +226,24 @@ const spot=(p,fn)=>{let b=el('button',{type:'button',className:'spot '+p.state,o
 const kinds=(places,now,change)=>el('div',{class:'ways'},...Object.entries(KINDS).filter(([k])=>k!=='otra'||places.some(p=>p.kind==='otra')).map(([k,t])=>{let n=places.filter(p=>p.kind===k&&p.state!=='libre').length,b=el('button',{type:'button',className:k===now?'on':'alt',onclick:()=>change(k)},t+(n?' · '+n+(n===1?' abierta':' abiertas'):''));b.setAttribute('aria-pressed',k===now);return b}));
 const legend=()=>el('div',{class:'legend'},...Object.entries(STATE).map(([k,t])=>el('span',{},el('i',{class:k}),t)));
 // Ventana para elegir una mesa o barra. Devuelve el lugar o false.
-async function pick(title,{kind:k='mesa',skip='',only=false}={}){let places=(await api('accounts')).places.filter(p=>p.key!==skip&&(!only||p.state!=='libre'));
+async function pick(title,{kind:k='mesa',skip='',only=false,other=false}={}){let places=(await api('accounts')).places.filter(p=>p.key!==skip&&(!only||p.state!=='libre'));
  return new Promise(done=>{let close=v=>{$('modal').classList.remove('wide');$('modal').hidden=true;done(v)};
- let paint=()=>$('box').replaceChildren(el('h2',{},title),kinds(places,k,x=>{k=x;paint()}),el('div',{class:'spots'},...list(places.filter(p=>p.kind===k).map(p=>spot(p,()=>close(p))),only?'No hay cuentas abiertas aquí.':'Sin lugares.')),legend(),el('button',{type:'button',className:'alt',onclick:()=>close(false)},'Cancelar'));
+ let paint=()=>$('box').replaceChildren(el('h2',{},title),kinds(places,k,x=>{k=x;paint()}),el('div',{class:'spots'},...list(places.filter(p=>p.kind===k).map(p=>spot(p,()=>close(p))),only?'No hay cuentas abiertas aquí.':'Sin lugares.')),legend(),other?el('button',{type:'button',className:'alt',onclick:()=>{let n=prompt('Número o nombre de la mesa:');if(n&&n.trim())close({key:n.trim()})}},'Otra mesa'):'',el('button',{type:'button',className:'alt',onclick:()=>close(false)},'Cancelar'));
  $('modal').classList.add('wide');paint();$('modal').hidden=false})}
 const reason={k:'reason',label:'Motivo',required:true},bossKey=()=>can('anular')?[]:[{k:'admin_password',label:'Clave del administrador',type:'password',required:true}];
-// Cobro: un toque en el medio de pago paga todo; también se puede cobrar una parte.
-function charge(a){return new Promise(done=>{let key=newKey(),err=el('p',{class:'warn'}),close=v=>{$('modal').hidden=true;done(v)};
- let part=el('input',{type:'number',inputMode:'numeric',placeholder:'Cobrar solo una parte'}),paying=false;part.oninput=()=>{key=newKey()};part.setAttribute('aria-label','Cobrar solo una parte, en pesos');
- let go=async m=>{if(paying)return;paying=true;err.textContent='';try{close(await api('pay',{key:key+m,sale:a.id,method:m,amount:part.value===''?a.balance:Number(part.value)}))}catch(e){err.textContent=e instanceof TypeError?'Sin conexión. Toca otra vez el mismo medio de pago: no se cobra dos veces.':e.message}finally{paying=false}};
- $('box').replaceChildren(el('h2',{},'Cobrar '+a.place),el('div',{class:'due'},money(a.balance)),a.paid?el('p',{class:'muted'},'Total '+money(a.total)+' · Ya pagó '+money(a.paid)):null||'',me.cash_open?'':el('p',{class:'warn'},'La caja está cerrada. Ábrela en CAJA para poder cobrar.'),el('p',{class:'muted'},'¿Con qué pagan?'),el('div',{class:'paybtns'},...me.methods.map(m=>el('button',{type:'button',className:'green',onclick:()=>go(m)},m))),part,err,el('button',{type:'button',className:'alt',onclick:()=>close(false)},'Cancelar'));$('modal').hidden=false})}
+// Cobro: un toque en el medio de pago cobra todo; en una cuenta también se puede cobrar una parte.
+function payBox(title,total,info,pay,part){return new Promise(done=>{let err=el('p',{class:'warn'}),paying=false,close=v=>{$('modal').hidden=true;done(v)};
+ let go=async m=>{if(paying)return;paying=true;err.textContent='';try{close(await pay(m))}catch(e){err.textContent=e instanceof TypeError?'Sin conexión. Toca otra vez el mismo medio de pago: no se cobra dos veces.':e.message}finally{paying=false}};
+ $('box').replaceChildren(...[el('h2',{},title),el('div',{class:'due'},money(total)),info?el('p',{class:'muted'},info):null,me.cash_open?null:el('p',{class:'warn'},'La caja está cerrada. Ábrela en CAJA para poder cobrar.'),el('p',{class:'muted'},'¿Con qué pagan?'),el('div',{class:'paybtns'},...me.methods.map(m=>el('button',{type:'button',className:'green',onclick:()=>go(m)},m))),part,err,el('button',{type:'button',className:'alt',onclick:()=>close(false)},'Cancelar')].filter(Boolean));$('modal').hidden=false})}
+function charge(a){let key=newKey(),part=el('input',{type:'number',inputMode:'numeric',placeholder:'Cobrar solo una parte'});part.oninput=()=>{key=newKey()};part.setAttribute('aria-label','Cobrar solo una parte, en pesos');
+ return payBox('Cobrar '+a.place,a.balance,a.paid?'Total '+money(a.total)+' · Ya pagó '+money(a.paid):'',m=>api('pay',{key:key+m,sale:a.id,method:m,amount:part.value===''?a.balance:Number(part.value)}),part)}
 async function mesas(){let r=await api('accounts'),key=JSON.stringify([r,openId,kind]);if(key===seen)return;seen=key;
  let after=async()=>{seen='';me=await api('me');await mesas()};
  if(openId===null){let owed=r.places.reduce((s,p)=>s+p.balance,0),n=r.places.filter(p=>p.state!=='libre').length;if(kind==='otra'&&!r.places.some(p=>p.kind==='otra'))kind='mesa';
   show(card('🪑 Mesas y barras',el('div',{class:'stats'},stat('Cuentas abiertas',String(n)),stat('Total en cuentas',money(owed))),el('p',{}),kinds(r.places,kind,k=>run(async()=>{kind=k;await mesas()})),el('div',{class:'spots'},...r.places.filter(p=>p.kind===kind).map(p=>spot(p,()=>run(()=>openPlace(p.key))))),legend()),
    can('cobrar','reportes','anular')?btn('📜 Cuentas cerradas',async()=>{await go('historial');where=kind==='barra'?'barras':'mesas';await historial()},'alt'):null);return}
  let m=openId,name=place(m),here=r.places.find(p=>p.key===m)||{state:'libre',clients:0},mine=r.accounts.filter(a=>a.mesa===m),live=mine.filter(a=>a.items.length||a.paid);
+ let addHere=async()=>{target={id:live[0]?live[0].id:(await post('open_table',{mesa:m})).sale,mesa:m};cart=[];view='carrito';openId=null;await render()};
  let moveAll=async a=>{let to=await pick('¿A dónde pasa la cuenta de '+name+'?',{kind,skip:m});if(!to)return;if(to.state!=='libre'&&!confirm(to.name+' ya tiene una cuenta de '+money(to.balance)+'. ¿Unir las dos cuentas?'))return;let x=await post('move',{sale:a.id,to:to.key,merge:to.state!=='libre'});me=await api('me');await openPlace(x.mesa);msg('✅ Cuenta de '+name+' ahora en '+x.place+'.')};
  let moveSome=async a=>{let to=await pick('¿A dónde pasan los consumos?',{kind,skip:m});if(!to)return;if(await form('Pasar a '+to.name,[{type:'info',label:'Escribe cuántos pasan de cada consumo.'},...a.items.map(i=>({k:'i'+i.id,label:i.name+' · '+money(i.price)+' (hay '+i.qty+')',type:'number',value:0}))],v=>api('split',{key:v.key,sale:a.id,to:to.key,items:a.items.filter(i=>v['i'+i.id]>0).map(i=>({item:i.id,qty:v['i'+i.id]}))}),'Pasar')){await after();msg('✅ Consumos en '+to.name+'.')}};
  let joinOther=async a=>{let from=await pick('¿Qué cuenta se une a '+name+'?',{kind,skip:m,only:true});if(!from||!confirm('¿Unir la cuenta de '+from.name+' ('+money(from.balance)+') a '+name+'?'))return;for(let x of (await api('accounts')).accounts.filter(x=>x.mesa===from.key&&(x.items.length||x.paid)))await post('merge',{sale:x.id,into:a.id});await after();msg('✅ Cuenta de '+from.name+' unida a '+name+'.')};
@@ -179,7 +264,7 @@ async function mesas(){let r=await api('accounts'),key=JSON.stringify([r,openId,
    can('descuento')&&a.items.length?btn('Descuento',async()=>{if(await form('Descuento',[{k:'value',label:'Valor en pesos',type:'number',value:a.discount}],v=>api('discount',{...v,sale:a.id})))await after()},'alt'):null,
    a.items.length||a.paid?btn('Anular cuenta',async()=>{if(await form('Anular cuenta de '+name,[reason,...bossKey()],v=>api('void',{...v,sale:a.id}),'Anular'))await after()},'red'):null));
  show(el('div',{class:'placehead'},el('h2',{},name),el('span',{class:'chip '+here.state},STATE[here.state]),here.clients?el('span',{class:'muted'},here.clients+(here.clients===1?' cliente registrado':' clientes registrados')):null),
-  can('ventas','mesas','cobrar')?el('div',{class:'row'},btn('➕ Agregar valor',async()=>{sendTo=m;view='ventas';openId=null;amount='';await render()},'grow'),can('ventas','mesas')?btn('🍺 Agregar productos',async()=>{target={id:live[0]?live[0].id:(await post('open_table',{mesa:m})).sale,mesa:m};cart=[];view='carrito';openId=null;await render()},'alt grow'):null):null,
+  can('ventas','mesas','cobrar')?el('div',{class:'row'},btn('➕ Agregar valor',async()=>{sendTo=m;view='ventas';openId=null;amount='';await render()},'grow'),can('ventas','mesas')?btn('🍺 Agregar productos',()=>addHere(),'alt grow'):null,can('ventas','mesas')?btn('📷 Escanear',async()=>{await addHere();scanSell()},'alt grow'):null):null,
   ...(live.length?live.map(accountCard):[card('',el('p',{class:'muted'},'Sin cuenta pendiente. Agrega un valor o un producto para abrirla.'))]),
   live.length>1&&can('mesas','cobrar')?btn('Unir las '+live.length+' cuentas de '+name,async()=>{for(let x of live.slice(1))await post('merge',{sale:x.id,into:live[0].id});await after()},'alt'):null,
   el('div',{class:'row',style:'margin-top:10px'},can('cobrar','reportes','anular')?btn('📜 Cuentas cerradas de '+name,async()=>{await go('historial');where=m;await historial()},'alt'):null,
@@ -195,15 +280,27 @@ async function pedidos(){let r=await api('orders'),key=JSON.stringify(r);if(key=
  show(card('🧾 Pedidos activos',...list(active.map(row),'No hay pedidos pendientes.')),card('Últimas 24 horas',...list(done.map(row),'Sin historial.')))}
 
 // ---- Productos e inventario ----
-function productForm(p){return form(p?'Editar producto':'Nuevo producto',[{k:'name',label:'Nombre',value:p?.name,required:true},{k:'category',label:'Categoría',value:p?.category,hint:'Cervezas, Licores, Comidas…'},{k:'price',label:'Precio de venta',type:'number',value:p?.price,required:true},{k:'cost',label:'Precio de compra',type:'number',value:p?.cost??0},
-  {k:'track',label:'Controlar existencias',type:'checkbox',value:p?p.track:true},...(p?[]:[{k:'stock',label:'Existencias actuales',type:'number',value:0}]),{k:'minimum',label:'Avisar cuando queden',type:'number',value:p?.minimum??0}],v=>api('product',{...v,id:p?.id}))}
+const fields=p=>({id:p.id,name:p.name,category:p.category,price:p.price,cost:p.cost,minimum:p.minimum,track:!!p.track,code:p.code});
+function productForm(p,code){return form(p?'Editar producto':'Nuevo producto',[{k:'code',label:'Código de barras',value:p?p.code:code||'',hint:'Vacío: se crea un código interno'},{k:'name',label:'Nombre del producto',value:p?.name,required:true},{k:'category',label:'Categoría',value:p?.category,hint:'Cervezas, Licores, Comidas…'},{k:'cost',label:'Precio de compra',type:'number',value:p?.cost??0},{k:'price',label:'Precio de venta',type:'number',value:p?.price,required:true},
+  {k:'track',label:'Controlar existencias',type:'checkbox',value:p?p.track:true},...(p?[]:[{k:'stock',label:'Cantidad inicial',type:'number',value:0}]),{k:'minimum',label:'Avisar cuando queden',type:'number',value:p?.minimum??0},{k:'photo',label:'Imagen (opcional)',type:'photo',value:p&&p.photo?'/api/pos/photo?id='+p.id+'&v='+p.photo:''}],v=>api('product',{...v,auto_code:true,id:p?.id}))}
+// Código EAN-13 en SVG para imprimir etiquetas.
+function bars(code){let L=['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'],R=L.map(x=>x.replace(/./g,c=>c==='1'?'0':'1')),G=R.map(x=>[...x].reverse().join('')),P=['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'][code[0]],b='101'+[...code.slice(1,7)].map((c,i)=>(P[i]==='L'?L:G)[c]).join('')+'01010'+[...code.slice(7)].map(c=>R[c]).join('')+'101',w='';
+ for(let i=0;i<95;i++)if(b[i]==='1')w+='<rect x="'+(i+11)+'" y="4" width="1" height="42"/>';return '<svg viewBox="0 0 117 58" width="100%" shape-rendering="crispEdges" role="img" aria-label="Código '+code+'"><rect width="117" height="58" fill="#fff"/>'+w+'<text x="58.5" y="55" font-size="8" text-anchor="middle" font-family="monospace" textLength="95">'+code+'</text></svg>'}
+async function labelOf(p){let code=p.code;if(!code)code=(await post('product',{...fields(p),auto_code:true})).code;
+ let tag=el('div',{class:'receipt tag'},el('b',{},p.name),el('div',{},money(p.price)));if(/^\d{13}$/.test(code)){let d=el('div',{});d.innerHTML=bars(code);tag.append(d)}else tag.append(el('div',{},code));
+ $('box').replaceChildren(tag,el('p',{class:'row'},el('button',{class:'grow',onclick:()=>window.print()},'🖨 Imprimir etiqueta'),el('button',{class:'alt',onclick:()=>{$('modal').hidden=true}},'Cerrar')));$('modal').hidden=false}
+// Lista con búsqueda por nombre o código, sin volver a pedir los datos.
+function finder(items,row,empty){let q=el('input',{placeholder:'🔎 Buscar por nombre o código'}),box=el('div',{}),paint=()=>{let v=q.value.trim().toLowerCase();box.replaceChildren(...list(items.filter(p=>p.name.toLowerCase().includes(v)||(p.code||'').toLowerCase().includes(v)).map(row),items.length?'Ningún producto coincide.':empty))};q.oninput=paint;paint();return [el('p',{},q),box]}
+const withPhoto=(p,node)=>p.photo?el('div',{class:'withphoto'},thumb(p),node):node;
 async function productos(){let items=(await api('products')).items,done=async()=>{await productos()};
- show(card('🍺 Productos',btn('➕ Nuevo producto',async()=>{if(await productForm())await done()},'green'),...list(items.map(p=>line(p.name+(p.active?'':' (desactivado)'),[p.category,'Venta '+money(p.price),'Compra '+money(p.cost),p.track?'Existencias '+p.stock:'Sin control de existencias'].join(' · '),
-  btn('Editar',async()=>{if(await productForm(p))await done()},'alt'),btn(p.active?'Desactivar':'Activar',async()=>{await post('product',{id:p.id,remove:true});await done()},p.active?'red':'alt'),p.active?btn('📣 En la TV',async()=>{await post('announce',{id:p.id});msg('✅ Anuncio agregado a la TV.')},'alt'):null)),'Aún no hay productos.')))}
-async function inventario(){let r=await api('inventory');
- show(card('📦 Existencias',...list(r.items.map(p=>line((p.stock<=p.minimum?'⚠ ':'')+p.name+' · '+p.stock,p.stock<=p.minimum?'Inventario bajo (aviso en '+p.minimum+')':'',
-  btn('Entrada o salida',async()=>{if(await form(p.name,[{k:'delta',label:'Cantidad (negativa para salidas)',type:'number',required:true},{k:'reason',label:'Motivo',required:true,hint:'Daño, conteo, cortesía…'}],v=>api('stock',{...v,product:p.id})))await inventario()},'alt'))),'No hay productos con control de existencias.')),
-  card('Movimientos recientes',...list(r.moves.map(m=>line((m.delta>0?'+':'')+m.delta+' '+m.name,[m.reason,m.ref,m.actor,when(m.created)].join(' · '))),'Sin movimientos.')))}
+ show(btn('📷 ESCANEAR PARA INGRESAR PRODUCTOS',scanIn,'send full'),card('🍺 Productos',btn('➕ Nuevo producto',async()=>{if(await productForm()){await done();msg('✅ Producto creado.')}},'green'),...finder(items,p=>withPhoto(p,line(p.name+(p.active?'':' (desactivado)'),[p.category,'Venta '+money(p.price),'Compra '+money(p.cost),p.track?'Existencias '+p.stock:'Sin control de existencias',p.code?'Código '+p.code:'Sin código'].join(' · '),
+  btn('Editar',async()=>{if(await productForm(p))await done()},'alt'),btn(p.code?'Etiqueta':'Crear código',async()=>{let had=p.code;await labelOf(p);if(!had)await done()},'alt'),btn(p.active?'Desactivar':'Activar',async()=>{await post('product',{id:p.id,remove:true});await done()},p.active?'red':'alt'),p.active?btn('📣 En la TV',async()=>{await post('announce',{id:p.id});msg('✅ Anuncio agregado a la TV.')},'alt'):null)),'Aún no hay productos.')))}
+let moveOf=0;
+async function inventario(){let r=await api('inventory'+(moveOf?'?product='+moveOf:'')),low=r.items.filter(p=>p.stock<=p.minimum),one=r.items.find(p=>p.id===moveOf);
+ show(btn('📷 ESCANEAR PARA INGRESAR PRODUCTOS',scanIn,'send full'),low.length?card('⚠ Por agotarse',...low.map(p=>line(p.name+' · quedan '+p.stock,p.minimum?'Aviso en '+p.minimum:''))):null,
+  card('📦 Existencias',...finder(r.items,p=>withPhoto(p,line((p.stock<=p.minimum?'⚠ ':'')+p.name+' · '+p.stock,[p.category,p.code&&'Código '+p.code].filter(Boolean).join(' · '),
+  btn('Entrada o salida',async()=>{if(await form(p.name,[{k:'delta',label:'Cantidad (negativa para salidas)',type:'number',required:true},{k:'reason',label:'Motivo',required:true,hint:'Daño, conteo, cortesía…'}],v=>api('stock',{...v,product:p.id})))await inventario()},'alt'),btn('Movimientos',async()=>{moveOf=p.id;await inventario();$('moves').scrollIntoView({behavior:'smooth'})},'alt'))),'No hay productos con control de existencias.')),
+  el('div',{class:'card',id:'moves'},el('h2',{},one?'Movimientos de '+one.name:'Movimientos recientes'),one?btn('Ver todos',async()=>{moveOf=0;await inventario()},'alt'):null,...list(r.moves.map(m=>line((m.delta>0?'+':'')+m.delta+' '+m.name,[m.reason,m.ref,m.actor,when(m.created)].filter(Boolean).join(' · '))),'Sin movimientos.')))}
 
 // ---- Caja ----
 async function caja(){let r=await api('cash'),key=JSON.stringify(r);if(key===seen)return;seen=key;let b=r.open,after=async()=>{seen='';me=await api('me');await render()};
