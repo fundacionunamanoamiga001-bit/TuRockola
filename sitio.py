@@ -27,7 +27,7 @@ def get(p):
  if p=='/manual': return 200,manual('MANUAL-PROPIETARIOS','/propietarios'),text,'no-store'
  conf=billing.settings()
  if p=='/privacidad': return 200,privacy(conf).encode(),text,'no-store'
- data={'plans':[{k:x[k] for k in ('id','code','name','tagline','monthly','yearly','price','discount','trial_days','benefits')} for x in billing.plans(True)],'whatsapp':conf['whatsapp'],'email':conf['email'],'form':open_form(conf)}
+ data={'plans':billing.offered(),'prices':conf['public_prices']=='1','whatsapp':conf['whatsapp'],'email':conf['email'],'form':open_form(conf)}
  page=(ROOT/'comercial.html').read_text(encoding='utf-8').replace('/*DATOS*/null',json.dumps(data,ensure_ascii=False).replace('<','\\u003c'),1)
  return 200,page.encode(),text,'no-store'
 def manual(name,back):

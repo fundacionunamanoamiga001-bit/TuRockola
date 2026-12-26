@@ -69,6 +69,7 @@ class T(unittest.TestCase):
   s=sub(1); self.assertTrue(s['exempt']); self.assertEqual(s['state'],'activa'); self.ok(Person()('/api/login',{'password':'admin-prueba-1'}))
   for p in ('/','/cliente','/admin','/tv','/pos','/parques','/bar/nebula','/super','/propietarios'): self.ok(Person()(p))
  def test_02_planes(self):
+  self.assertEqual(state()['settings']['public_prices'],'0'); self.ok(SU('/api/super/settings_save',{'public_prices':True}))
   P={p['code']:p for p in state()['plans']}; self.assertEqual(set(P),{'basico','profesional','premium'}); self.assertFalse(any(p['active'] for p in P.values()))
   base=lambda c,**k:{'plan':P[c]['id'],**{x:P[c][x] for x in ('name','tagline','month_days','year_days','trial_days','discount','benefits','modules')},'active':True,**k}
   self.ok(SU('/api/super/plan_save',base('basico',monthly=0,yearly=0)),400)   # no se publica sin precio
@@ -193,6 +194,13 @@ class T(unittest.TestCase):
   self.assertIn('Solicitar demostración',self.ok(Person()('/',host='nebula.example'))); self.assertIn('welcomeMenu',self.ok(Person()('/'))); self.assertIn('welcomeMenu',self.ok(Person()('/cliente',host='nebula.example')))
   for f in ('logo-claro.svg','favicon.svg','montserrat.woff','cap-cliente.webp','cap-tv.webp','cap-portal.webp','cap-pos.webp','cap-juegos.webp'): self.assertEqual(Person()('/nebula/'+f,raw=True)[0],200,f)
   for f in ('../app.py','..%2fapp.py','app.py','x.svg'): self.assertEqual(Person()('/nebula/'+f,raw=True)[0],404,f)
+ def test_20a_precios_internos(self):
+  o=T.bars[1]['owner']; mine=sub(T.bars[1]['id'])['plan_id']; self.ok(SU('/api/super/settings_save',{'public_prices':False}))
+  html=self.ok(Person()('/nebula-club')); self.assertIn('PREMIUM',html); self.assertIn('"prices": false',html)
+  for word in ('"monthly"','"yearly"','"price"','"discount"','60000','180000'): self.assertNotIn(word,html)
+  P=self.ok(o('/api/owner/state'))['plans']; self.assertEqual([p['id'] for p in P],[mine])
+  other=next(p for p in T.P.values() if p['id']!=mine); self.ok(o('/api/owner/pay',{'plan':other['id'],'cycle':'mensual'}),409)
+  self.ok(o('/api/owner/pay',{'plan':mine,'cycle':'mensual'})); self.ok(SU('/api/super/settings_save',{'public_prices':True}))
  def test_20b_manuales(self):
   self.assertIn('Preparar el bar',self.ok(Person()('/manual'))); code,page=Person()('/super/manual'); self.assertEqual(code,401); self.assertIn('href="/super"',page); self.assertNotIn('Incorporar un bar',page); self.assertIn('<svg',Person()('/favicon.ico')[1]); self.assertIn('Incorporar un bar',self.ok(SU('/super/manual')))
  def test_20c_imagen(self):

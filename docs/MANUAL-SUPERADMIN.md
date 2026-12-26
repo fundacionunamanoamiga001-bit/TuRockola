@@ -3,7 +3,7 @@
 Guía del panel **NEBULA CLUB – CONTROL CENTRAL**, en `/super`. Solo lo abre quien tiene la clave de superadministrador.
 
 ## Antes de vender
-1. En **Planes** escribe los precios de BÁSICO, PROFESIONAL y PREMIUM, revisa sus módulos y marca **Publicado**.
+1. Los precios se manejan por interno: la página comercial muestra los planes sin valores y con botón para cotizar. En **Planes** revisa los módulos y escribe tus precios; solo los ves tú y el propietario que tenga ese plan. Si quieres mostrarlos a todos, enciéndelo en **Ajustes** y marca cada plan como **Publicado**.
 2. En **Ajustes** completa WhatsApp, correo, nombre legal y NIT. Sin nombre legal y correo, el formulario comercial queda cerrado.
 3. En Railway agrega las claves de correo y de Wompi (ver "Claves en Railway").
 

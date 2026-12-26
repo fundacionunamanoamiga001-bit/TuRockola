@@ -42,7 +42,7 @@ def setup():
   if first: c.execute('INSERT OR IGNORE INTO subscriptions(bar_id,exempt,starts) SELECT id,1,created FROM bars')
 
 # ---------- ajustes de la plataforma ----------
-SETTINGS={'grace_days':'5','auto_suspend':'0','whatsapp':'','email':'','legal_name':'','legal_id':'','legal_address':''}
+SETTINGS={'grace_days':'5','auto_suspend':'0','public_prices':'0','whatsapp':'','email':'','legal_name':'','legal_id':'','legal_address':''}
 def settings():
  with multibar.platform() as c: return {**SETTINGS,**{r['key']:r['value'] for r in c.execute('SELECT key,value FROM platform_settings') if r['key'] in SETTINGS}}
 def save_settings(d):
@@ -50,7 +50,8 @@ def save_settings(d):
  for k in SETTINGS:
   if k in d: out[k]=multibar.clean(d[k],100)
  if 'grace_days' in out and not re.fullmatch(r'\d{1,2}',out['grace_days']): raise Stop('Los días de plazo deben ser un número entre 0 y 99.')
- if 'auto_suspend' in out: out['auto_suspend']='1' if d['auto_suspend'] in (True,'1',1) else '0'
+ for k in ('auto_suspend','public_prices'):
+  if k in out: out[k]='1' if d[k] in (True,'1',1) else '0'
  if out.get('whatsapp'):
   n=re.sub(r'\D','',out['whatsapp']); n='57'+n if len(n)==10 and n.startswith('3') else n
   if not 11<=len(n)<=15: raise Stop('Escribe un WhatsApp válido, por ejemplo 300 123 4567.')
@@ -72,6 +73,16 @@ def public_plan(r):
  p['price']={k:price(r,k) for k in CYCLES}; return p
 def plans(only_active=False):
  with multibar.platform() as c: return [public_plan(r) for r in c.execute('SELECT * FROM plans'+(' WHERE active=1' if only_active else '')+' ORDER BY sort,id')]
+def offered():
+ """Planes de la página comercial. Con precios internos salen sin ningún valor."""
+ keys=('id','code','name','tagline','trial_days','benefits')
+ if settings()['public_prices']=='1': return [{k:p[k] for k in keys+('monthly','yearly','price','discount')} for p in plans(True)]
+ return [{k:p[k] for k in keys} for p in plans() if p['active'] or p['code'] in ('basico','profesional','premium')]
+def payable(bar_id):
+ """Planes que un bar puede pagar en línea. Con precios internos, solo el que tiene asignado."""
+ if settings()['public_prices']=='1': return plans(True)
+ with multibar.platform() as c: s=c.execute('SELECT plan_id FROM subscriptions WHERE bar_id=?',(bar_id,)).fetchone()
+ return [p for p in plans() if s and p['id']==s['plan_id'] and (p['monthly'] or p['yearly'])]
 def whole(v,label,low,high):
  if type(v) is not int or not low<=v<=high: raise Stop('%s: escribe un número entre %s y %s.'%(label,f'{low:,}'.replace(',','.'),f'{high:,}'.replace(',','.')))
  return v
@@ -175,9 +186,10 @@ def checkout(bar_id,plan_id,cycle,email,back):
  """Prepara el pago en la página de Wompi. El valor y la firma salen del servidor."""
  if not ready(): raise Stop('Los pagos en línea todavía no están activados. Escríbenos para pagar por otro medio.',503)
  if cycle not in CYCLES: raise Stop('Elige pago mensual o anual.')
+ private=settings()['public_prices']!='1'
  with multibar.platform() as c:
   p=plan_row(c,plan_id); s=c.execute('SELECT plan_id FROM subscriptions WHERE bar_id=?',(bar_id,)).fetchone()
-  if not p['active'] and not (s and s['plan_id']==p['id']): raise Stop('Ese plan no está disponible.',409)
+  if (private or not p['active']) and not (s and s['plan_id']==p['id']): raise Stop('Ese plan no está disponible.',409)
   amount=price(p,cycle)
   if not amount: raise Stop('Ese plan no tiene pago '+cycle+'.',409)
   ref=new_payment(c,bar_id,p,cycle,amount,'Wompi','creado')

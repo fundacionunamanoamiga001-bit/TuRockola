@@ -165,7 +165,7 @@ def state(owner,summary):
  out['bar']={'id':bar['id'],'name':bar['name'],'slug':bar['slug'],'city':bar['city'],'active':bar['status']=='active'}
  out['modules']=modules(owner,bar); out['perms']=owner['perms']
  out['subscription']=billing.summary(bar['id']); out['pay_ready']=billing.ready(); out['pay_sandbox']=billing.SANDBOX
- out['plans']=[{k:p[k] for k in ('id','name','tagline','price','benefits')} for p in billing.plans(True)]; out['support']={k:v for k,v in billing.settings().items() if k in ('whatsapp','email')}
+ out['plans']=[{k:p[k] for k in ('id','name','tagline','price','benefits')} for p in billing.payable(bar['id'])]; out['support']={k:v for k,v in billing.settings().items() if k in ('whatsapp','email')}
  if bar['status']=='active': link=base_url()+'/bar/'+bar['slug']; out['link']=link; out['qr']=qr.svg(link)
  if 'configuracion' in owner['perms']: out['brand']={k:bar[k] for k in ('welcome','color1','color2','address','city','phone')}
  out['summary']=summary(bar['id'],[m['key'] for m in out['modules'] if m['state']=='on'])
