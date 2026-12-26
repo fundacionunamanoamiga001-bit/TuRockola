@@ -345,8 +345,9 @@ class T(unittest.TestCase):
   self.assertIn('/nebula-club',self.ok(Person()('/'))); self.assertNotIn('LLEVA NEBULA CLUB',self.ok(Person()(T.bars[1]['base']))); self.assertIn('/nebula-club',self.ok(Person()('/super')))
  def test_20c_imagen(self):
   for page in ('/','/tv','/pos','/parques','/propietarios','/super'): self.assertIn('/nebula/imagen.css',self.ok(Person()(page)),page)
-  for f,kind in (('imagen.css','text/css'),('iconos.js','text/javascript')):
+  for f,kind in (('imagen.css','text/css'),('iconos.js','text/javascript'),('atras.js','text/javascript')):
    p=Person(); self.ok(p('/nebula/'+f+'?v=1')); self.assertIn(kind,p.headers['Content-Type'])
+  for page in ('/','/pos','/parques','/propietarios','/super'): self.assertIn('/nebula/atras.js',self.ok(Person()(page)),page)
   p=Person(); bar=next(b for b in state()['bars'] if b['color1']) if any(b.get('color1') for b in state()['bars']) else None
   if bar: self.assertIn(':root{--a:'+bar['color1'],self.ok(p('/bar/'+bar['slug'])))
  def test_21_solicitudes(self):

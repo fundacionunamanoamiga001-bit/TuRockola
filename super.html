@@ -49,7 +49,7 @@ label{font-size:14px;color:#c4bfe0}label input[type=checkbox]{width:22px;height:
  <div id="ownerMore"><div class="card"><h2>🔑 Restablecer contraseña</h2><p class="muted">Se cierran sus sesiones y deberá crear una clave propia al ingresar.</p><form id="ownerPass"><input name="password" type="password" minlength="10" maxlength="100" autocomplete="new-password" placeholder="Nueva contraseña temporal (mínimo 10)" required><label><input type="checkbox" id="seePass">Mostrar lo que escribo</label><button>Restablecer</button></form></div>
  <div class="card"><h2>📜 Actividad</h2><div id="ownerLog"></div></div></div></section>
 </main><div id="msg" role="status" hidden></div>
-<script>
+<script src="/nebula/atras.js?v=1"></script><script>
 const $=id=>document.getElementById(id),el=(t,c,x)=>{let e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
 const btn=(t,f,c)=>{let b=el('button',c,t);b.type='button';b.onclick=()=>run(f);return b};
 let data=null,current=0,editing=0,clients=[],timer;
@@ -163,5 +163,10 @@ $('new').onclick=()=>openEdit(null);
 for(let b of document.querySelectorAll('.back'))b.onclick=()=>run(async()=>{await load();show('home')});
 $('loginForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('login',{username:$('user').value,password:$('pass').value});$('pass').value='';await load();show('home')})};
 $('out').onclick=()=>run(async()=>{await api('logout',{});data=null;show('login')});
+// Botón atrás del celular: de un detalle a su lista, y de una pestaña a Resumen.
+Atras.iniciar(()=>!$('login').hidden||!data?0:(tab==='resumen'?0:1)+($('home').hidden?1:0),()=>{
+ if(!$('home').hidden)return go('resumen');
+ if(!$('ready').hidden){if($('readyLink').textContent&&!$('readyLink').hidden&&!confirm('Este enlace no se vuelve a mostrar. ¿Ya lo enviaste o lo copiaste?'))return;$('readyLink').textContent=''}
+ show('home');run(load)});
 (async()=>{try{await load();show('home')}catch(e){show('login');$('setup').hidden=!(e.data&&e.data.configured===false)}})();
 </script></body></html>

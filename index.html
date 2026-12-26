@@ -38,7 +38,7 @@ form{display:grid;gap:10px}.card{background:#1c1630e6;border:1px solid #3d3159;b
 .clientRow{display:block;width:100%;text-align:left;background:#261e40;border-radius:14px;padding:12px;margin:8px 0;color:#fff;font:inherit;overflow-wrap:anywhere}.clientRow small{display:block;color:#bdb2d6;font-weight:400}#clientCard .acts button{min-height:52px;flex:1 1 140px}
 [hidden]{display:none!important}
 .wideTile{grid-column:1/-1}
-</style><link rel="stylesheet" href="/nebula/imagen.css?v=5"><script src="/nebula/iconos.js?v=1"></script></head><body>
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=5"><script src="/nebula/iconos.js?v=1"></script><script src="/nebula/atras.js?v=1"></script></head><body>
 <header><button class="alt" id="back" hidden>← Menú</button><img class="logo" src="/logo.jpg" alt="Logo Nebula Club Bar"><div class="brand"><h1>NEBULA CLUB BAR</h1><p id="room"></p></div></header>
 <main><p id="msg" role="status"></p>
 
@@ -136,7 +136,9 @@ const who=x=>(x.name||'Sin nombre')+' · +'+x.phone;
 async function open(v){msg('');show(v);await refresh()}
 function show(v){view=v;for(let id of VIEWS)if($(id))$(id).hidden=v!==id;$('queueBox').hidden=!['search','popularView','now','mine','play'].includes(v);document.querySelector('main').classList.toggle('wide',v==='play');$('back').hidden=['welcome','home','admin','login'].includes(v);if(v!=='play'&&active){active=false;if(player&&ready)player.pauseVideo();last=''}window.scrollTo(0,0)}
 const main_view=()=>staff?(state.admin?'admin':'login'):(state.me?'home':'welcome');
-$('back').onclick=()=>run(()=>['search','popularView','dedicate','mine'].includes(view)?open('ask'):view==='carta'?attention():['trivia','dare','wheel','number'].includes(view)?openParty():view==='wheelAdmin'?open('partyAdmin').then(loadParty):view==='clientCard'?open('clientPanel').then(()=>{panelKey='';return loadPanel()}):open(!staff&&!state.me?'welcome':main_view()));
+const goBack=()=>run(()=>['search','popularView','dedicate','mine'].includes(view)?open('ask'):view==='carta'?attention():['trivia','dare','wheel','number'].includes(view)?openParty():view==='wheelAdmin'?open('partyAdmin').then(loadParty):view==='clientCard'?open('clientPanel').then(()=>{panelKey='';return loadPanel()}):open(!staff&&!state.me?'welcome':main_view()));
+$('back').onclick=goBack;
+Atras.iniciar(()=>['','welcome','home','admin','login'].includes(view)?0:['search','popularView','dedicate','mine','carta','trivia','dare','wheel','number','wheelAdmin','clientCard'].includes(view)?2:1,goBack);
 
 /*C*/// ---- Cliente ----
 const go=v=>()=>open(v);

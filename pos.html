@@ -18,7 +18,7 @@ input,select{background:#140f22;color:#fff;width:100%;min-width:0}input[type=che
 #modal label{display:block;margin:8px 0 4px;font-size:14px}.receipt{background:#fff;color:#000;border-radius:8px;padding:14px;font:14px monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(min-width:850px){#sell{display:grid;grid-template-columns:1.5fr 1fr;gap:12px;align-items:start}}
 @media print{body>*:not(#modal){display:none!important}#modal{position:static;background:none;padding:0}#modal>div{background:none;padding:0}#modal button{display:none}}
-</style><link rel="stylesheet" href="/nebula/imagen.css?v=5"><script src="/nebula/iconos.js?v=1"></script></head><body class="pos">
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=5"><script src="/nebula/iconos.js?v=1"></script><script src="/nebula/atras.js?v=1"></script></head><body class="pos">
 <header><button class="alt" id="back" hidden>←</button><img src="/logo.jpg" alt=""><div><b>NEBULA CLUB POS</b><small id="who">Punto de venta</small></div><button class="alt" id="out" hidden>Salir</button></header>
 <main><p id="msg" role="status"></p>
 <section id="login" hidden><div class="card"><h2>🔒 Acceso al punto de venta</h2><form id="loginForm"><input id="pass" type="password" placeholder="Tu clave" required autocomplete="current-password"><p><button>Entrar</button></p></form><p class="muted">Cada empleado entra con su propia clave. El dueño entra primero por <a href="/admin" style="color:#ffd166">/admin</a>.</p></div></section>
@@ -81,11 +81,18 @@ const SECTIONS=[['ventas','🛒','VENTAS',['cobrar','ventas']],['mesas','🪑','
 function showLogin(){$('page').hidden=true;$('login').hidden=false;$('back').hidden=$('out').hidden=true;$('who').textContent='Punto de venta'}
 async function openPlace(m){view='mesas';openId=m;sendTo=null;seen='';msg('');kind=/^barra /.test(m)?'barra':kind==='otra'?'otra':'mesa';await render();scrollTo(0,0)}
 async function go(v){view=v;seen='';msg('');openId=null;sendTo=null;if(v!=='historial')where='';moveOf=0;if(v!=='carrito')target=null;await render()}
-async function render(){if(view!=='carrito')drawCart=()=>{};$('login').hidden=true;$('page').hidden=false;$('back').hidden=view==='home'&&!me.user.admin;$('out').hidden=me.user.admin;$('who').textContent=me.user.name+' · '+me.user.role+(me.cash_open?' · Caja abierta':' · Caja cerrada');
+async function render(){Atras.ajustar();if(view!=='carrito')drawCart=()=>{};$('login').hidden=true;$('page').hidden=false;$('back').hidden=view==='home'&&!me.user.admin;$('out').hidden=me.user.admin;$('who').textContent=me.user.name+' · '+me.user.role+(me.cash_open?' · Caja abierta':' · Caja cerrada');
  await ({home,ventas,carrito,historial,mesas,pedidos,productos,inventario,caja,compras,reportes,empleados})[view]()}
 const show=(...n)=>$('page').replaceChildren(...n.filter(Boolean));
 async function reload(){me=await api('me');seen='';await render()}
-$('back').onclick=()=>run(async()=>{if(view==='home'){location.href='/admin'}else if(view==='ventas'&&sendTo)await openPlace(sendTo);else if(view==='carrito'&&target)await openPlace(target.mesa);else if(view==='historial'&&where&&!/^(mesas|barras)$/.test(where))await openPlace(where);else if(openId){openId=null;seen='';await render()}else await go(view==='historial'||(view==='carrito'&&!target)?'ventas':view==='carrito'?'mesas':'home')});
+const goBack=()=>run(async()=>{if(view==='home'){Atras.salir('/admin')}else if(view==='ventas'&&sendTo)await openPlace(sendTo);else if(view==='carrito'&&target)await openPlace(target.mesa);else if(view==='historial'&&where&&!/^(mesas|barras)$/.test(where))await openPlace(where);else if(openId){openId=null;seen='';await render()}else await go(view==='historial'||(view==='carrito'&&!target)?'ventas':view==='carrito'?'mesas':'home')});
+$('back').onclick=goBack;
+// Botón atrás del celular: primero cierra la ventana abierta, luego el escáner y después la pantalla.
+const depth=()=>!me||$('page').hidden?0:view==='home'?0:openId||view==='carrito'&&!target||view==='historial'&&(!where||/^(mesas|barras)$/.test(where))?2:sendTo||view==='carrito'||view==='historial'?3:1;
+Atras.iniciar(()=>depth()+($('scan').hidden?0:1)+($('modal').hidden?0:1),()=>{
+ if(!$('modal').hidden){let b=[...$('box').querySelectorAll('button')].reverse().find(b=>/^(Cancelar|Cerrar)$/.test(b.textContent));if(b&&!$('modal').dataset.busy&&!$('box').querySelector('form button:disabled'))b.click();return}
+ if(!$('scan').hidden)return closeScan();
+ return goBack()});
 
 async function home(){let allowed=SECTIONS.filter(s=>s[3]?can(...s[3]):me.user.role==='administrador');
  show(el('div',{class:'two'},can('productos','inventario')?btn('📷 INGRESAR PRODUCTOS',async()=>{await go(can('inventario')?'inventario':'productos');scanIn()},'send'):null,can('cobrar','ventas','mesas')?btn('📷 ESCANEAR PARA COBRAR',async()=>{cart=[];await go('carrito');scanSell()},'send'):null),
@@ -233,7 +240,7 @@ async function pick(title,{kind:k='mesa',skip='',only=false,other=false}={}){let
 const reason={k:'reason',label:'Motivo',required:true},bossKey=()=>can('anular')?[]:[{k:'admin_password',label:'Clave del administrador',type:'password',required:true}];
 // Cobro: un toque en el medio de pago cobra todo; en una cuenta también se puede cobrar una parte.
 function payBox(title,total,info,pay,part){return new Promise(done=>{let err=el('p',{class:'warn'}),paying=false,close=v=>{$('modal').hidden=true;done(v)};
- let go=async m=>{if(paying)return;paying=true;err.textContent='';try{close(await pay(m))}catch(e){err.textContent=e instanceof TypeError?'Sin conexión. Toca otra vez el mismo medio de pago: no se cobra dos veces.':e.message}finally{paying=false}};
+ let go=async m=>{if(paying)return;paying=true;$('modal').dataset.busy=1;err.textContent='';try{close(await pay(m))}catch(e){err.textContent=e instanceof TypeError?'Sin conexión. Toca otra vez el mismo medio de pago: no se cobra dos veces.':e.message}finally{paying=false;delete $('modal').dataset.busy}};
  $('box').replaceChildren(...[el('h2',{},title),el('div',{class:'due'},money(total)),info?el('p',{class:'muted'},info):null,me.cash_open?null:el('p',{class:'warn'},'La caja está cerrada. Ábrela en CAJA para poder cobrar.'),el('p',{class:'muted'},'¿Con qué pagan?'),el('div',{class:'paybtns'},...me.methods.map(m=>el('button',{type:'button',className:'green',onclick:()=>go(m)},m))),part,err,el('button',{type:'button',className:'alt',onclick:()=>close(false)},'Cancelar')].filter(Boolean));$('modal').hidden=false})}
 function charge(a){let key=newKey(),part=el('input',{type:'number',inputMode:'numeric',placeholder:'Cobrar solo una parte'});part.oninput=()=>{key=newKey()};part.setAttribute('aria-label','Cobrar solo una parte, en pesos');
  return payBox('Cobrar '+a.place,a.balance,a.paid?'Total '+money(a.total)+' · Ya pagó '+money(a.paid):'',m=>api('pay',{key:key+m,sale:a.id,method:m,amount:part.value===''?a.balance:Number(part.value)}),part)}

@@ -18,7 +18,7 @@ input,select{font:inherit;width:100%;padding:12px;border-radius:12px;border:1px 
 #chatList{max-height:220px;overflow:auto}#chatList p{margin:4px 0;overflow-wrap:anywhere}.chips{display:flex;gap:6px;overflow-x:auto;padding:6px 0}.chips button{white-space:nowrap;background:#332653;min-height:40px;padding:8px 10px}
 #msg{position:fixed;left:12px;right:12px;bottom:14px;background:#ffd166;color:#221;border-radius:12px;padding:12px;font-weight:700;z-index:9;max-width:600px;margin:auto}
 #party{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:8}#party span{position:absolute;top:-40px;font-size:28px;animation:fall 3.5s linear forwards}@keyframes fall{to{transform:translateY(110vh) rotate(540deg)}}
-</style><link rel="stylesheet" href="/nebula/imagen.css?v=5"></head><body><main>
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=5"><script src="/nebula/atras.js?v=1"></script></head><body><main>
 <header><img src="/logo.jpg" alt=""><b>🎲 PARQUÉS<br><span class="muted">NEBULA CLUB BAR</span></b><a class="link" id="exit" href="/cliente">← Volver</a></header>
 <div id="closed" class="card" hidden></div>
 <section id="lobby" hidden>
@@ -128,6 +128,7 @@ async function refreshAdmin(){let a=await api('admin');show('admin');$('help').h
 // ---- arranque ----
 for(let id of ['capacity','adminCapacity'])for(let n of [2,4,6,8,10,12]){let o=el('option','',n+' jugadores');o.value=n;$(id).append(o)}
 $('capacity').value=4;$('adminCapacity').value=12;
+$('exit').onclick=e=>{e.preventDefault();Atras.salir($('exit').href)};
 if(isAdmin){$('exit').href='/admin';$('exit').textContent='← Panel'}
 $('create').onclick=()=>run(async()=>enter((await api('create',{name:$('roomName').value,capacity:+$('capacity').value,private:!!$('privacy').value})).room));
 $('adminCreate').onclick=()=>run(()=>adminPost('create',{capacity:+$('adminCapacity').value,name:''}));
