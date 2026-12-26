@@ -64,6 +64,7 @@ Se eligió Wompi por tener la comisión publicada más baja de las tres evaluada
 
 ## Seguridad
 - Contraseñas con PBKDF2-SHA256, 200.000 iteraciones y sal propia. Sesiones e invitaciones: solo se guarda su huella SHA-256.
+- Cambiar credenciales ajenas (`owner_password`, `owner_temp`, `owner_invite`, `admin_reset`) exige además la clave del superadministrador en `auth`. La temporal generada viaja una vez en la respuesta; solo se guarda su huella.
 - Cookies `HttpOnly`, `SameSite=Strict` y `Secure`; HSTS, `nosniff`, `X-Frame-Options` y `frame-ancestors`.
 - Solo se aceptan cuerpos JSON con tope de tamaño. Hay límites de intentos en todos los ingresos, pagos y formularios.
 - El `Host` solo elige la portada; nunca se usa para armar enlaces.

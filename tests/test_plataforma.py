@@ -539,6 +539,20 @@ class T(unittest.TestCase):
   p=Person(); self.ok(p('/api/owner/login',{'login':T.bars[2]['user'],'password':'clave-dueno-2'})); c=p.headers['Set-Cookie']; self.assertIn('HttpOnly',c); self.assertIn('SameSite=Strict',c); self.assertEqual(p.headers['X-Frame-Options'],'DENY'); self.assertIn('frame-ancestors',p.headers['Content-Security-Policy'])
   a=Person(); self.ok(a('/api/login',{'password':'admin-prueba-1'})); db=sqlite3.connect(DATA+'/rockola.db'); tokens=[r[0] for r in db.execute('SELECT token FROM sessions')]; db.close(); self.assertNotIn(a.jar['session'],tokens); self.assertIn(hashlib.sha256(a.jar['session'].encode()).hexdigest(),tokens); self.ok(a('/api/logout',{})); self.assertFalse(self.ok(a('/api/state'))['admin'])
   dump=json.dumps(state(),ensure_ascii=False); self.assertNotIn('clave-dueno',dump); self.assertNotIn(EVENTS,dump); self.assertNotIn('prv_test',dump); self.assertTrue(all(':' in r['password'] and len(r['password'])==97 for r in sql('SELECT password FROM owners')))
+ def test_22b_datos_de_acceso(self):
+  b,other=T.bars[2],T.bars[3]; X='/api/super/'; me='super-prueba-123'; row=lambda i:sql('SELECT * FROM owners WHERE bar_id=?',T.bars[i]['id'])[0]; o=row(2); keep=row(3); body={'owner':o['id'],'bar':b['id']}
+  for act,d in (('owner_temp',{}),('owner_password',{'password':'escrita-a-mano-1'}),('owner_invite',{}),('admin_reset',{'admin':1,'password':'otra-clave-9'})):
+   self.ok(Person()(X+act,{**body,**d,'auth':me}),401); self.ok(b['owner'](X+act,{**body,**d,'auth':me}),401); self.ok(SU(X+act,{**body,**d}),403)
+  self.assertEqual(row(2)['password'],o['password']); stop(); start()   # el freno de intentos vive en memoria
+  self.ok(SU(X+'owner_temp',{**body,'bar':other['id'],'auth':me}),409)
+  r=self.ok(SU(X+'owner_temp',{**body,'auth':me})); pw=r['password']; self.assertRegex(pw,r'^[a-z2-9]{4}(-[a-z2-9]{4}){2}$'); self.assertNotEqual(pw,self.ok(SU(X+'owner_temp',{**body,'auth':me}))['password'])
+  pw=self.ok(SU(X+'owner_temp',{**body,'auth':me}))['password']; self.ok(b['owner']('/api/owner/state'),401)   # se cierran sus sesiones
+  self.assertNotIn(pw,json.dumps(state(),ensure_ascii=False)); dump=b''.join(__import__('pathlib').Path(DATA,n).read_bytes() for n in os.listdir(DATA) if n.startswith('plataforma.db')); self.assertNotIn(pw.encode(),dump); self.assertEqual(len(row(2)['password']),97)
+  p=Person(); self.ok(p('/api/owner/login',{'login':b['user'],'password':'clave-dueno-2'}),403); self.ok(p('/api/owner/login',{'login':b['user'],'password':pw})); s=self.ok(p('/api/owner/state')); self.assertTrue(s['must_change']); self.assertNotIn('bar',s); self.ok(p('/api/owner/pay_nequi',{}),403)
+  self.ok(p('/api/owner/password',{'current':pw,'password':'clave-dueno-2'})); self.assertFalse(self.ok(p('/api/owner/state'))['must_change']); b['owner']=p
+  self.assertEqual(row(3),keep); self.ok(other['owner']('/api/owner/state'))   # el otro bar no cambia
+  a=[x for x in state()['audit'] if x['action']=='Generó contraseña temporal'][0]; self.assertIn('por superadmin',a['detail']); self.assertIn('IP',a['detail'])
+  codes=[SU(X+'owner_temp',{**body,'auth':'mala'})[0] for _ in range(6)]; self.assertEqual((codes[0],codes[-1]),(403,429)); self.ok(SU(X+'owner_temp',{**body,'auth':me}),429); self.ok(p('/api/owner/state')); stop(); start()
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

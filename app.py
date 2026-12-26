@@ -542,6 +542,16 @@ class Handler(BaseHTTPRequestHandler):
   except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
   if fresh is None: return self.send(200,data)
   return self.send(200,data,cookie=['vendedor=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s'%(fresh,vendedores.SESSION if fresh else 0,'; Secure' if SECURE else '')])
+ def prove_super(self,d):
+  """Cambiar credenciales ajenas exige escribir otra vez la clave del superadministrador: no basta la sesión abierta."""
+  key='super:'+self.ip(); now=time.time(); given=str(d.pop('auth','')).encode()
+  with lock:
+   a=[t for t in attempts.get(key,[]) if now-t<900]; attempts[key]=a
+   if len(a)>=5: raise multibar.Stop('Demasiados intentos. Espera quince minutos.',429)
+   good=hmac.compare_digest(given,multibar.SUPER_PASSWORD.encode())
+   if good: attempts.pop(key,None)
+   else: a.append(now)
+  if not good: multibar.security_event('clave de superadministrador incorrecta','al restablecer accesos',self.ip()); raise multibar.Stop('Tu contraseña de superadministrador no es correcta.',403)
  def super_area(self,method,p):
   self.raw_page=True
   token=self.cookie('superadmin'); ok=multibar.is_super(token,PASSWORD); secure='; Secure' if SECURE else ''
@@ -621,7 +631,8 @@ class Handler(BaseHTTPRequestHandler):
      c.execute('INSERT INTO admin_log(actor,action,phone,detail,created) VALUES(?,?,?,?,?)',('Superadministrador','Agregó créditos' if amount>0 else 'Descontó créditos',phone,'%+d · saldo %d'%(amount,balance(c,phone)),int(time.time())))
     with multibar.platform() as c: multibar.audit(c,bar['id'],'Ajustó créditos','%+d'%amount)
     return self.send(200,{'ok':True})
-   if action.startswith('owner_'): return self.send(200,owners.manage(action,d))
+   if action in ('owner_password','owner_temp','owner_invite','admin_reset'): self.prove_super(d)
+   if action.startswith('owner_'): return self.send(200,owners.manage(action,d,self.ip()))
    if action.startswith('seller_'): return self.send(200,vendedores.manage(action,d))
    if action=='onboard': return self.send(200,owners.onboard(d,init_bar))
    if action=='plan_save': return self.send(200,billing.save_plan(d))

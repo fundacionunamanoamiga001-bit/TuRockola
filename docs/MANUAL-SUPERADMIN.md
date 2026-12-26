@@ -15,6 +15,15 @@ Guía del panel **NEBULA CLUB – CONTROL CENTRAL**, en `/super`. Solo lo abre q
 
 Si el enlace venció, abre el propietario y toca **Enviar enlace de acceso**.
 
+## Datos de acceso de un bar
+En **Bares** toca **VER ACCESOS**. Ves usuario, propietario, correo y estado, y puedes copiarlos.
+
+- La contraseña de un propietario nunca se puede ver: NEBULA solo guarda su huella.
+- **Generar nueva contraseña temporal** crea una y la muestra **una sola vez**. Cópiala antes de cerrar.
+- **Restablecer contraseña** hace lo mismo con una que escribas tú.
+- Las dos piden tu contraseña de superadministrador, cierran las sesiones del propietario y lo obligan a crear la suya al entrar.
+- Cada cambio queda en **Seguridad → Registro de cambios** con usuario, fecha e IP.
+
 ## Ventas de los bares
 En **Ventas** ves lo que registró cada bar hoy, en la semana y en el mes. **Ver ventas** muestra el detalle con hora, empleado y anulaciones. Es solo consulta.
 

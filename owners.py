@@ -292,7 +292,9 @@ def onboard(d,init_bar):
   multibar.audit(c,bar['id'],'Creó propietario',user)
   if type(d.get('lead')) is int: c.execute("UPDATE leads SET status='cliente' WHERE id=?",(d['lead'],))
  return {'ok':True,'slug':slug,'bar':bar['id'],'bar_name':info['name'],**invite(owner)}
-def manage(name,d):
+LETTERS='abcdefghjkmnpqrstuvwxyz23456789'   # sin letras ni números que se confundan al dictarlos
+def temporary(): return '-'.join(''.join(secrets.choice(LETTERS) for _ in range(4)) for _ in range(3))
+def manage(name,d,ip=''):
  """Operaciones owner_* del panel /super (la sesión ya se validó)."""
  try:
   if name=='owner_create':
@@ -308,10 +310,15 @@ def manage(name,d):
     c.execute('UPDATE owners SET %s WHERE id=?'%','.join(k+'=?' for k in data),list(data.values())+[r['id']])
     if data['email']!=r['email']: c.execute('DELETE FROM owner_tokens WHERE owner_id=?',(r['id'],))
     multibar.audit(c,bar['id'],'Asignó propietario' if bar['id']!=r['bar_id'] else 'Editó propietario',data['username'])
-  elif name=='owner_password':
-   hashed=multibar.hash_password(new_password(d))
-   with multibar.platform() as c: c.execute('UPDATE owners SET password=?,must_change=1 WHERE id=?',(hashed,r['id'])); multibar.audit(c,r['bar_id'],'Restableció contraseña de propietario',r['username'])
-   forgive('who:'+r['username'],'who:'+r['email'])
+  elif name in ('owner_password','owner_temp'):
+   # Solo se guarda la huella. La clave temporal generada viaja una vez en esta respuesta y no se puede volver a consultar.
+   if 'bar' in d and d['bar']!=r['bar_id']: raise Stop('Ese propietario no es de este establecimiento.',409)
+   fresh=temporary() if name=='owner_temp' else new_password(d); hashed=multibar.hash_password(fresh)
+   with multibar.platform() as c:
+    c.execute('UPDATE owners SET password=?,must_change=1 WHERE id=?',(hashed,r['id']))
+    multibar.audit(c,r['bar_id'],'Generó contraseña temporal' if name=='owner_temp' else 'Restableció contraseña de propietario','%s · por %s%s'%(r['username'],multibar.SUPER_USER,' · IP '+ip if ip else ''))
+   log(r,'Contraseña restablecida','por '+multibar.SUPER_USER); forgive('who:'+r['username'],'who:'+r['email'])
+   if name=='owner_temp': return {'ok':True,'password':fresh}
   elif name=='owner_invite': return {'ok':True,**invite(r['id'])}
   elif name=='owner_active':
    on=1 if d.get('active') is True else 0

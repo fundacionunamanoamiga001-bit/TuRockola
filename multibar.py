@@ -224,7 +224,7 @@ def action(name,d,init_bar):
    if not a: raise Stop('Administrador no encontrado.',404)
    if name=='admin_reset':
     password=str(d.get('password','')); check_password(password)
-    c.execute('UPDATE bar_admins SET password=? WHERE id=?',(hash_password(password),a['id'])); audit(c,bar['id'],'Restableció contraseña',a['username'])
+    c.execute('UPDATE bar_admins SET password=? WHERE id=?',(hash_password(password),a['id'])); audit(c,bar['id'],'Restableció contraseña','%s · por %s'%(a['username'],SUPER_USER))
    else:
     c.execute('UPDATE bar_admins SET active=1-active WHERE id=?',(a['id'],)); audit(c,bar['id'],'Desactivó administrador' if a['active'] else 'Activó administrador',a['username'])
   end_sessions(bar['id'])
