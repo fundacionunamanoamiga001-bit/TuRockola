@@ -5,7 +5,7 @@ Guía del panel **NEBULA CLUB – CONTROL CENTRAL**, en `/super`. Solo lo abre q
 ## Antes de vender
 1. Los precios se manejan por interno: la página comercial muestra los planes sin valores y con botón para cotizar. En **Planes** revisa los módulos y escribe tus precios; solo los ves tú y el propietario que tenga ese plan. Si quieres mostrarlos a todos, enciéndelo en **Ajustes** y marca cada plan como **Publicado**.
 2. En **Ajustes** completa WhatsApp, correo, nombre legal y NIT. Sin nombre legal y correo, el formulario comercial queda cerrado.
-3. En Railway agrega las claves de correo y de Wompi (ver "Claves en Railway").
+3. En Railway agrega las claves de correo, de Nequi y, si quieres, de Wompi (ver "Claves en Railway").
 
 ## Incorporar un bar
 1. En **Bares** toca **Incorporar nuevo bar**. Si llegó por la página comercial, usa **Convertir en bar** en **Solicitudes** y los datos se llenan solos.
@@ -29,10 +29,14 @@ Abre el bar y usa **Plan y suscripción**:
 ## Vencimientos
 Al vencer, el bar pasa a **Pendiente de pago** durante los días de plazo y luego a **Vencida**. Por defecto **no se suspende solo**: lo decides tú en el bar.
 
-Si activas la suspensión automática en **Ajustes**, antes de suspender se consulta el estado real en Wompi. Si Wompi no responde o hay un pago en proceso, no se suspende. Al aprobarse el pago, el bar vuelve solo. Un bar que suspendiste a mano no se reactiva con un pago.
+Si activas la suspensión automática en **Ajustes**, antes de suspender se consulta el estado real en Nequi y Wompi. Si no responden o hay un pago en proceso, no se suspende. Al aprobarse el pago, el bar vuelve solo. Un bar que suspendiste a mano no se reactiva con un pago.
 
-## Pagos
-En **Pagos** están los últimos 100. **Por revisar** significa que el valor recibido no coincide: compáralo en tu cuenta de Wompi antes de hacer algo. Las devoluciones se hacen en Wompi; si anulas un pago allá, aquí se descuenta el período.
+## Recaudos
+En **Recaudos** ves el total, lo de hoy y lo del mes, los pagos pendientes, las suscripciones vencidas, los próximos vencimientos y el historial con su comprobante. Lo pagado por Nequi o Wompi se confirma y renueva solo: no tienes que aprobar nada.
+
+**Por revisar** es la excepción: el valor recibido no coincide o Nequi no dio una respuesta clara. Compáralo en tu cuenta de Nequi o Wompi antes de hacer algo. Si el dinero llegó, regístralo con **Registrar pago manual**.
+
+Avisos al propietario: cuando faltan 5 días, cuando falta 1 día y al vencer. Salen por correo, si está activo, y en su portal. Las devoluciones se hacen en Wompi; si anulas un pago allá, aquí se descuenta el período.
 
 ## Seguridad
 - **Seguridad** muestra ingresos fallidos, notificaciones de pago rechazadas y todos los cambios.
@@ -43,6 +47,7 @@ En **Pagos** están los últimos 100. **Por revisar** significa que el valor rec
 Se agregan en el servicio, sección **Variables**. Nunca las pegues en chats.
 
 - `BREVO_API_KEY` y `MAIL_FROM`: correos automáticos.
+- `NEQUI_CLIENT_ID`, `NEQUI_CLIENT_SECRET`, `NEQUI_API_KEY`, `NEQUI_COMMERCE_CODE`, `NEQUI_ENV`, `NEQUI_TEST_BARS` y `NEQUI_WEBHOOK_SECRET`: cobro con Nequi. **Recaudos** te muestra cuáles faltan.
 - `WOMPI_PUBLIC_KEY`, `WOMPI_PRIVATE_KEY`, `WOMPI_INTEGRITY_SECRET`, `WOMPI_EVENTS_SECRET`: pagos. Empieza con las claves de prueba (`pub_test_`).
 - `PUBLIC_URL`: la dirección pública, por ejemplo `https://nebulaclub.com.co`.
 - `COMMERCIAL_HOST`: dominios donde la portada es la página comercial, por ejemplo `nebulaclub.com.co,www.nebulaclub.com.co`.

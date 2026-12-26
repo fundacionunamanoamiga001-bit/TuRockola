@@ -17,14 +17,39 @@ Se usa **una base de datos por establecimiento**, no una base compartida con col
 | `app.py` | Servidor, rutas, música, clientes y panel del bar |
 | `multibar.py` | Bares, contexto por solicitud, módulos, marca, auditoría y seguridad |
 | `owners.py` | Propietarios: sesión, permisos, invitación, recuperación y alta completa (`onboard`) |
-| `billing.py` | Planes, suscripciones, Wompi, vencimientos y ajustes |
+| `billing.py` | Planes, suscripciones, cobros (Nequi y Wompi), comprobantes, vencimientos y ajustes |
+| `nequi.py` | Conector con la API oficial de Nequi. Solo habla con Nequi; no decide renovaciones |
 | `sitio.py`, `comercial.html`, `nebula/` | Página comercial, política de datos, manuales y solicitudes |
 | `qr.py` | Código QR en SVG |
 | `pos.py`, `party.py`, `ruleta.py`, `parques.py`, `chat.py`, `radio.py`, `music.py`, `catalog.py`, `clientes.py` | Módulos del bar |
 | `tests/` | Pruebas automáticas |
 
 ## Rutas públicas
-`/` y `/cliente` (clientes del primer bar), `/bar/<enlace>/…`, `/admin`, `/tv`, `/pos`, `/propietarios`, `/super`, `/nebula-club`, `/privacidad`, `/manual`, `/salud`, `/api/pagos/wompi`. Ninguna ruta anterior cambió. Con `COMMERCIAL_HOST`, solo en esos dominios `/` es la página comercial.
+`/` y `/cliente` (clientes del primer bar), `/bar/<enlace>/…`, `/admin`, `/tv`, `/pos`, `/propietarios`, `/super`, `/nebula-club`, `/privacidad`, `/manual`, `/salud`, `/api/pagos/wompi`, `/api/pagos/nequi/<clave>`. Ninguna ruta anterior cambió. Con `COMMERCIAL_HOST`, solo en esos dominios `/` es la página comercial.
+
+## Pagos con Nequi
+Usa pagos con notificación push, API versión 2. Configuración y certificación: `docs/NEQUI.md`.
+
+1. El propietario escribe su celular Nequi. El bar sale de su sesión, y el plan y el valor de la base.
+2. Se guardan el pago (`payments`) y su envío (`nequi_requests`) **antes** de llamar a Nequi. Un índice único impide dos cobros de Nequi abiertos en un bar.
+3. Nequi devuelve el identificador de la transacción y el propietario aprueba en su app. Vence a los 45 minutos.
+4. El estado se confirma con `getstatuspayment`: lo consulta el servidor cada 15 segundos, la pantalla cada 5 y también al llegar un aviso. Solo `35` con el valor exacto aprueba.
+5. `settle`, el mismo de Wompi, renueva una sola vez, reactiva, audita y avisa.
+
+| Respuesta de Nequi | Estado aquí | Renueva |
+|---|---|---|
+| 35 y valor exacto | Aprobado | Sí |
+| 35 y otro valor | Por revisar | No |
+| 33 | En proceso | No |
+| 10-455, 71 | Rechazado o cancelado | No |
+| 10-454 | Vencido | No |
+| Otra, error o sin respuesta | Sigue en proceso | No |
+
+**Envío sin respuesta.** Si Nequi no contesta al enviar, no se sabe si el cobro llegó. Se bloquea otro envío y, al vencer los 45 minutos, se pide el reverso, como indica Nequi. Si no lo acepta, queda **Por revisar**.
+
+**Avisos.** Exigen `NEQUI_WEBHOOK_SECRET` en la dirección o en `x-api-key`. El contenido solo indica qué cobro consultar; nunca aprueba nada.
+
+**Pruebas.** Con `NEQUI_ENV=pruebas` solo pueden pagar los bares de `NEQUI_TEST_BARS`, y esos pagos quedan como «Nequi pruebas»: no suman en Recaudos ni en comisiones.
 
 ## Pagos con Wompi
 1. El servidor calcula el valor, crea la referencia y firma con SHA-256: referencia + centavos + COP + vencimiento + secreto de integridad.
@@ -50,7 +75,7 @@ Al arrancar por primera vez se copian `plataforma.db` y la base de cada bar a ar
 Diarias, 7 por base, en `backups/` de cada bar y `backups-plataforma/`. Están en el mismo volumen: conviene activar además las copias del volumen en Railway.
 
 ## Pruebas
-`python3 -m unittest -v tests.test_plataforma` levanta el servidor con datos temporales y un Wompi simulado. Cubre alta de bares, aislamiento de clientes, créditos, ventas, productos, música y mensajes, accesos cruzados, módulos por plan, pagos falsos, repetidos, anulados y perdidos, vencimiento, suspensión, reactivación, página comercial y reinicio.
+`python3 -m unittest -v tests.test_plataforma` levanta el servidor con datos temporales y un Wompi y un Nequi simulados. Cubre alta de bares, aislamiento de clientes, créditos, ventas, productos, música y mensajes, accesos cruzados, módulos por plan, pagos falsos, repetidos, anulados y perdidos, vencimiento, suspensión, reactivación, página comercial y reinicio.
 
 ## Límites conocidos
 - SQLite y una sola réplica: suficiente para empezar, pero no se puede escalar a varias instancias. Antes de acercarse a cientos de bares hay que medir y planear PostgreSQL y un servidor de aplicación.

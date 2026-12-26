@@ -87,11 +87,11 @@ def privacy(conf):
 <p>Si eres cliente de un bar que usa NEBULA CLUB, el responsable de tus datos es ese bar, que decide para qué los usa. NEBULA CLUB los trata por encargo suyo. Puedes escribirle al bar o a nosotros.</p>
 <h2>Qué datos usamos y para qué</h2><ul>
 <li><strong>Interesados en contratar:</strong> nombre, establecimiento, ciudad, celular, correo y mensaje. Los usamos para responder tu solicitud y presentarte el servicio.</li>
-<li><strong>Propietarios y personal:</strong> nombre, usuario, correo y registro de actividad. Los usamos para dar acceso, proteger las cuentas y cobrar la suscripción.</li>
+<li><strong>Propietarios y personal:</strong> nombre, usuario, correo, celular de la cuenta Nequi si pagas por ese medio y registro de actividad. Los usamos para dar acceso, proteger las cuentas y cobrar la suscripción.</li>
 <li><strong>Clientes de los bares:</strong> celular, nombre, mesa, canciones, créditos, juegos y pedidos. Los usamos para atender tu mesa dentro de ese bar.</li>
 <li><strong>Solos y Solas:</strong> es voluntario y solo para mayores de 18 años. Los demás ven tu apodo; el administrador del bar puede leer y moderar los mensajes, que se borran a las 24 horas.</li></ul>
-<h2>Lo que no hacemos</h2><p>No vendemos tus datos, no mezclamos la información de un bar con la de otro y no guardamos números de tarjeta: los pagos se hacen en la página de Wompi.</p>
-<h2>Con quién se comparten</h2><p>Con los proveedores que hacen funcionar el servicio: alojamiento (Railway, en Estados Unidos), música (YouTube), pagos (Wompi) y correo (Brevo). La televisión muestra solo el número de mesa y la dedicatoria que escribas.</p>
+<h2>Lo que no hacemos</h2><p>No vendemos tus datos, no mezclamos la información de un bar con la de otro y no guardamos números de tarjeta: los pagos se aprueban en tu app Nequi o en la página de Wompi.</p>
+<h2>Con quién se comparten</h2><p>Con los proveedores que hacen funcionar el servicio: alojamiento (Railway, en Estados Unidos), música (YouTube), pagos (Nequi y Wompi) y correo (Brevo). La televisión muestra solo el número de mesa y la dedicatoria que escribas.</p>
 <h2>Tus derechos</h2><ul><li>Conocer, actualizar y corregir tus datos.</li><li>Pedir prueba de tu autorización y saber qué uso les hemos dado.</li><li>Revocar la autorización o pedir que los borremos, salvo que una ley obligue a conservarlos.</li><li>Presentar una queja ante la Superintendencia de Industria y Comercio.</li><li>Consultarlos gratis.</li></ul>
 <h2>Cómo pedirlo</h2><p>Escribe al correo indicado con tu nombre, tu celular y lo que necesitas. Las consultas se responden en máximo 10 días hábiles y los reclamos en máximo 15 días hábiles.</p>
 <h2>Seguridad y vigencia</h2><p>Las contraseñas se guardan cifradas, cada bar tiene su propia base de datos y se hacen copias diarias. Conservamos los datos mientras exista la relación con el bar o con nosotros, y luego solo el tiempo que exija la ley.</p>

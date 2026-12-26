@@ -279,6 +279,12 @@ def billing_loop():
   try: billing.tick()
   except Exception as e: print('Revisión de suscripciones:',type(e).__name__,flush=True)
   time.sleep(1800)
+def nequi_loop():
+ # Confirma los cobros de Nequi en segundos, sin depender del navegador ni del aviso.
+ while True:
+  time.sleep(15)
+  try: billing.nequi_poll()
+  except Exception as e: print('Revisión de Nequi:',type(e).__name__,flush=True)
 def page(path):
  # Cada dirección recibe solo su interfaz: el cliente nunca descarga el panel.
  html=(ROOT/'index.html').read_text(encoding='utf-8')
@@ -415,12 +421,13 @@ class Handler(BaseHTTPRequestHandler):
  def route(self,method):
   """Decide a qué bar pertenece la solicitud antes de tocar cualquier dato."""
   u=urllib.parse.urlparse(self.path); p=u.path; multibar.enter(1); self.raw_page=False
-  if p in ('/super','/super/manual') or p.startswith('/api/super/'): return self.super_area(method,p)
+  if p in ('/super','/super/manual','/super/comprobante') or p.startswith('/api/super/'): return self.super_area(method,p)
   if p=='/favicon.ico': self.path=p='/nebula/favicon.svg'
   if p=='/salud': return self.send(200,{'ok':True}) if method=='GET' else self.send(405,{'error':'Solo GET'})
   if p=='/api/pagos/wompi': return self.wompi(method)
+  if p=='/api/pagos/nequi' or p.startswith('/api/pagos/nequi/'): return self.nequi(method,p)
   if sitio.owns(p,self.headers.get('Host','')): return self.site(method,p)
-  if p in ('/propietarios','/propietarios/') or p.startswith('/api/owner/'): return self.owner_area(method,p)
+  if p in ('/propietarios','/propietarios/','/propietarios/comprobante') or p.startswith('/api/owner/'): return self.owner_area(method,p)
   if p in ('/vendedores','/vendedores/') or p.startswith('/api/vendedor/'): return self.seller_area(method,p)
   prefix=''; bar_id=1
   m=re.match(r'^/bar/([a-z0-9-]{1,40})(/.*)?$',p)
@@ -465,6 +472,18 @@ class Handler(BaseHTTPRequestHandler):
   d=self.body_json(30000)
   if d is None: return self.send(400,{'error':'Solicitud inválida'})
   code,result=billing.event(d,self.ip()); return self.send(code,{'result':result})
+ def nequi(self,method,p):
+  """Avisos de Nequi. Exige nuestra clave y luego consulta el estado directamente en Nequi."""
+  if method!='POST': return self.send(405,{'error':'Solo POST'})
+  if self.limited(attempts,'nequi:'+self.ip(),120,60): return self.send(429,{'error':'Demasiadas solicitudes'})
+  with lock: attempts.setdefault('nequi:'+self.ip(),[]).append(time.time())
+  n=self.headers.get('Content-Length','0')
+  if not n.isdigit() or int(n)>30000: return self.send(400,{'error':'Solicitud inválida'})
+  code,result=billing.nequi_event(self.rfile.read(int(n)),(p[len('/api/pagos/nequi/'):],self.headers.get('x-api-key','')),self.ip()); return self.send(code,{'result':result})
+ def receipt(self,bar_id=None):
+  ref=(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('ref') or [''])[0]
+  try: return self.send(200,billing.receipt(ref,bar_id),'text/html; charset=utf-8')
+  except multibar.Stop as e: return self.send_error_page(e.status,str(e),'/comprobante')
  def site(self,method,p):
   """Página comercial, privacidad y solicitudes. Es pública y no toca datos de ningún bar."""
   self.raw_page=True
@@ -479,6 +498,9 @@ class Handler(BaseHTTPRequestHandler):
   """Portal para propietarios: aparte del acceso de clientes, de /admin y de /super."""
   self.raw_page=True; token=self.cookie('propietario'); action=p.rsplit('/',1)[1]
   if method=='GET':
+   if p=='/propietarios/comprobante':
+    owner=owners.find(token)
+    return self.receipt(owner['bar_id']) if owner and not owner['must_change'] else self.send_error_page(401,'Entra primero a tu portal.',p,'/propietarios','Entrar')
    if not p.startswith('/api/'): return self.send(200,page_owners(),'text/html; charset=utf-8')
    if action!='state': return self.send(404,{'error':'No encontrado'})
    owner=owners.find(token)
@@ -526,7 +548,8 @@ class Handler(BaseHTTPRequestHandler):
   if method=='GET':
    if p=='/super': return self.send(200,page_super(),'text/html; charset=utf-8')
    if p=='/super/manual' and ok: return self.send(200,sitio.manual('MANUAL-SUPERADMIN','/super'),'text/html; charset=utf-8')
-   if p=='/super/manual': return self.send_error_page(401,'Para ver el manual, entra primero al Control Central.',p,'/super','Entrar')
+   if p=='/super/comprobante' and ok: return self.receipt()
+   if p in ('/super/manual','/super/comprobante'): return self.send_error_page(401,'Entra primero al Control Central.',p,'/super','Entrar')
    if not ok: return self.send(401,{'error':'Solo el superadministrador.','configured':multibar.configured(PASSWORD)})
    if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),**vendedores.panel(),'leads':sitio.leads(),'security':multibar.security_items(),'public_host':sitio.HOST})
    args=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -605,7 +628,7 @@ class Handler(BaseHTTPRequestHandler):
    if action=='settings_save': return self.send(200,billing.save_settings(d))
    if action=='lead_status': return self.send(200,sitio.lead_status(d))
    if action=='pay_reconcile':
-    if not billing.ready(): raise multibar.Stop('Wompi todavía no está configurado.',503)
+    if not billing.ready() and not billing.nequi.ready(): raise multibar.Stop('Los pagos en línea todavía no están configurados.',503)
     return self.send(200,{'ok':True,'unknown':len(billing.reconcile())})
    if action.startswith('sub_'):
     bar=multibar.get(d.get('bar')) if type(d.get('bar')) is int else None
@@ -1075,6 +1098,7 @@ class Handler(BaseHTTPRequestHandler):
   return self.send(200,{'ok':True})
 if __name__=='__main__':
  threading.Thread(target=billing_loop,daemon=True).start()
+ threading.Thread(target=nequi_loop,daemon=True).start()
  radio.start(library)
  print('NEBULA CLUB: http://localhost:'+os.environ.get('PORT','8000'),flush=True)
  ThreadingHTTPServer(('0.0.0.0',int(os.environ.get('PORT','8000'))),Handler).serve_forever()

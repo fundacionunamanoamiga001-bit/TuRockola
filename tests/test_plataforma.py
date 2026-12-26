@@ -1,8 +1,9 @@
-"""Pruebas de NEBULA CLUB de punta a punta: levantan el servidor real con una base temporal y un Wompi simulado.
+"""Pruebas de NEBULA CLUB de punta a punta: levantan el servidor real con una base temporal y un Wompi y un Nequi simulados.
 Ejecutar:  python3 -m unittest -v tests.test_plataforma      (no usan internet ni datos reales)"""
 import hashlib, http.server, json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, threading, time, unittest, urllib.error, urllib.parse, urllib.request
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TX={}; MAILS=[]; DOWN=[False]; EVENTS='test_events_secreto'; INTEGRITY='test_integrity_secreto'
+NQ={'tx':{},'sent':[],'mode':'','calls':[],'reversed':[],'down':False}; HOOK='clave-de-avisos-de-nequi-2026'
 def port():
  with socket.socket() as s: s.bind(('127.0.0.1',0)); return s.getsockname()[1]
 class Fake(http.server.BaseHTTPRequestHandler):
@@ -15,7 +16,29 @@ class Fake(http.server.BaseHTTPRequestHandler):
   u=urllib.parse.urlparse(self.path)
   if u.path=='/transactions': ref=urllib.parse.parse_qs(u.query)['reference'][0]; return self.out(200,{'data':[t for t in TX.values() if t['reference']==ref]})
   t=TX.get(u.path.rsplit('/',1)[1]); self.out(200 if t else 404,{'data':t} if t else {'error':{}})
- def do_POST(self): MAILS.append(json.loads(self.rfile.read(int(self.headers['Content-Length'])))); self.out(201,{})
+ def do_POST(self):
+  raw=self.rfile.read(int(self.headers['Content-Length'])); path=urllib.parse.urlparse(self.path).path
+  if path=='/nequi/oauth2/token': return self.out(200 if self.headers['Authorization']=='Basic '+__import__('base64').b64encode(b'cliente:secreto-nequi').decode() else 400,{'access_token':'tok','expires_in':'3600','token_type':'Bearer'})
+  if path.startswith('/nequi/'): return self.nequi(path,json.loads(raw))
+  MAILS.append(json.loads(raw)); self.out(201,{})
+ def nequi(self,path,d):
+  """Imita los contratos publicados por Nequi: mismos nombres, códigos y formato."""
+  if NQ['down'] or self.headers['x-api-key']!='llave' or self.headers['Authorization']!='Bearer tok': return self.out(503 if NQ['down'] else 403,{})
+  h=d['RequestMessage']['RequestHeader']; q=list(d['RequestMessage']['RequestBody']['any'].values())[0]; act=path.rsplit('-',1)[1]; NQ['calls'].append((act,h,q)); code,body='0',{}
+  if act=='unregisteredpayment':
+   if q['phoneNumber']=='3000000000': code='20-08A'
+   else:
+    tx='350-%s-9232-%s'%(q['phoneNumber'],h['MessageID']); NQ['tx'][tx]=['33',q['value']]; NQ['sent'].append((tx,q)); body={'unregisteredPaymentRS':{'transactionId':tx}}
+    if NQ['mode']=='lento': return self.out(500,{})
+  elif act=='getstatuspayment':
+   st,value=NQ['tx'].get(q['codeQR'],('99','0'))
+   if st.startswith('10-'): code=st
+   else: body={'getStatusPaymentRS':{'status':st,'name':'Test','value':value}}
+  elif act=='cancelunregisteredpayment':
+   if NQ['tx'][q['transactionId']][0]=='33': NQ['tx'][q['transactionId']][0]='10-455'
+   else: code='11-92L'
+  elif act=='reversetransaction': NQ['reversed'].append(q); code='0' if NQ['mode']!='sinreverso' else '2-CCSB000079'
+  self.out(200,{'ResponseMessage':{'ResponseHeader':{'Status':{'StatusCode':code,'StatusDesc':'X'},'MessageID':h['MessageID']},'ResponseBody':{'any':body}}})
 class Person:
  """Un navegador con sus cookies."""
  def __init__(self): self.jar={}
@@ -45,7 +68,7 @@ def setUpModule():
  DATA=tempfile.mkdtemp(); p=port(); f=port(); BASE='http://127.0.0.1:%d'%p; LOG=open(os.path.join(DATA,'log'),'w')
  FAKE=http.server.ThreadingHTTPServer(('127.0.0.1',f),Fake); threading.Thread(target=FAKE.serve_forever,daemon=True).start()
  ENV={**os.environ,'PYTHONDONTWRITEBYTECODE':'1','DB_PATH':DATA+'/rockola.db','PORT':str(p),'ADMIN_PASSWORD':'admin-prueba-1','SUPERADMIN_PASSWORD':'super-prueba-123','YOUTUBE_API_KEY':os.environ.get('YT_PRUEBA',''),'COOKIE_SECURE':'0','WELCOME_CREDITS':'0','PUBLIC_URL':'https://prueba.example','COMMERCIAL_HOST':'nebula.example',
-  'WOMPI_PUBLIC_KEY':'pub_test_x','WOMPI_PRIVATE_KEY':'prv_test_x','WOMPI_INTEGRITY_SECRET':INTEGRITY,'WOMPI_EVENTS_SECRET':EVENTS,'WOMPI_API_URL':'http://127.0.0.1:%d'%f,'BREVO_API_KEY':'','MAIL_FROM':'','MAIL_API_URL':'http://127.0.0.1:%d/mail'%f}
+  'NEQUI_CLIENT_ID':'cliente','NEQUI_CLIENT_SECRET':'secreto-nequi','NEQUI_API_KEY':'llave','NEQUI_COMMERCE_CODE':'NIT_1','NEQUI_WEBHOOK_SECRET':HOOK,'NEQUI_ENV':'produccion','NEQUI_API_URL':'http://127.0.0.1:%d/nequi'%f,'NEQUI_AUTH_URL':'http://127.0.0.1:%d/nequi/oauth2/token'%f,'WOMPI_PUBLIC_KEY':'pub_test_x','WOMPI_PRIVATE_KEY':'prv_test_x','WOMPI_INTEGRITY_SECRET':INTEGRITY,'WOMPI_EVENTS_SECRET':EVENTS,'WOMPI_API_URL':'http://127.0.0.1:%d'%f,'BREVO_API_KEY':'','MAIL_FROM':'','MAIL_API_URL':'http://127.0.0.1:%d/mail'%f}
  start(); SU=Person(); assert SU('/api/super/login',{'username':'superadmin','password':'super-prueba-123'})[0]==200
 def tearDownModule(): stop(); FAKE.shutdown(); LOG.close(); shutil.rmtree(DATA,ignore_errors=True)
 def platform(): c=sqlite3.connect(DATA+'/plataforma.db',timeout=10); c.row_factory=sqlite3.Row; return c
@@ -326,6 +349,64 @@ class T(unittest.TestCase):
   b=T.bars[1]; self.ok(SU('/api/super/status',{'bar':b['id'],'active':False})); ref,_=self.start_pay(1,'basico'); self.ok(event(pay('bien-5',ref,60000))); self.assertEqual(sub(b['id'])['state'],'suspendida'); self.ok(SU('/api/super/status',{'bar':b['id'],'active':True})); self.assertEqual(sub(b['id'])['state'],'activa')
  def test_19_pago_sin_aviso_se_recupera(self):
   b=T.bars[4]; ref,_=self.start_pay(4,'premium'); pay('perdido-1',ref,180000); self.tick(); self.assertEqual(sub(b['id'])['state'],'activa')
+ # ---- Nequi ----
+ def nq(self,i,phone='300 111 2233',code=200):
+  """El propietario pide el cobro. Devuelve (referencia, transacción en Nequi)."""
+  sql("UPDATE subscriptions SET plan_id=?,cycle='mensual' WHERE bar_id=?",T.P['basico']['id'],T.bars[i]['id']); r=self.ok(T.bars[i]['owner']('/api/owner/pay_nequi',{'phone':phone,'amount':60000,'bar':1,'plan':999}),code); return (r['reference'],NQ['sent'][-1][0]) if code==200 else r
+ def nq_state(self,i,ref): return self.ok(T.bars[i]['owner']('/api/owner/pay_nequi_state',{'reference':ref}))['status']
+ def again(self): sql('UPDATE nequi_requests SET checked=0')
+ def test_19a_nequi_renueva_solo_con_confirmacion(self):
+  b=T.bars[1]; o=b['owner']; sql('UPDATE subscriptions SET expires=?,hold_until=0 WHERE bar_id=?',int(time.time())-20*86400,b['id']); self.tick(); self.assertEqual(sub(b['id'])['state'],'suspendida')
+  sql("UPDATE subscriptions SET plan_id=?,cycle='mensual' WHERE bar_id=?",T.P['basico']['id'],b['id']); B=self.ok(o('/api/owner/state'))['bill']; self.assertEqual((B['plan'],B['amount'],B['ready'],B['open']),('BÁSICO',60000,True,None))
+  self.assertEqual(o('/api/owner/pay_nequi',{'phone':'3001112233','amount':1})[0],409); self.assertEqual(o('/api/owner/pay_nequi',{'phone':'601','amount':60000})[0],400); self.assertEqual(Person()('/api/owner/pay_nequi',{'phone':'3001112233','amount':60000})[0],401); self.assertEqual(NQ['sent'],[])
+  ref,tx=self.nq(1); q=NQ['sent'][-1][1]; h=next(c for c in NQ['calls'] if c[0]=='unregisteredpayment')[1]; self.assertEqual((q['phoneNumber'],q['value'],q['code'],q['reference1']),('3001112233','60000','NIT_1',ref)); self.assertEqual((len(h['MessageID']),h['Destination']['ServiceVersion']),(10,'1.2.0'))
+  self.assertEqual(self.nq_state(1,ref),'pendiente'); self.assertEqual(sub(b['id'])['state'],'suspendida'); self.assertNotIn('3001112233',json.dumps(self.ok(o('/api/owner/state'))['bill']))
+  self.nq(1,code=409); self.assertEqual(o('/api/owner/pay',{'plan':T.P['basico']['id'],'cycle':'mensual'})[0],409); self.assertEqual(len(NQ['sent']),1)   # no hay dos cobros a la vez
+  before=state()['collected']; NQ['tx'][tx][0]='35'; self.again(); self.assertEqual(self.nq_state(1,ref),'aprobado'); s=sub(b['id']); self.assertEqual(s['state'],'activa'); self.assertAlmostEqual(s['expires'],time.time()+30*86400,delta=60); self.ok(o(b['base']+'/api/admin/clients'))
+  after=state()['collected']; self.assertEqual([after[k]['total']-before[k]['total'] for k in ('all','today','month','open')],[60000,60000,60000,-60000])
+  for _ in range(3): self.again(); self.nq_state(1,ref); self.tick(); self.ok(Person()('/api/pagos/nequi/'+HOOK,{'transactionId':tx}))
+  self.assertEqual(sub(b['id'])['expires'],s['expires'])   # la misma factura no renueva dos veces
+  p=o('/propietarios/comprobante?ref='+ref); self.assertEqual(p[0],200); self.assertIn('$60.000',p[1]); self.assertIn(tx,p[1]); self.assertEqual(SU('/super/comprobante?ref='+ref)[0],200)
+  self.assertEqual([T.bars[2]['owner']('/propietarios/comprobante?ref='+ref)[0],Person()('/propietarios/comprobante?ref='+ref)[0],Person()('/super/comprobante?ref='+ref)[0],T.bars[2]['owner']('/api/owner/pay_nequi_state',{'reference':ref})[0]],[404,401,401,404])
+  self.assertIn('Pago aprobado',[x['action'] for x in state()['audit']])
+ def test_19b_nequi_no_renueva_lo_demas(self):
+  b=T.bars[1]; end=sub(b['id'])['expires']
+  for said,want in (('10-455','rechazado'),('10-454','abandonado'),('71','rechazado')):
+   ref,tx=self.nq(1); NQ['tx'][tx][0]=said; self.again(); self.assertEqual(self.nq_state(1,ref),want); self.assertEqual(sub(b['id'])['expires'],end)
+  ref,tx=self.nq(1); NQ['tx'][tx][0]='77'; self.again(); self.assertEqual(self.nq_state(1,ref),'pendiente')   # estado desconocido: ni renueva ni inventa
+  NQ['down']=True; self.again(); self.assertEqual(self.nq_state(1,ref),'pendiente'); NQ['down']=False
+  NQ['tx'][tx]=['35','100']; self.again(); self.assertEqual(self.nq_state(1,ref),'revisar'); self.assertEqual(sub(b['id'])['expires'],end)   # valor distinto
+  stop(); start()   # el freno de 12 intentos por hora vive en memoria
+  self.assertIn('no tiene cuenta Nequi',self.nq(1,'3000000000',409)['error'])
+  ref,tx=self.nq(1); r=self.ok(b['owner']('/api/owner/pay_nequi_cancel',{'reference':ref})); self.assertEqual(r['status_name'],'Cancelado'); self.assertEqual(sub(b['id'])['expires'],end)
+  ref,tx=self.nq(1); NQ['tx'][tx][0]='35'; self.assertEqual(self.ok(b['owner']('/api/owner/pay_nequi_cancel',{'reference':ref}))['status'],'aprobado'); self.assertAlmostEqual(sub(b['id'])['expires'],end+30*86400,delta=5)   # aprobado justo antes de cancelar
+ def test_19c_nequi_avisos_y_doble_toque(self):
+  b=T.bars[2]; o=b['owner']; sql("UPDATE subscriptions SET plan_id=?,cycle='mensual' WHERE bar_id=?",T.P['basico']['id'],b['id']); n=len(NQ['sent']); got=[]
+  ts=[threading.Thread(target=lambda:got.append(o('/api/owner/pay_nequi',{'phone':'3001112244','amount':60000})[0])) for _ in range(5)]; [t.start() for t in ts]; [t.join() for t in ts]; self.assertEqual((sorted(got),len(NQ['sent'])),([200]+[409]*4,n+1))
+  tx,q=NQ['sent'][-1]; end=sub(b['id'])['expires']; hook='/api/pagos/nequi/'; body={'paymentStatus':'SUCCESS','transactionId':tx}
+  self.ok(Person()(hook+'mala',body),403); self.ok(Person()('/api/pagos/nequi',body),403); self.assertEqual(self.ok(Person()(hook+HOOK,body))['result'],'pendiente'); self.assertEqual(sub(b['id'])['expires'],end)   # el aviso dice pagado, Nequi dice que no
+  self.assertEqual(self.ok(Person()(hook+HOOK,{'transactionId':'otra-cosa-123'}))['result'],'desconocido'); NQ['down']=True; self.ok(Person()(hook+HOOK,body),503); NQ['down']=False
+  NQ['tx'][tx][0]='35'; got=[]; ts=[threading.Thread(target=lambda:got.append(Person()(hook+HOOK,body)[1]['result'])) for _ in range(6)]; [t.start() for t in ts]; [t.join() for t in ts]; self.assertEqual(got.count('aprobado'),1,got); self.assertAlmostEqual(sub(b['id'])['expires'],end+30*86400,delta=5)
+  self.assertEqual(sql("SELECT COUNT(*) AS n FROM payments WHERE reference=? AND status='aprobado'",q['reference1'])[0]['n'],1); self.assertIn('aviso de Nequi rechazado',[x['kind'] for x in state()['security']])
+ def test_19d_nequi_envio_sin_respuesta(self):
+  b=T.bars[3]; o=b['owner']; sql("UPDATE subscriptions SET plan_id=?,cycle='mensual' WHERE bar_id=?",T.P['basico']['id'],b['id']); end=sub(b['id'])['expires']; pay=lambda:self.ok(o('/api/owner/pay_nequi',{'phone':'3001112255','amount':60000}))
+  NQ['mode']='lento'; r=pay(); self.assertFalse(r['sent']); self.assertEqual(o('/api/owner/pay_nequi',{'phone':'3001112255','amount':60000})[0],409); tx=NQ['sent'][-1][0]; NQ['tx'][tx][0]='35'
+  self.assertEqual(self.ok(Person()('/api/pagos/nequi/'+HOOK,{'reference1':r['reference'],'transactionId':'350-1-1-0000000000'}))['result'],'sin identificador'); self.assertEqual(sub(b['id'])['expires'],end)
+  self.assertEqual(self.ok(Person()('/api/pagos/nequi/'+HOOK,{'reference1':r['reference'],'transactionId':tx}))['result'],'aprobado'); self.assertGreater(sub(b['id'])['expires'],end); end=sub(b['id'])['expires']
+  r=pay(); self.tick(); self.assertEqual(NQ['reversed'],[]); sql('UPDATE payments SET created=created-3000 WHERE reference=?',r['reference']); self.tick(); self.assertEqual(len(NQ['reversed']),1); self.assertEqual(self.nq_state(3,r['reference']),'abandonado')
+  NQ['mode']='lento'; r=pay(); NQ['mode']='sinreverso'; sql('UPDATE payments SET created=created-3000 WHERE reference=?',r['reference']); self.tick(); self.assertEqual(self.nq_state(3,r['reference']),'revisar'); NQ['mode']=''; self.assertEqual(sub(b['id'])['expires'],end)
+ def test_19e_nequi_sin_navegador_y_avisos_de_vencimiento(self):
+  stop(); start(); b=T.bars[1]; ref,tx=self.nq(1); NQ['tx'][tx][0]='35'; sql('UPDATE nequi_requests SET checked=0')
+  for _ in range(40):
+   if sql('SELECT status FROM payments WHERE reference=?',ref)[0]['status']=='aprobado': break
+   time.sleep(.5)
+  self.assertEqual(sql('SELECT status FROM payments WHERE reference=?',ref)[0]['status'],'aprobado')   # nadie tenía la página abierta
+  code="import os,sys,time;sys.path.insert(0,'.');import multibar;multibar.MAIN_DB=os.environ['DB_PATH'];import billing;out=[];billing.notify=lambda bar,t,x:out.append(t) if bar==%d else None;end=int(time.time())+6*86400\nwith multibar.platform() as c: c.execute(\"UPDATE subscriptions SET expires=?,noticed='' WHERE bar_id=%d\",(end,))\nfor left in (6,4.9,4.5,.9,.5,-.1,-.2):\n billing.time.time=lambda:end-left*86400\n billing.tick()\nprint('|'.join(out))"%(b['id'],b['id'])
+  r=subprocess.run([sys.executable,'-c',code],cwd=ROOT,env=ENV,capture_output=True,text=True); self.assertEqual(r.returncode,0,r.stderr); self.assertEqual(r.stdout.strip().split('\n')[-1],'Tu mensualidad vence en 5 días|Tu mensualidad vence en 1 día|Tu mensualidad venció')
+ def test_19f_nequi_sin_claves_y_en_pruebas(self):
+  b=T.bars[1]; o=b['owner']; stop(); start({'NEQUI_API_KEY':'','NEQUI_WEBHOOK_SECRET':''}); N=state()['nequi']; self.assertEqual((N['ready'],[x['name'] for x in N['missing']],N['hook']),(False,['NEQUI_API_KEY'],False)); self.nq(1,code=503); self.ok(Person()('/api/pagos/nequi/'+HOOK,{}),503); self.assertFalse(self.ok(o('/api/owner/state'))['bill']['ready'])
+  stop(); start({'NEQUI_ENV':'pruebas','NEQUI_TEST_BARS':str(T.bars[3]['id'])}); self.nq(1,code=503); before=state()['collected']; ref,tx=self.nq(3); NQ['tx'][tx][0]='35'; self.again(); self.assertEqual(self.nq_state(3,ref),'aprobado'); self.assertEqual(state()['collected'],before)   # una prueba no es dinero
+  self.assertIn('SIN VALOR',T.bars[3]['owner']('/propietarios/comprobante?ref='+ref)[1]); stop(); start(); dump=json.dumps(state(),ensure_ascii=False); self.assertNotIn('secreto-nequi',dump); self.assertNotIn(HOOK,dump)
  # ---- página comercial ----
  def test_20_pagina_y_dominio(self):
   html=self.ok(Person()('/nebula-club')); self.assertIn('NEBULA CLUB',html); self.assertIn('"monthly": 60000',html); self.assertNotIn('welcomeMenu',html)

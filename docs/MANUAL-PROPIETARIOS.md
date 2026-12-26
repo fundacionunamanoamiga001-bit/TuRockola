@@ -55,7 +55,14 @@ En **Mi plan** ves el estado, la fecha de renovación y el historial.
 - **Vencida:** se acabó el plazo.
 - **Suspendida:** el bar no funciona, pero tus datos siguen guardados.
 
-Para pagar elige plan y forma de pago, y toca **Pagar**. El pago se hace en la página de Wompi. Cuando Wompi lo confirma, tu fecha se actualiza sola. Si sale "en proceso", espera: **no pagues dos veces**.
+Para pagar con Nequi:
+
+1. Toca **PAGAR MI MENSUALIDAD** y revisa el valor.
+2. Escribe el celular de tu cuenta Nequi y toca **PAGAR CON NEQUI**.
+3. Abre tu app Nequi, revisa las notificaciones y acepta el cobro antes de 45 minutos.
+4. Cuando Nequi lo confirma, tu suscripción se renueva sola. No tienes que enviar comprobantes.
+
+Si Wompi está habilitado, también puedes pagar desde **Mi plan**. En **Historial de pagos** está el comprobante de cada pago aprobado. Si sale "en proceso", espera: **no pagues dos veces**.
 
 Si cambias de plan antes de vencer, los días que te quedan se convierten según el valor del plan nuevo.
 

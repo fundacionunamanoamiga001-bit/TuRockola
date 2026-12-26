@@ -164,7 +164,7 @@ def state(owner,summary):
  if owner['must_change']: return out   # hasta crear su clave no ve datos del bar
  out['bar']={'id':bar['id'],'name':bar['name'],'slug':bar['slug'],'city':bar['city'],'active':bar['status']=='active'}
  out['modules']=modules(owner,bar); out['perms']=owner['perms']
- out['subscription']=billing.summary(bar['id']); out['pay_ready']=billing.ready(); out['pay_sandbox']=billing.SANDBOX
+ out['subscription']=billing.summary(bar['id']); out['pay_ready']=billing.ready(); out['pay_sandbox']=billing.SANDBOX; out['bill']=billing.bill(bar['id'])
  out['plans']=[{k:p[k] for k in ('id','name','tagline','price','benefits')} for p in billing.payable(bar['id'])]; out['support']={k:v for k,v in billing.settings().items() if k in ('whatsapp','email')}
  if bar['status']=='active': link=base_url()+'/bar/'+bar['slug']; out['link']=link; out['qr']=qr.svg(link)
  if 'configuracion' in owner['perms']: out['brand']={k:bar[k] for k in ('welcome','color1','color2','address','city','phone')}
@@ -229,6 +229,13 @@ def post(action,d,token,ip):
  if action=='pay':
   if hit('pay:%d'%owner['bar_id'],12,3600): raise Stop('Demasiados intentos de pago. Espera una hora.',429)
   out=billing.checkout(owner['bar_id'],d.get('plan'),d.get('cycle'),owner['email'],base_url()+'/propietarios'); log(owner,'Inició un pago',out['reference']); return out,None,None
+ if action=='pay_nequi':
+  if hit('pay:%d'%owner['bar_id'],12,3600): raise Stop('Demasiados intentos de pago. Espera una hora.',429)
+  out=billing.nequi_start(owner['bar_id'],d.get('phone'),d.get('amount')); log(owner,'Pidió pagar con Nequi',out['reference']); return out,None,None
+ if action=='pay_nequi_state': return billing.nequi_state(owner['bar_id'],d.get('reference')),None,None
+ if action=='pay_nequi_cancel':
+  if hit('paycheck:%d'%owner['bar_id'],30,3600): raise Stop('Espera unos minutos para intentar de nuevo.',429)
+  out=billing.nequi_cancel(owner['bar_id'],d.get('reference')); log(owner,'Pidió cancelar un cobro de Nequi',out['reference']); return out,None,None
  if action=='pay_check':
   if hit('paycheck:%d'%owner['bar_id'],30,3600): raise Stop('Espera unos minutos para consultar de nuevo.',429)
   return billing.returned(owner['bar_id'],str(d.get('id',''))),None,None

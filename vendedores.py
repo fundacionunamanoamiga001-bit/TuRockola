@@ -77,7 +77,7 @@ def settle(c):
  """Numera las afiliaciones pagadas y crea sus comisiones. Repetirlo no duplica nada. Necesita una transacción de escritura."""
  now=int(time.time())
  # Aprobada + pago aprobado del bar = afiliación validada. El número se da por orden de pago y no cambia.
- for a in rows(c,"""SELECT a.id,a.seller,p.id AS pay,p.amount,p.paid_at FROM seller_affiliations a JOIN payments p ON p.id=(SELECT id FROM payments WHERE bar_id=a.bar_id AND status='aprobado' ORDER BY paid_at,id LIMIT 1)
+ for a in rows(c,"""SELECT a.id,a.seller,p.id AS pay,p.amount,p.paid_at FROM seller_affiliations a JOIN payments p ON p.id=(SELECT id FROM payments WHERE bar_id=a.bar_id AND status='aprobado' AND method!='Nequi pruebas' ORDER BY paid_at,id LIMIT 1)
    WHERE a.status='aprobada' AND a.number=0 ORDER BY p.paid_at,p.id"""):
   n=one(c,'SELECT COALESCE(MAX(number),0)+1 AS n FROM seller_affiliations WHERE seller=?',a['seller'])['n']
   c.execute('UPDATE seller_affiliations SET number=?,payment=?,paid_amount=?,paid_at=? WHERE id=?',(n,a['pay'],a['amount'],a['paid_at'],a['id']))
