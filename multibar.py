@@ -16,7 +16,8 @@ def init(main_db):
   c.executescript('''CREATE TABLE IF NOT EXISTS bars(id INTEGER PRIMARY KEY AUTOINCREMENT,slug TEXT UNIQUE NOT NULL,name TEXT NOT NULL,address TEXT NOT NULL DEFAULT '',city TEXT NOT NULL DEFAULT '',phone TEXT NOT NULL DEFAULT '',email TEXT NOT NULL DEFAULT '',welcome TEXT NOT NULL DEFAULT '',color1 TEXT NOT NULL DEFAULT '',color2 TEXT NOT NULL DEFAULT '',logo BLOB,off TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'active',created INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS bar_admins(id INTEGER PRIMARY KEY AUTOINCREMENT,bar_id INTEGER NOT NULL REFERENCES bars(id),name TEXT NOT NULL,username TEXT NOT NULL,password TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,UNIQUE(bar_id,username));
   CREATE TABLE IF NOT EXISTS super_sessions(token TEXT PRIMARY KEY,expires INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,bar_id INTEGER,action TEXT NOT NULL,detail TEXT NOT NULL,created INTEGER NOT NULL);''')
+  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,bar_id INTEGER,action TEXT NOT NULL,detail TEXT NOT NULL,created INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS security_log(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,detail TEXT NOT NULL,ip TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL);''')
   c.execute("INSERT OR IGNORE INTO bars(id,slug,name,created) VALUES(1,?,'NEBULA CLUB BAR',?)",(FIRST,int(time.time())))
 
 def folder(): return os.path.dirname(os.path.abspath(MAIN_DB))
@@ -49,7 +50,13 @@ def use(bar_id):
 def cookie_name(name): return name if current_id()==1 else '%s_b%d'%(name,current_id())
 def cookie_header(value):
  name,rest=value.split('=',1); return cookie_name(name)+'='+rest
-def disabled(bar): return [m for m in str(bar['off']).split(',') if m in MODULES]
+def switched_off(bar): return [m for m in str(bar['off']).split(',') if m in MODULES]   # apagados a mano
+def plan_off(bar_id):
+ """Módulos que el plan del bar no incluye. Sin plan, o de cortesía, los incluye todos."""
+ with platform() as c: r=c.execute('SELECT p.modules FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.bar_id=? AND s.exempt=0',(bar_id,)).fetchone()
+ return [m for m in MODULES if m not in r['modules'].split(',')] if r else []
+def disabled(bar):
+ off=set(switched_off(bar))|set(plan_off(bar['id'])); return [m for m in MODULES if m in off]
 def module_off(bar,p):
  for m in disabled(bar):
   if any(p==x or p.startswith(x+'/') for x in PATHS[m]): return MODULES[m]
@@ -68,7 +75,7 @@ def render(raw):
  extra=''
  if bar['color1'] and bar['color2']:
   a,b=bar['color1'],bar['color2']
-  extra+='<style>body{background:linear-gradient(180deg,%s66,#0c0818 460px) #0c0818!important}button{background:linear-gradient(135deg,%s,%s)}h1{background-image:linear-gradient(90deg,%s,%s)!important}</style>'%(a,a,b,a,b)
+  extra+='<style>body{background:linear-gradient(180deg,%s66,#0c0818 460px) no-repeat #0c0818!important}button{background:linear-gradient(135deg,%s,%s)}h1{background-image:linear-gradient(90deg,%s,%s)!important}</style>'%(a,a,b,a,b)
  off=disabled(bar)
  if off: extra+='<script>window.OFF_MODULES=%s</script>'%json.dumps(off)
  return text.replace('</head>',extra+'</head>',1).encode()
@@ -100,6 +107,13 @@ def digest(t): return hashlib.sha256(t.encode()).hexdigest()
 def is_super(token,admin_password):
  if not token or not configured(admin_password): return False
  with platform() as c: return bool(c.execute('SELECT 1 FROM super_sessions WHERE token=? AND expires>?',(digest(token),int(time.time()))).fetchone())
+def security(c,kind,detail='',ip=''):
+ c.execute('INSERT INTO security_log(kind,detail,ip,created) VALUES(?,?,?,?)',(kind[:80],str(detail)[:160],str(ip)[:60],int(time.time())))
+ c.execute('DELETE FROM security_log WHERE id<=(SELECT MAX(id) FROM security_log)-5000')
+def security_event(kind,detail='',ip=''):
+ with platform() as c: security(c,kind,detail,ip)
+def security_items():
+ with platform() as c: return [dict(r) for r in c.execute('SELECT kind,detail,ip,created FROM security_log ORDER BY id DESC LIMIT 100')]
 def audit(c,bar_id,action,detail=''): c.execute('INSERT INTO audit(bar_id,action,detail,created) VALUES(?,?,?,?)',(bar_id,action,str(detail)[:300],int(time.time())))
 
 class Stop(Exception):
@@ -132,15 +146,16 @@ def credentials(d):
 def check_password(p):
  if not 8<=len(p)<=100: raise Stop('La contraseña debe tener al menos 8 caracteres.')
 
-def create_bar(d,init_bar):
- data=fields(d); name,user,password=credentials(d)
+def create_bar(d,init_bar,admin=True):
+ data=fields(d)
+ if admin: name,user,password=credentials(d)
  slug=slugify(str(d.get('slug') or data['name']))
  if len(slug)<3: raise Stop('Elige un enlace de al menos 3 letras.')
  data.update(slug=slug,created=int(time.time()))
  with platform() as c:
   if c.execute('SELECT 1 FROM bars WHERE slug=?',(slug,)).fetchone(): raise Stop('Ya existe un bar con ese enlace.',409)
   bar=c.execute('INSERT INTO bars(%s) VALUES(%s)'%(','.join(data),','.join('?'*len(data))),list(data.values())).lastrowid
-  c.execute('INSERT INTO bar_admins(bar_id,name,username,password,created) VALUES(?,?,?,?,?)',(bar,name,user,hash_password(password),int(time.time())))
+  if admin: c.execute('INSERT INTO bar_admins(bar_id,name,username,password,created) VALUES(?,?,?,?,?)',(bar,name,user,hash_password(password),int(time.time())))
   audit(c,bar,'Creó el bar',data['name'])
  try: init_bar(bar)
  except Exception:
@@ -168,7 +183,7 @@ def overview():
   admins=[dict(r) for r in c.execute('SELECT id,bar_id,name,username,active FROM bar_admins ORDER BY id')]
   log=[dict(r) for r in c.execute('SELECT a.action,a.detail,a.created,b.name AS bar FROM audit a LEFT JOIN bars b ON b.id=a.bar_id ORDER BY a.id DESC LIMIT 40')]
  for b in all_bars():
-  b.pop('logo'); b['off']=disabled(b); b['stats']=bar_stats(b['id']); b['admins']=[a for a in admins if a['bar_id']==b['id']]; bars.append(b)
+  b.pop('logo'); b['off']=switched_off(b); b['plan_off']=plan_off(b['id']); b['stats']=bar_stats(b['id']); b['admins']=[a for a in admins if a['bar_id']==b['id']]; bars.append(b)
  total=lambda k:sum(b['stats'][k] for b in bars)
  return {'bars':bars,'modules':MODULES,'audit':log,'totals':{'bars':len(bars),'active':sum(b['status']=='active' for b in bars),'suspended':sum(b['status']!='active' for b in bars),
   'clients':total('clients'),'songs_today':total('songs_today'),'songs':total('songs'),'sales_today':total('sales_today'),'money_today':total('money_today')}}

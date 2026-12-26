@@ -46,7 +46,7 @@ function paintQueue(){var q=state.queue,list=$('list');$('side').hidden=!q;if(!q
  Object.keys(keep).forEach(function(id){var d=first[id]===undefined?0:first[id]-keep[id].offsetTop;if(d&&keep[id].animate)keep[id].animate([{transform:'translateY('+d+'px)'},{transform:'none'}],{duration:600,easing:'ease-out'})})}
 // En el televisor nadie puede deslizar: si la lista no cabe, avanza sola y vuelve al inicio.
 setInterval(function(){var l=$('list'),max=l.scrollHeight-l.clientHeight;if(getComputedStyle(l).overflowY!=='hidden')return;var h=l.firstChild&&l.firstChild.offsetHeight||1,page=Math.max(1,Math.floor(l.clientHeight/h))*h;topAt=max<=2||topAt>=max-2?0:Math.min(max,topAt+page);if(l.scrollTo&&'scrollBehavior' in l.style)l.scrollTo({top:topAt,behavior:'smooth'});else l.scrollTop=topAt},7000);
-function paint(){if(!state)return;paintQueue();var x=state.current;$('room').textContent=/^(turockola|nebula)/i.test(state.room)?'':state.room;$('wait').hidden=started&&!!x;
+function paint(){if(!state)return;paintQueue();var x=state.current;$('room').textContent=(/^(turockola|nebula)/i.test(state.room)||state.room===document.querySelector('h1').textContent)?'':state.room;$('wait').hidden=started&&!!x;
  $('title').textContent=x?(state.paused?'⏸ ':'♫ ')+x.title:'';$('dedication').textContent=x&&x.dedication?'💌 '+x.dedication:'';$('next').textContent=state.next?'Sigue: '+state.next:state.auto&&state.auto.on&&state.auto.genre?'🎧 Si nadie pide, sigue: '+state.auto.genre:'';
  promo();if(!started||!ready)return;
  if(!x){if(loaded){player.stopVideo();loaded=0}return}

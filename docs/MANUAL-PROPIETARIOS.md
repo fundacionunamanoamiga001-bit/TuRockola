@@ -1,0 +1,57 @@
+# Manual para propietarios
+
+Con esta guía pones tu bar a funcionar en NEBULA CLUB. Todo se puede hacer desde el celular.
+
+## Entrar por primera vez
+1. Abre el enlace personal que recibiste. Sirve una sola vez y vence en 7 días.
+2. Crea tu contraseña, de mínimo 10 caracteres. Anota tu usuario: aparece al terminar.
+3. Las próximas veces entra desde la página principal con **Acceso propietarios**.
+
+Si el enlace venció, pide uno nuevo a NEBULA CLUB.
+
+## Preparar el bar
+1. En **Nombre, logo y datos del bar** sube tu logo y escribe tu mensaje de bienvenida.
+2. En **Enlace para tus clientes** toca **Imprimir código para las mesas** y pon el código QR en cada mesa.
+3. En el televisor o computador abre **Pantalla de televisión** y toca **Iniciar pantalla**. Deja esa página abierta: por ahí suena la música.
+4. En **Configuración** define cuántos créditos cuesta una canción.
+5. Si tu plan incluye punto de venta, crea tus productos y abre la caja antes de vender.
+
+## Durante la noche
+- **Clientes y créditos:** busca al cliente, entrega o retira créditos y bloquéalo si hace falta.
+- **Música:** mira la cola, salta, adelanta o elimina canciones y elige el género para cuando nadie pida.
+- **Mensajes y pedidos:** atiende llamados, cuentas y pedidos de las mesas.
+- **Juegos:** abre o cierra juegos, configura la ruleta y revisa premios.
+- **Solos y Solas:** está apagado hasta que lo actives. Es solo para mayores de 18 años y debes moderarlo.
+- **Liberar mesa:** úsalo cuando se vayan los clientes, para que los siguientes empiecen de cero.
+
+## Punto de venta
+1. Abre la caja con el dinero inicial.
+2. Vende en mostrador o abre una cuenta por mesa.
+3. Cobra con uno o varios medios de pago.
+4. Al cerrar, cuenta el efectivo y revisa el reporte.
+
+Crea una clave para cada empleado en **Empleados y permisos**. El comprobante es interno: no reemplaza la factura electrónica.
+
+## Tu plan y tus pagos
+En **Mi plan** ves el estado, la fecha de renovación y el historial.
+
+- **Prueba gratuita:** usas tu plan sin pagar hasta la fecha indicada.
+- **Activa:** estás al día.
+- **Pendiente de pago:** venció y estás en los días de plazo.
+- **Vencida:** se acabó el plazo.
+- **Suspendida:** el bar no funciona, pero tus datos siguen guardados.
+
+Para pagar elige plan y forma de pago, y toca **Pagar**. El pago se hace en la página de Wompi. Cuando Wompi lo confirma, tu fecha se actualiza sola. Si sale "en proceso", espera: **no pagues dos veces**.
+
+Si cambias de plan antes de vencer, los días que te quedan se convierten según el valor del plan nuevo.
+
+## Tu cuenta
+- Confirma tu correo para poder recuperar la contraseña.
+- No compartas tu contraseña. Para tu personal usa las claves del punto de venta.
+- Toca **Salir** si usas un equipo prestado.
+
+## Problemas frecuentes
+- **No suena la música:** revisa que la página de televisión esté abierta y toca **Iniciar pantalla**.
+- **Un módulo dice "No habilitado en tu bar":** tu plan no lo incluye.
+- **Demasiados intentos:** espera 15 minutos.
+- **Un cliente pide borrar sus datos:** escríbele a NEBULA CLUB con el celular del cliente.

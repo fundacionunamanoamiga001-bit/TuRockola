@@ -1,0 +1,219 @@
+"""Pruebas de NEBULA CLUB de punta a punta: levantan el servidor real con una base temporal y un Wompi simulado.
+Ejecutar:  python3 -m unittest -v tests.test_plataforma      (no usan internet ni datos reales)"""
+import hashlib, http.server, json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, threading, time, unittest, urllib.error, urllib.parse, urllib.request
+ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TX={}; MAILS=[]; DOWN=[False]; EVENTS='test_events_secreto'; INTEGRITY='test_integrity_secreto'
+def port():
+ with socket.socket() as s: s.bind(('127.0.0.1',0)); return s.getsockname()[1]
+class Fake(http.server.BaseHTTPRequestHandler):
+ """Wompi y correo simulados."""
+ def log_message(self,*a): pass
+ def out(self,code,d):
+  b=json.dumps(d).encode(); self.send_response(code); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
+ def do_GET(self):
+  if DOWN[0]: return self.out(503,{})
+  u=urllib.parse.urlparse(self.path)
+  if u.path=='/transactions': ref=urllib.parse.parse_qs(u.query)['reference'][0]; return self.out(200,{'data':[t for t in TX.values() if t['reference']==ref]})
+  t=TX.get(u.path.rsplit('/',1)[1]); self.out(200 if t else 404,{'data':t} if t else {'error':{}})
+ def do_POST(self): MAILS.append(json.loads(self.rfile.read(int(self.headers['Content-Length'])))); self.out(201,{})
+class Person:
+ """Un navegador con sus cookies."""
+ def __init__(self): self.jar={}
+ def __call__(self,path,d=None,host=None,raw=False):
+  h={'Content-Type':'application/json','Cookie':'; '.join(k+'='+v for k,v in self.jar.items())}
+  if host: h['Host']=host
+  try: r=urllib.request.urlopen(urllib.request.Request(BASE+path,None if d is None else json.dumps(d).encode(),h),timeout=20)
+  except urllib.error.HTTPError as e: r=e
+  for c in r.headers.get_all('Set-Cookie') or []:
+   k,v=c.split(';')[0].split('=',1)
+   if v: self.jar[k]=v
+   else: self.jar.pop(k,None)
+  body=r.read(); self.headers=r.headers
+  if raw: return r.status,body
+  try: return r.status,json.loads(body)
+  except ValueError: return r.status,body.decode('utf8','replace')
+def start(extra=None):
+ global SERVER
+ SERVER=subprocess.Popen([sys.executable,'app.py'],cwd=ROOT,env={**ENV,**(extra or {})},stdout=LOG,stderr=LOG)
+ for _ in range(100):
+  try: return urllib.request.urlopen(BASE+'/salud',timeout=2)
+  except Exception: time.sleep(.1)
+ raise RuntimeError('el servidor no arrancó')
+def stop(): SERVER.terminate(); SERVER.wait(10)
+def setUpModule():
+ global DATA,ENV,BASE,LOG,FAKE,SU
+ DATA=tempfile.mkdtemp(); p=port(); f=port(); BASE='http://127.0.0.1:%d'%p; LOG=open(os.path.join(DATA,'log'),'w')
+ FAKE=http.server.ThreadingHTTPServer(('127.0.0.1',f),Fake); threading.Thread(target=FAKE.serve_forever,daemon=True).start()
+ ENV={**os.environ,'PYTHONDONTWRITEBYTECODE':'1','DB_PATH':DATA+'/rockola.db','PORT':str(p),'ADMIN_PASSWORD':'admin-prueba-1','SUPERADMIN_PASSWORD':'super-prueba-123','YOUTUBE_API_KEY':'','COOKIE_SECURE':'0','WELCOME_CREDITS':'0','PUBLIC_URL':'https://prueba.example','COMMERCIAL_HOST':'nebula.example',
+  'WOMPI_PUBLIC_KEY':'pub_test_x','WOMPI_PRIVATE_KEY':'prv_test_x','WOMPI_INTEGRITY_SECRET':INTEGRITY,'WOMPI_EVENTS_SECRET':EVENTS,'WOMPI_API_URL':'http://127.0.0.1:%d'%f,'BREVO_API_KEY':'','MAIL_FROM':'','MAIL_API_URL':'http://127.0.0.1:%d/mail'%f}
+ start(); SU=Person(); assert SU('/api/super/login',{'username':'superadmin','password':'super-prueba-123'})[0]==200
+def tearDownModule(): stop(); FAKE.shutdown(); LOG.close(); shutil.rmtree(DATA,ignore_errors=True)
+def platform(): c=sqlite3.connect(DATA+'/plataforma.db',timeout=10); c.row_factory=sqlite3.Row; return c
+def sql(q,*a):
+ c=platform()
+ try:
+  with c: return [dict(r) for r in c.execute(q,a)]
+ finally: c.close()
+def state(): return SU('/api/super/state')[1]
+def sub(bar): return state()['subs'][str(bar)]
+def pay(tx_id,ref,amount,status='APPROVED',currency='COP'): TX[tx_id]={'id':tx_id,'reference':ref,'amount_in_cents':amount*100,'currency':currency,'status':status}; return TX[tx_id]
+def event(tx,secret=EVENTS,env='test',stamp=None):
+ props=['transaction.id','transaction.status','transaction.amount_in_cents']; stamp=stamp or int(time.time()*1000); text='%s%s%s%s%s'%(tx['id'],tx['status'],tx['amount_in_cents'],stamp,secret)
+ return Person()('/api/pagos/wompi',{'event':'transaction.updated','data':{'transaction':dict(tx)},'environment':env,'timestamp':stamp,'signature':{'properties':props,'checksum':hashlib.sha256(text.encode()).hexdigest()}})
+
+class T(unittest.TestCase):
+ maxDiff=None; bars={}
+ def ok(self,r,code=200): self.assertEqual(r[0],code,r[1]); return r[1]
+ # ---- incorporación ----
+ def test_01_primer_bar_intacto(self):
+  s=sub(1); self.assertTrue(s['exempt']); self.assertEqual(s['state'],'activa'); self.ok(Person()('/api/login',{'password':'admin-prueba-1'}))
+  for p in ('/','/cliente','/admin','/tv','/pos','/parques','/bar/nebula','/super','/propietarios'): self.ok(Person()(p))
+ def test_02_planes(self):
+  P={p['code']:p for p in state()['plans']}; self.assertEqual(set(P),{'basico','profesional','premium'}); self.assertFalse(any(p['active'] for p in P.values()))
+  base=lambda c,**k:{'plan':P[c]['id'],**{x:P[c][x] for x in ('name','tagline','month_days','year_days','trial_days','discount','benefits','modules')},'active':True,**k}
+  self.ok(SU('/api/super/plan_save',base('basico',monthly=0,yearly=0)),400)   # no se publica sin precio
+  self.ok(SU('/api/super/plan_save',base('basico',monthly=60000,yearly=600000,trial_days=15)))
+  self.ok(SU('/api/super/plan_save',base('profesional',monthly=120000,yearly=1200000,trial_days=0)))
+  self.ok(SU('/api/super/plan_save',base('premium',monthly=200000,yearly=2000000,discount=10)))
+  T.P={p['code']:p for p in state()['plans']}; self.assertEqual(T.P['premium']['price']['mensual'],180000)
+  self.ok(Person()('/api/super/plan_save',{'name':'x'}),401)
+ def test_03_incorporar_tres_bares(self):
+  for i,(name,plan) in enumerate((('Bar Uno','basico'),('Bar Dos','profesional'),('Bar Tres','premium')),1):
+   r=self.ok(SU('/api/super/onboard',{'name':name,'plan':T.P[plan]['id'],'cycle':'mensual','owner_name':'Dueño '+str(i),'owner_email':'dueno%d@x.co'%i}))
+   self.assertFalse(r['sent']); token=r['link'].split('#activar=')[1]; o=Person()
+   self.assertNotIn(token,json.dumps(sql('SELECT token FROM owner_tokens')))   # solo se guarda la huella
+   got=self.ok(o('/api/owner/reset',{'token':token,'password':'clave-dueno-%d'%i,'invite':True})); self.assertEqual(got['username'],r['username'])
+   self.ok(o('/api/owner/reset',{'token':token,'password':'otra-clave-123','invite':True}),410)   # un solo uso
+   self.ok(o('/api/owner/login',{'login':r['username'],'password':'clave-dueno-%d'%i})); T.bars[i]={'id':r['bar'],'slug':r['slug'],'owner':o,'user':r['username'],'base':'/bar/'+r['slug']}
+  self.assertEqual([sub(T.bars[i]['id'])['state'] for i in (1,2,3)],['prueba','pendiente','pendiente'])
+  n=len(state()['bars']); self.ok(SU('/api/super/onboard',{'name':'Repetido','plan':T.P['basico']['id'],'owner_name':'Otro Dueño','owner_email':'dueno1@x.co'}),409); self.assertEqual(len(state()['bars']),n)   # no deja bares a medias
+ # ---- aislamiento ----
+ def test_04_datos_separados(self):
+  for i in (1,2,3):
+   b=T.bars[i]; o=b['owner']; B=b['base']; c=b['client']=Person()
+   self.ok(c(B+'/api/access',{'phone':'300000000%d'%i,'name':'Cliente %d'%i,'mesa':str(i)})); self.ok(c(B+'/api/state')); self.ok(o(B+'/api/credits',{'phone':'57300000000%d'%i,'amount':i*10}))
+   db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%b['id'])
+   with db: db.execute("INSERT INTO requests(video,title,thumb,mesa,status,created,seconds,artist) VALUES(?,?,'',?,'queued',?,200,'x')",('video%06d'%i,'Canción %d'%i,str(i),int(time.time())))
+   db.close()
+  for i in (1,2,3):
+   b=T.bars[i]; o=b['owner']; B=b['base']; items=self.ok(o(B+'/api/admin/clients'))['items']; self.assertEqual([(x['name'],x['credits']) for x in items],[('Cliente %d'%i,i*10)])
+   tv=self.ok(Person()(B+'/api/tv/state')); self.assertEqual(tv['current']['title'],'Canción %d'%i); self.assertEqual(tv['queue'],[]); self.assertNotIn('Cliente',json.dumps(tv,ensure_ascii=False))
+   self.assertEqual(self.ok(o('/api/owner/state'))['summary']['clients'],{'total':1,'online':1,'credits':i*10})
+ def test_05_pos_separado(self):
+  for i in (2,3):
+   b=T.bars[i]; o=b['owner']; B=b['base']; self.ok(o(B+'/api/pos/product',{'name':'Producto %d'%i,'price':i*1000,'track':False})); self.ok(o(B+'/api/pos/cash_open',{'base':0}))
+  for i in (2,3): b=T.bars[i]; self.assertEqual([p['name'] for p in self.ok(b['owner'](b['base']+'/api/pos/products'))['items']],['Producto %d'%i])
+  b=T.bars[2]; pid=self.ok(b['owner'](b['base']+'/api/pos/products'))['items'][0]['id']
+  r=b['owner'](b['base']+'/api/pos/sale',{'items':[{'product':pid,'id':pid,'qty':2}],'method':'Efectivo'})
+  db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%b['id']); mine=db.execute('SELECT COUNT(*) FROM pos_sales').fetchone()[0]; db.close(); db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%T.bars[3]['id']); other=db.execute('SELECT COUNT(*) FROM pos_sales').fetchone()[0]; db.close()
+  self.assertEqual((r[0],mine,other),(200,1,0),r)
+ def test_06_mensajes_y_tiempo_real_separados(self):
+  # Solo el Premium tiene Solos y Solas; se da otro bar Premium para comprobar que los mensajes no cruzan.
+  r=self.ok(SU('/api/super/onboard',{'name':'Bar Cuatro','plan':T.P['premium']['id'],'owner_name':'Dueño 4'})); o=Person(); self.ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-dueno-4','invite':True})); self.ok(o('/api/owner/login',{'login':r['username'],'password':'clave-dueno-4'}))
+  T.bars[4]={'id':r['bar'],'slug':r['slug'],'owner':o,'base':'/bar/'+r['slug'],'user':r['username']}
+  for i in (3,4):
+   b=T.bars[i]; c=b.setdefault('client',Person()); self.ok(b['owner'](b['base']+'/api/chat/admin/toggle',{'on':True})); self.ok(c(b['base']+'/api/access',{'phone':'300000000%d'%i,'name':'Cliente %d'%i,'mesa':'1'})); self.ok(c(b['base']+'/api/chat/join',{'alias':'Apodo%d'%i,'adult':True})); self.ok(c(b['base']+'/api/chat/send',{'text':'secreto del bar %d'%i}))
+  for i,j in ((3,4),(4,3)):
+   b=T.bars[i]; text=json.dumps(self.ok(b['client'](b['base']+'/api/chat/state')))+json.dumps(self.ok(b['owner'](b['base']+'/api/chat/admin'))); self.assertIn('secreto del bar %d'%i,text); self.assertNotIn('secreto del bar %d'%j,text)
+  for i in (1,2):
+   b=T.bars[i]; r=urllib.request.urlopen(BASE+b['base']+'/api/tv/events',timeout=5); line=r.readline().decode(); r.close(); self.assertIn('Canción %d'%i,line)
+ def test_07_nadie_entra_en_otro_bar(self):
+  o=T.bars[1]['owner']
+  for i in (2,3):
+   B=T.bars[i]['base']
+   for p in ('/api/admin/clients','/api/admin/stats','/api/admin/orders','/api/admin/history','/api/party/admin','/api/wheel/admin','/api/parques/admin','/api/pos/products','/api/pos/backup','/api/admin/genre'): self.assertIn(o(B+p)[0],(401,403),p)
+   for p,d in (('/api/credits',{'phone':'57300000000%d'%i,'amount':5}),('/api/settings',{'room':'X'}),('/api/control',{'action':'next'}),('/api/pos/product',{'name':'X','price':1})): self.assertIn(o(B+p,{**d,'bar_id':T.bars[i]['id']})[0],(401,403),p)
+  self.assertIn(T.bars[2]['client'](T.bars[3]['base']+'/api/my/table')[0],(401,403))   # la sesión de un cliente tampoco cruza
+  # La marca se cambia solo en el bar de la sesión, aunque el navegador envíe otro.
+  self.ok(o('/api/owner/brand',{'name':'Bar Uno Nuevo','bar':T.bars[2]['id'],'bar_id':T.bars[2]['id'],'id':T.bars[2]['id'],'slug':'hack'})); names={b['id']:(b['name'],b['slug']) for b in state()['bars']}
+  self.assertEqual(names[T.bars[1]['id']],('Bar Uno Nuevo',T.bars[1]['slug'])); self.assertEqual(names[T.bars[2]['id']][0],'Bar Dos')
+ def test_08_panel_central_cerrado(self):
+  adm=Person(); self.ok(adm('/api/login',{'password':'admin-prueba-1'}))
+  for who in (Person(),T.bars[3]['owner'],adm):
+   self.assertEqual(who('/api/super/state')[0],401)
+   for a in ('create','onboard','plan_save','settings_save','sub_assign','sub_exempt','sub_extend','sub_pay','lead_status','owner_create','owner_invite','status','enter','modules','pay_reconcile'): self.assertEqual(who('/api/super/'+a,{'bar':T.bars[3]['id'],'days':30})[0],401,a)
+  self.assertTrue(sub(T.bars[3]['id'])['state']=='pendiente')
+ # ---- módulos por plan ----
+ def test_09_modulos_segun_plan(self):
+  B={i:T.bars[i]['base'] for i in (1,2,3)}; code=lambda i,p:T.bars[i]['owner'](B[i]+p)[0]
+  self.assertEqual([code(i,'/api/pos/me') for i in (1,2,3)],[403,200,200]); self.assertEqual([code(i,'/api/party/admin') for i in (1,2,3)],[403,200,200]); self.assertEqual([code(i,'/api/chat/admin') for i in (1,2,3)],[403,403,200]); self.assertEqual([code(i,'/api/tv/state') for i in (1,2,3)],[200]*3)
+  st={m['key']:m['state'] for m in self.ok(T.bars[1]['owner']('/api/owner/state'))['modules']}; self.assertEqual((st['pos'],st['musica']),('off','on'))
+  self.ok(SU('/api/super/modules',{'bar':T.bars[3]['id'],'off':['games']})); self.assertEqual(code(3,'/api/party/admin'),403); self.ok(SU('/api/super/modules',{'bar':T.bars[3]['id'],'off':[]})); self.assertEqual(code(3,'/api/party/admin'),200)
+ # ---- pagos ----
+ def start_pay(self,i,plan,cycle='mensual'):
+  r=self.ok(T.bars[i]['owner']('/api/owner/pay',{'plan':T.P[plan]['id'],'cycle':cycle,'amount':1,'bar':999})); q=dict(urllib.parse.parse_qsl(urllib.parse.urlparse(r['url']).query)); return r['reference'],q
+ def test_10_firma_y_valor_del_servidor(self):
+  ref,q=self.start_pay(2,'profesional'); T.ref=ref; self.assertEqual(q['amount-in-cents'],'12000000'); self.assertEqual(q['signature:integrity'],hashlib.sha256((ref+'12000000COP'+q['expiration-time']+INTEGRITY).encode()).hexdigest()); self.assertNotIn(INTEGRITY,json.dumps(q)); self.assertEqual(sub(T.bars[2]['id'])['state'],'pendiente')
+ def test_11_pago_falso_no_activa(self):
+  b=T.bars[2]; fake={'id':'falso-1','reference':T.ref,'amount_in_cents':12000000,'currency':'COP','status':'APPROVED'}
+  self.ok(event(fake,secret='otro'),403); self.ok(event(fake,env='prod'),403)   # firma mala o ambiente equivocado
+  self.ok(event(fake),503)                                                    # firma buena, pero Wompi no conoce la transacción
+  self.assertEqual(b['owner']('/api/owner/pay_check',{'id':'falso-1'})[0],502); self.ok(b['owner']('/api/owner/pay_check',{'id':'../../x'}),400)
+  self.ok(event(pay('barato-1',T.ref,100))); self.assertEqual(sub(b['id'])['state'],'pendiente'); self.assertEqual([p['status'] for p in state()['payments'] if p['reference']==T.ref],['revisar'])
+  self.assertIn('pago no coincide',[x['kind'] for x in state()['security']])
+ def test_12_pago_real_activa_una_vez(self):
+  b=T.bars[2]; ref,_=self.start_pay(2,'profesional'); self.ok(event(pay('mal-1',ref,120000,'DECLINED'))); self.assertEqual(sub(b['id'])['state'],'pendiente')
+  tx=pay('bien-1',ref,120000); DOWN[0]=True; self.ok(event(tx),503); DOWN[0]=False; self.assertEqual(sub(b['id'])['state'],'pendiente')   # Wompi caído: ni activa ni pierde el pago
+  self.ok(event(tx)); s=sub(b['id']); self.assertEqual(s['state'],'activa'); self.assertAlmostEqual(s['expires'],time.time()+30*86400,delta=60)
+  self.ok(event(tx)); self.ok(event(tx,stamp=1)); self.ok(b['owner']('/api/owner/pay_check',{'id':'bien-1'})); self.assertEqual(sub(b['id'])['expires'],s['expires'])
+  self.ok(T.bars[3]['owner']('/api/owner/pay_check',{'id':'bien-1'}),404)   # otro bar no puede usar ese pago
+  h=self.ok(b['owner']('/api/owner/state'))['subscription']; self.assertEqual(h['payments'][0]['status'],'aprobado'); self.assertGreater(h['expires'],time.time())
+ def test_13_renovar_cambiar_y_anular(self):
+  b=T.bars[2]; before=sub(b['id'])['expires']; ref,_=self.start_pay(2,'profesional'); self.ok(event(pay('bien-2',ref,120000))); self.assertAlmostEqual(sub(b['id'])['expires'],before+30*86400,delta=5)
+  void=pay('bien-2',ref,120000,'VOIDED'); self.ok(event(void)); self.assertAlmostEqual(sub(b['id'])['expires'],before,delta=5); self.ok(event(pay('bien-2',ref,120000))); self.assertAlmostEqual(sub(b['id'])['expires'],before,delta=5)
+  ref,q=self.start_pay(2,'premium'); self.ok(event(pay('bien-3',ref,180000))); s=sub(b['id']); self.assertEqual(s['plan'],'PREMIUM'); self.assertAlmostEqual(s['expires'],time.time()+30*86400+(before-time.time())*0.6,delta=120)   # 30 días a $4.000 = 18 días a $6.667
+  self.assertEqual(b['owner'](b['base']+'/api/chat/admin')[0],200)
+ def test_14_pago_manual_y_anual(self):
+  b=T.bars[3]; self.ok(SU('/api/super/sub_pay',{'bar':b['id'],'plan':T.P['premium']['id'],'cycle':'anual','amount':1800000,'note':'x'}),400); self.ok(SU('/api/super/sub_pay',{'bar':b['id'],'plan':T.P['premium']['id'],'cycle':'anual','amount':1800000,'note':'transferencia 4821'})); s=sub(b['id']); self.assertEqual(s['state'],'activa'); self.assertAlmostEqual(s['expires'],time.time()+365*86400,delta=60); self.assertGreaterEqual(state()['income_month'],1800000)
+ def test_15_base_protege_los_pagos(self):
+  for q in ("UPDATE payments SET amount=1","UPDATE payments SET bar_id=1","UPDATE payments SET status='rechazado' WHERE status='aprobado'","DELETE FROM payments","INSERT INTO payments(reference,bar_id,plan_id,cycle,amount,method,status,created) VALUES('x',999,1,'mensual',1,'x','creado',1)"):
+   with self.assertRaises(sqlite3.Error,msg=q): sql(q)
+ # ---- vencimiento, suspensión y reactivación ----
+ def tick(self,env=''): 
+  code="import os,sys;sys.path.insert(0,'.');import multibar;multibar.MAIN_DB=os.environ['DB_PATH'];import billing;billing.tick()"
+  r=subprocess.run([sys.executable,'-c',code],cwd=ROOT,env=ENV,capture_output=True,text=True); self.assertEqual(r.returncode,0,r.stderr)
+ def test_16_vencer_no_suspende_por_defecto(self):
+  b=T.bars[1]; sql('UPDATE subscriptions SET expires=? WHERE bar_id=?',int(time.time())-86400,b['id']); self.assertEqual(sub(b['id'])['state'],'pendiente')
+  sql('UPDATE subscriptions SET expires=? WHERE bar_id=?',int(time.time())-20*86400,b['id']); self.assertEqual(sub(b['id'])['state'],'vencida'); self.tick(); self.assertEqual(sub(b['id'])['state'],'vencida'); self.ok(b['owner'](b['base']+'/api/admin/clients'))
+ def test_17_suspension_automatica_solo_con_estado_real(self):
+  b=T.bars[1]; self.ok(SU('/api/super/settings_save',{'auto_suspend':True})); ref,_=self.start_pay(1,'basico')
+  DOWN[0]=True; self.tick(); DOWN[0]=False; self.assertEqual(sub(b['id'])['state'],'vencida')   # Wompi caído: no suspende
+  pay('lento-1',ref,60000,'PENDING'); self.tick(); self.assertEqual(sub(b['id'])['state'],'vencida')   # pago en proceso: tampoco
+  pay('lento-1',ref,60000,'DECLINED'); self.tick(); s=sub(b['id']); self.assertEqual((s['state'],s['by_payment']),('suspendida',True))
+  self.assertEqual(b['owner'](b['base']+'/api/admin/clients')[0],503); self.assertEqual(Person()(b['base']+'/api/tv/state')[0],503); self.assertEqual(sub(1)['state'],'activa')   # el primer bar no se toca
+  self.assertEqual(self.ok(b['owner']('/api/owner/state'))['subscription']['state'],'suspendida')   # el dueño sí puede entrar a pagar
+  ref,_=self.start_pay(1,'basico'); self.ok(event(pay('bien-4',ref,60000))); self.assertEqual(sub(b['id'])['state'],'activa'); self.assertEqual(self.ok(b['owner'](b['base']+'/api/admin/clients'))['items'][0]['credits'],10)   # vuelve con sus datos
+ def test_18_suspension_manual_se_respeta(self):
+  b=T.bars[1]; self.ok(SU('/api/super/status',{'bar':b['id'],'active':False})); ref,_=self.start_pay(1,'basico'); self.ok(event(pay('bien-5',ref,60000))); self.assertEqual(sub(b['id'])['state'],'suspendida'); self.ok(SU('/api/super/status',{'bar':b['id'],'active':True})); self.assertEqual(sub(b['id'])['state'],'activa')
+ def test_19_pago_sin_aviso_se_recupera(self):
+  b=T.bars[4]; ref,_=self.start_pay(4,'premium'); pay('perdido-1',ref,180000); self.tick(); self.assertEqual(sub(b['id'])['state'],'activa')
+ # ---- página comercial ----
+ def test_20_pagina_y_dominio(self):
+  html=self.ok(Person()('/nebula-club')); self.assertIn('NEBULA CLUB',html); self.assertIn('"monthly": 60000',html); self.assertNotIn('welcomeMenu',html)
+  self.assertIn('Solicitar demostración',self.ok(Person()('/',host='nebula.example'))); self.assertIn('welcomeMenu',self.ok(Person()('/'))); self.assertIn('welcomeMenu',self.ok(Person()('/cliente',host='nebula.example')))
+  for f in ('logo-claro.svg','favicon.svg','montserrat.woff','cap-cliente.webp','cap-tv.webp','cap-portal.webp','cap-pos.webp','cap-juegos.webp'): self.assertEqual(Person()('/nebula/'+f,raw=True)[0],200,f)
+  for f in ('../app.py','..%2fapp.py','app.py','x.svg'): self.assertEqual(Person()('/nebula/'+f,raw=True)[0],404,f)
+ def test_20b_manuales(self):
+  self.assertIn('Preparar el bar',self.ok(Person()('/manual'))); self.assertEqual(Person()('/super/manual')[0],401); self.assertIn('Incorporar un bar',self.ok(SU('/super/manual')))
+ def test_21_solicitudes(self):
+  lead={'kind':'contratar','name':'Ana <b>Ruiz</b>','bar':'La Esquina','phone':'300 123 4567','plan':'PREMIUM','consent':True}; url='/api/sitio/solicitud'
+  self.ok(Person()(url,lead),503)   # sin responsable identificado no se reciben datos
+  self.ok(SU('/api/super/settings_save',{'legal_name':'Empresa de Prueba','email':'hola@x.co','whatsapp':'300 555 1234'})); self.assertIn('Empresa de Prueba',self.ok(Person()('/privacidad')))
+  self.ok(Person()(url,{**lead,'consent':False}),400); self.ok(Person()(url,{**lead,'phone':'12'}),400); self.ok(Person()(url,{**lead,'web':'robot'})); self.assertEqual(state()['leads'],[])
+  self.ok(Person()(url,lead)); L=state()['leads']; self.assertEqual(len(L),1); self.assertNotIn('<',L[0]['name']); self.ok(SU('/api/super/lead_status',{'lead':L[0]['id'],'status':'contactada'}))
+  self.assertEqual([Person()(url,lead)[0] for _ in range(5)][-1],429); self.ok(SU('/api/super/lead_status',{'lead':L[0]['id'],'delete':True}))
+ # ---- seguridad ----
+ def test_22_cookies_cabeceras_y_claves(self):
+  p=Person(); self.ok(p('/api/owner/login',{'login':T.bars[2]['user'],'password':'clave-dueno-2'})); c=p.headers['Set-Cookie']; self.assertIn('HttpOnly',c); self.assertIn('SameSite=Strict',c); self.assertEqual(p.headers['X-Frame-Options'],'DENY'); self.assertIn('frame-ancestors',p.headers['Content-Security-Policy'])
+  a=Person(); self.ok(a('/api/login',{'password':'admin-prueba-1'})); db=sqlite3.connect(DATA+'/rockola.db'); tokens=[r[0] for r in db.execute('SELECT token FROM sessions')]; db.close(); self.assertNotIn(a.jar['session'],tokens); self.assertIn(hashlib.sha256(a.jar['session'].encode()).hexdigest(),tokens); self.ok(a('/api/logout',{})); self.assertFalse(self.ok(a('/api/state'))['admin'])
+  dump=json.dumps(state(),ensure_ascii=False); self.assertNotIn('clave-dueno',dump); self.assertNotIn(EVENTS,dump); self.assertNotIn('prv_test',dump); self.assertTrue(all(':' in r['password'] and len(r['password'])==97 for r in sql('SELECT password FROM owners')))
+ def test_23_limites_e_inyeccion(self):
+  p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
+  self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})
+  with self.assertRaises(urllib.error.HTTPError) as e: urllib.request.urlopen(r)
+  self.assertEqual(e.exception.code,415)
+ def test_24_reinicio_conserva_todo_y_correos(self):
+  before=(state()['subs'],[p['reference'] for p in state()['payments']]); stop(); start({'BREVO_API_KEY':'x','MAIL_FROM':'a@b.co'}); after=state(); self.assertEqual((after['subs'],[p['reference'] for p in after['payments']]),before)
+  r=self.ok(SU('/api/super/onboard',{'name':'Bar Correo','plan':T.P['basico']['id'],'owner_name':'Dueña Correo','owner_email':'correo@x.co'})); self.assertTrue(r['sent']); self.assertNotIn('link',r); text=MAILS[-1]['textContent']; self.assertEqual(MAILS[-1]['sender']['name'],'NEBULA CLUB'); token=re.search(r'activar=([\w-]+)',text)[1]
+  o=Person(); self.ok(o('/api/owner/reset',{'token':token,'password':'clave-correo-1','invite':True})); self.ok(o('/api/owner/login',{'login':'correo@x.co','password':'clave-correo-1'})); self.assertTrue(self.ok(o('/api/owner/state'))['verified'])
+if __name__=='__main__': unittest.main(verbosity=2)

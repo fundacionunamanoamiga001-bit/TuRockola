@@ -270,7 +270,7 @@ def ranking(c):
 # ---------- entradas web ----------
 def user_of(h,c):
  dev=h.device(c)
- if not dev or not dev['active'] or dev['status']!='ok': raise Stop('Primero entra con tu número en TuRockola.',401)
+ if not dev or not dev['active'] or dev['status']!='ok': raise Stop('Primero entra con tu número en NEBULA CLUB.',401)
  u=c.execute('SELECT rowid AS ref,phone,name,blocked,off FROM customers WHERE phone=?',(dev['phone'],)).fetchone()
  if u['blocked']: raise Stop('Tu cuenta está bloqueada.',403)
  if 'games' in clientes.off(u['off']): raise Stop('El administrador deshabilitó los juegos para tu cuenta.',403)

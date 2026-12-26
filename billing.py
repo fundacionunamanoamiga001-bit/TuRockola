@@ -1,0 +1,313 @@
+"""Planes, suscripciones y pagos de NEBULA CLUB. Todo vive en plataforma.db, con bar_id.
+Un pago solo cuenta cuando Wompi lo confirma al servidor (evento firmado y consulta directa) o cuando el
+superadministrador registra un pago manual. Lo que diga el navegador nunca activa nada. No se guardan datos de tarjetas."""
+import calendar, hashlib, hmac, json, os, re, secrets, sqlite3, time, urllib.parse, urllib.request
+import multibar
+from multibar import Stop
+
+DAY=86400
+STATES={'prueba':'Prueba gratuita','activa':'Activa','pendiente':'Pendiente de pago','vencida':'Vencida','suspendida':'Suspendida','sin_plan':'Sin plan'}
+PAY_STATES={'creado':'Iniciado','pendiente':'En proceso','aprobado':'Aprobado','rechazado':'Rechazado','anulado':'Anulado','abandonado':'Abandonado','revisar':'Por revisar'}
+CYCLES={'mensual':('monthly','month_days'),'anual':('yearly','year_days')}
+PUBLIC=os.environ.get('WOMPI_PUBLIC_KEY',''); PRIVATE=os.environ.get('WOMPI_PRIVATE_KEY','')
+INTEGRITY=os.environ.get('WOMPI_INTEGRITY_SECRET',''); EVENTS=os.environ.get('WOMPI_EVENTS_SECRET','')
+SANDBOX=PUBLIC.startswith('pub_test_')
+API=os.environ.get('WOMPI_API_URL','https://sandbox.wompi.co/v1' if SANDBOX else 'https://production.wompi.co/v1')
+CHECKOUT='https://checkout.wompi.co/p/'
+notify=None   # app.py la conecta con el envío de correos: notify(bar_id, asunto, texto)
+def ready(): return bool(PUBLIC and INTEGRITY and EVENTS)
+
+SEED=(('basico','BÁSICO','Música y servicio a las mesas',('songs','services','orders','tv'),['Solicitud de canciones desde el celular','Pantalla de televisión con la cola','Llamar al mesero y repetir tanda','Clientes y créditos']),
+ ('profesional','PROFESIONAL','Todo el bar en un solo sistema',('songs','services','orders','tv','games','parques','pos'),['Todo lo del plan Básico','Punto de venta, inventario y caja','Juegos, trivia y Ruleta Loca','Parqués entre mesas']),
+ ('premium','PREMIUM','La experiencia completa',tuple(multibar.MODULES),['Todo lo del plan Profesional','Solos y Solas: chat privado con moderación','Todos los módulos habilitados']))
+
+def setup():
+ with multibar.platform() as c:
+  first=not c.execute("SELECT 1 FROM sqlite_master WHERE name='subscriptions'").fetchone()
+  c.executescript('''CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY AUTOINCREMENT,code TEXT NOT NULL UNIQUE,name TEXT NOT NULL,tagline TEXT NOT NULL DEFAULT '',monthly INTEGER NOT NULL DEFAULT 0 CHECK(monthly>=0),yearly INTEGER NOT NULL DEFAULT 0 CHECK(yearly>=0),month_days INTEGER NOT NULL DEFAULT 30 CHECK(month_days BETWEEN 1 AND 366),year_days INTEGER NOT NULL DEFAULT 365 CHECK(year_days BETWEEN 1 AND 1100),trial_days INTEGER NOT NULL DEFAULT 0 CHECK(trial_days BETWEEN 0 AND 180),discount INTEGER NOT NULL DEFAULT 0 CHECK(discount BETWEEN 0 AND 90),discount_until INTEGER NOT NULL DEFAULT 0,benefits TEXT NOT NULL DEFAULT '[]',modules TEXT NOT NULL DEFAULT '',active INTEGER NOT NULL DEFAULT 0,sort INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS subscriptions(bar_id INTEGER PRIMARY KEY REFERENCES bars(id),plan_id INTEGER REFERENCES plans(id),cycle TEXT NOT NULL DEFAULT 'mensual' CHECK(cycle IN ('mensual','anual')),trial INTEGER NOT NULL DEFAULT 0,exempt INTEGER NOT NULL DEFAULT 0,starts INTEGER NOT NULL DEFAULT 0,expires INTEGER NOT NULL DEFAULT 0,suspended INTEGER NOT NULL DEFAULT 0,hold_until INTEGER NOT NULL DEFAULT 0,noticed TEXT NOT NULL DEFAULT '');
+  CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY AUTOINCREMENT,reference TEXT NOT NULL UNIQUE,bar_id INTEGER NOT NULL,plan_id INTEGER NOT NULL,cycle TEXT NOT NULL CHECK(cycle IN ('mensual','anual')),amount INTEGER NOT NULL CHECK(amount>0),method TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('creado','pendiente','aprobado','rechazado','anulado','abandonado','revisar')),provider_id TEXT NOT NULL DEFAULT '',note TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,paid_at INTEGER NOT NULL DEFAULT 0,period_from INTEGER NOT NULL DEFAULT 0,period_to INTEGER NOT NULL DEFAULT 0);
+  CREATE INDEX IF NOT EXISTS payments_bar ON payments(bar_id,id);
+  CREATE UNIQUE INDEX IF NOT EXISTS payments_provider ON payments(provider_id) WHERE provider_id!='';
+  CREATE TABLE IF NOT EXISTS payment_events(checksum TEXT PRIMARY KEY,reference TEXT NOT NULL,provider_id TEXT NOT NULL,status TEXT NOT NULL,result TEXT NOT NULL,created INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS platform_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+  CREATE TRIGGER IF NOT EXISTS payments_bar_new BEFORE INSERT ON payments WHEN NOT EXISTS(SELECT 1 FROM bars WHERE id=NEW.bar_id) BEGIN SELECT RAISE(ABORT,'bar inexistente'); END;
+  -- Un pago no cambia de bar, de valor ni de referencia, y uno aprobado solo puede anularse.
+  CREATE TRIGGER IF NOT EXISTS payments_fixed BEFORE UPDATE OF reference,bar_id,plan_id,cycle,amount ON payments BEGIN SELECT RAISE(ABORT,'pago inmutable'); END;
+  CREATE TRIGGER IF NOT EXISTS payments_final BEFORE UPDATE OF status ON payments WHEN OLD.status='aprobado' AND NEW.status NOT IN ('aprobado','anulado') BEGIN SELECT RAISE(ABORT,'pago aprobado'); END;
+  CREATE TRIGGER IF NOT EXISTS payments_keep BEFORE DELETE ON payments BEGIN SELECT RAISE(ABORT,'los pagos no se borran'); END;''')
+  if not c.execute('SELECT 1 FROM plans').fetchone():
+   for i,(code,name,tag,mods,benefits) in enumerate(SEED): c.execute('INSERT INTO plans(code,name,tagline,modules,benefits,sort) VALUES(?,?,?,?,?,?)',(code,name,tag,','.join(mods),json.dumps(benefits,ensure_ascii=False),i))
+  # Los bares que ya existían siguen igual: con todos sus módulos y sin vencimiento, hasta que se les asigne un plan.
+  if first: c.execute('INSERT OR IGNORE INTO subscriptions(bar_id,exempt,starts) SELECT id,1,created FROM bars')
+
+# ---------- ajustes de la plataforma ----------
+SETTINGS={'grace_days':'5','auto_suspend':'0','whatsapp':'','email':'','legal_name':'','legal_id':'','legal_address':''}
+def settings():
+ with multibar.platform() as c: return {**SETTINGS,**{r['key']:r['value'] for r in c.execute('SELECT key,value FROM platform_settings') if r['key'] in SETTINGS}}
+def save_settings(d):
+ out={}
+ for k in SETTINGS:
+  if k in d: out[k]=multibar.clean(d[k],100)
+ if 'grace_days' in out and not re.fullmatch(r'\d{1,2}',out['grace_days']): raise Stop('Los días de plazo deben ser un número entre 0 y 99.')
+ if 'auto_suspend' in out: out['auto_suspend']='1' if d['auto_suspend'] in (True,'1',1) else '0'
+ if out.get('whatsapp'):
+  n=re.sub(r'\D','',out['whatsapp']); n='57'+n if len(n)==10 and n.startswith('3') else n
+  if not 11<=len(n)<=15: raise Stop('Escribe un WhatsApp válido, por ejemplo 300 123 4567.')
+  out['whatsapp']=n
+ if out.get('email') and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+',out['email']): raise Stop('El correo de contacto no es válido.')
+ with multibar.platform() as c:
+  for k,v in out.items(): c.execute('INSERT INTO platform_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(k,v))
+  multibar.audit(c,None,'Cambió los ajustes de la plataforma',', '.join(out))
+ return {'ok':True}
+
+# ---------- planes ----------
+def modules_of(plan): return [m for m in str(plan['modules']).split(',') if m in multibar.MODULES]
+def price(plan,cycle,now=None):
+ base=plan[CYCLES[cycle][0]]; now=now or time.time()
+ if plan['discount'] and (not plan['discount_until'] or now<plan['discount_until']): return int(round(base*(100-plan['discount'])/100,-2)) or base
+ return base
+def public_plan(r):
+ p=dict(r); p['modules']=modules_of(p); p['benefits']=json.loads(p['benefits'])
+ p['price']={k:price(r,k) for k in CYCLES}; return p
+def plans(only_active=False):
+ with multibar.platform() as c: return [public_plan(r) for r in c.execute('SELECT * FROM plans'+(' WHERE active=1' if only_active else '')+' ORDER BY sort,id')]
+def whole(v,label,low,high):
+ if type(v) is not int or not low<=v<=high: raise Stop('%s: escribe un número entre %s y %s.'%(label,f'{low:,}'.replace(',','.'),f'{high:,}'.replace(',','.')))
+ return v
+def save_plan(d):
+ name=multibar.clean(d.get('name'),30)
+ if len(name)<3: raise Stop('Escribe el nombre del plan.')
+ if not isinstance(d.get('modules'),list) or not isinstance(d.get('benefits'),list): raise Stop('Solicitud no válida.')
+ until=0
+ if d.get('discount_until'):
+  try: until=int(calendar.timegm(time.strptime(str(d['discount_until']),'%Y-%m-%d')))+18000+DAY   # hasta el final de ese día en Colombia
+  except ValueError: raise Stop('La fecha del descuento no es válida.')
+ row={'name':name,'tagline':multibar.clean(d.get('tagline'),80),'monthly':whole(d.get('monthly'),'Precio mensual',0,50000000),'yearly':whole(d.get('yearly'),'Precio anual',0,500000000),
+  'month_days':whole(d.get('month_days',30),'Duración mensual en días',1,366),'year_days':whole(d.get('year_days',365),'Duración anual en días',1,1100),'trial_days':whole(d.get('trial_days'),'Días de prueba',0,180),
+  'discount':whole(d.get('discount'),'Descuento',0,90),'discount_until':until,'benefits':json.dumps([b for b in (multibar.clean(x,90) for x in d['benefits'][:12]) if b],ensure_ascii=False),
+  'modules':','.join(m for m in multibar.MODULES if m in d['modules']),'active':1 if d.get('active') is True else 0}
+ if row['active'] and not (row['monthly'] or row['yearly']): raise Stop('Para publicar el plan escribe al menos un precio.')
+ with multibar.platform() as c:
+  if d.get('plan'):
+   if not c.execute('UPDATE plans SET %s WHERE id=?'%','.join(k+'=?' for k in row),list(row.values())+[d['plan'] if type(d['plan']) is int else 0]).rowcount: raise Stop('Plan no encontrado.',404)
+  else:
+   code=multibar.slugify(name) or 'plan'
+   if c.execute('SELECT 1 FROM plans WHERE code=?',(code,)).fetchone(): raise Stop('Ya existe un plan con ese nombre.',409)
+   row.update(code=code,sort=c.execute('SELECT COALESCE(MAX(sort),0)+1 FROM plans').fetchone()[0]); c.execute('INSERT INTO plans(%s) VALUES(%s)'%(','.join(row),','.join('?'*len(row))),list(row.values()))
+  multibar.audit(c,None,'Guardó el plan',name+' · mensual $%d · anual $%d'%(row['monthly'],row['yearly']))
+ return {'ok':True}
+
+# ---------- suscripciones ----------
+def status(s,now=None,grace=None):
+ now=now or int(time.time())
+ if not s: return 'sin_plan'
+ if s['suspended']: return 'suspendida'
+ if s['exempt']: return 'activa'
+ if not s['plan_id']: return 'sin_plan'
+ if s['expires']>now: return 'prueba' if s['trial'] else 'activa'
+ grace=int(settings()['grace_days']) if grace is None else grace
+ return 'pendiente' if now<max(s['expires']+grace*DAY,s['hold_until']) else 'vencida'
+def summary(bar_id):
+ """Suscripción de un bar para mostrar. Los pagos van sin datos del pagador."""
+ with multibar.platform() as c:
+  s=c.execute('SELECT s.*,p.name AS plan,p.modules FROM subscriptions s LEFT JOIN plans p ON p.id=s.plan_id WHERE s.bar_id=?',(bar_id,)).fetchone()
+  bar=c.execute('SELECT status FROM bars WHERE id=?',(bar_id,)).fetchone()
+  pays=[dict(r) for r in c.execute('SELECT y.reference,y.cycle,y.amount,y.method,y.status,y.created,y.paid_at,y.period_from,y.period_to,p.name AS plan FROM payments y LEFT JOIN plans p ON p.id=y.plan_id WHERE y.bar_id=? ORDER BY y.id DESC LIMIT 24',(bar_id,))]
+ state='suspendida' if bar and bar['status']!='active' else status(s)
+ for p in pays: p['status_name']=PAY_STATES[p['status']]
+ return {'state':state,'state_name':STATES[state],'plan':s['plan'] if s else None,'plan_id':s['plan_id'] if s else None,'cycle':s['cycle'] if s else 'mensual','exempt':bool(s and s['exempt']),'by_payment':bool(s and s['suspended']),
+  'starts':s['starts'] if s else 0,'expires':s['expires'] if s and not s['exempt'] else 0,'payments':pays}
+def plan_row(c,plan_id):
+ r=c.execute('SELECT * FROM plans WHERE id=?',(plan_id if type(plan_id) is int else 0,)).fetchone()
+ if not r: raise Stop('Elige un plan.',404)
+ return r
+def assign(bar_id,plan_id,cycle='mensual',trial=True):
+ """El superadministrador asigna o cambia el plan. Sin prueba, el bar queda pendiente de pago."""
+ if cycle not in CYCLES: raise Stop('Elige mensual o anual.')
+ now=int(time.time())
+ with multibar.platform() as c:
+  c.execute('BEGIN IMMEDIATE'); p=plan_row(c,plan_id); s=c.execute('SELECT * FROM subscriptions WHERE bar_id=?',(bar_id,)).fetchone()
+  if s and not s['exempt'] and s['plan_id'] and s['expires']>now:   # cambio de plan: conserva la fecha pagada
+   c.execute('UPDATE subscriptions SET plan_id=?,cycle=? WHERE bar_id=?',(p['id'],cycle,bar_id)); detail=p['name']+' · conserva el vencimiento'
+  else:
+   days=p['trial_days'] if trial else 0
+   c.execute("INSERT INTO subscriptions(bar_id,plan_id,cycle,trial,starts,expires) VALUES(?,?,?,?,?,?) ON CONFLICT(bar_id) DO UPDATE SET plan_id=excluded.plan_id,cycle=excluded.cycle,trial=excluded.trial,exempt=0,starts=excluded.starts,expires=excluded.expires,noticed=''",(bar_id,p['id'],cycle,1 if days else 0,now,now+days*DAY))
+   if days: lift(c,bar_id)
+   detail=p['name']+(' · prueba de %d días'%days if days else ' · pendiente de pago')
+  multibar.audit(c,bar_id,'Asignó plan',detail)
+ return {'ok':True}
+def exempt(bar_id):
+ with multibar.platform() as c:
+  c.execute('INSERT INTO subscriptions(bar_id,exempt,starts) VALUES(?,1,?) ON CONFLICT(bar_id) DO UPDATE SET exempt=1,trial=0',(bar_id,int(time.time()))); multibar.audit(c,bar_id,'Dejó sin vencimiento (cortesía)')
+ return {'ok':True}
+def extend(bar_id,days):
+ whole(days,'Días',1,366); now=int(time.time())
+ with multibar.platform() as c:
+  c.execute('BEGIN IMMEDIATE'); s=c.execute('SELECT * FROM subscriptions WHERE bar_id=?',(bar_id,)).fetchone()
+  if not s or s['exempt'] or not s['plan_id']: raise Stop('Primero asígnale un plan.',409)
+  c.execute("UPDATE subscriptions SET expires=?,noticed='' WHERE bar_id=?",(max(now,s['expires'])+days*DAY,bar_id)); multibar.audit(c,bar_id,'Extendió la suscripción','%d días'%days); lift(c,bar_id)
+ return {'ok':True}
+def lift(c,bar_id):
+ """Reactiva solo lo que se suspendió por falta de pago; una suspensión manual se respeta."""
+ if c.execute('UPDATE subscriptions SET suspended=0 WHERE bar_id=? AND suspended=1',(bar_id,)).rowcount:
+  c.execute("UPDATE bars SET status='active' WHERE id=?",(bar_id,)); multibar.audit(c,bar_id,'Reactivó el bar','suscripción al día')
+def manual_status(bar_id,active):
+ """El superadministrador suspendió o activó a mano: deja de contar como suspensión por pago."""
+ with multibar.platform() as c: c.execute('UPDATE subscriptions SET suspended=0,hold_until=? WHERE bar_id=?',(int(time.time())+7*DAY if active else 0,bar_id))
+def daily(plan,cycle): return plan[CYCLES[cycle][0]]/plan[CYCLES[cycle][1]]
+def grant(c,pay,now):
+ """Suma el período pagado. Al cambiar de plan, lo que quedaba se convierte según el valor diario de cada plan."""
+ p=c.execute('SELECT * FROM plans WHERE id=?',(pay['plan_id'],)).fetchone(); s=c.execute('SELECT * FROM subscriptions WHERE bar_id=?',(pay['bar_id'],)).fetchone()
+ left=max(0,s['expires']-now) if s and not s['exempt'] else 0
+ if left and s['plan_id']!=p['id']:
+  old=c.execute('SELECT * FROM plans WHERE id=?',(s['plan_id'],)).fetchone(); new=daily(p,pay['cycle'])
+  left=0 if s['trial'] or not old or not new else int(left*min(1,daily(old,s['cycle'])/new))
+ start=now+left; end=start+p[CYCLES[pay['cycle']][1]]*DAY
+ c.execute("INSERT INTO subscriptions(bar_id,plan_id,cycle,starts,expires) VALUES(?,?,?,?,?) ON CONFLICT(bar_id) DO UPDATE SET plan_id=excluded.plan_id,cycle=excluded.cycle,trial=0,exempt=0,starts=CASE WHEN subscriptions.trial=1 OR subscriptions.exempt=1 OR subscriptions.expires<excluded.starts THEN excluded.starts ELSE subscriptions.starts END,expires=excluded.expires,hold_until=0,noticed=''",(pay['bar_id'],p['id'],pay['cycle'],now,end))
+ lift(c,pay['bar_id']); return start,end
+
+# ---------- pagos ----------
+def new_payment(c,bar_id,plan,cycle,amount,method,state,note=''):
+ ref='NC%d-%s'%(bar_id,secrets.token_hex(8))
+ c.execute('INSERT INTO payments(reference,bar_id,plan_id,cycle,amount,method,status,note,created) VALUES(?,?,?,?,?,?,?,?,?)',(ref,bar_id,plan['id'],cycle,amount,method,state,note,int(time.time()))); return ref
+def checkout(bar_id,plan_id,cycle,email,back):
+ """Prepara el pago en la página de Wompi. El valor y la firma salen del servidor."""
+ if not ready(): raise Stop('Los pagos en línea todavía no están activados. Escríbenos para pagar por otro medio.',503)
+ if cycle not in CYCLES: raise Stop('Elige pago mensual o anual.')
+ with multibar.platform() as c:
+  p=plan_row(c,plan_id); s=c.execute('SELECT plan_id FROM subscriptions WHERE bar_id=?',(bar_id,)).fetchone()
+  if not p['active'] and not (s and s['plan_id']==p['id']): raise Stop('Ese plan no está disponible.',409)
+  amount=price(p,cycle)
+  if not amount: raise Stop('Ese plan no tiene pago '+cycle+'.',409)
+  ref=new_payment(c,bar_id,p,cycle,amount,'Wompi','creado')
+ until=time.strftime('%Y-%m-%dT%H:%M:%S.000Z',time.gmtime(time.time()+DAY)); cents=str(amount*100)
+ sign=hashlib.sha256((ref+cents+'COP'+until+INTEGRITY).encode()).hexdigest()
+ q={'public-key':PUBLIC,'currency':'COP','amount-in-cents':cents,'reference':ref,'signature:integrity':sign,'expiration-time':until,'redirect-url':back}
+ if email: q['customer-data:email']=email
+ return {'url':CHECKOUT+'?'+urllib.parse.urlencode(q),'reference':ref}
+def manual(bar_id,plan_id,cycle,amount,note):
+ """Transferencia o efectivo que el superadministrador ya verificó."""
+ if cycle not in CYCLES: raise Stop('Elige mensual o anual.')
+ whole(amount,'Valor recibido',1,500000000); note=multibar.clean(note,120)
+ if len(note)<3: raise Stop('Escribe cómo pagó (por ejemplo: transferencia Bancolombia 4821).')
+ now=int(time.time())
+ with multibar.platform() as c:
+  c.execute('BEGIN IMMEDIATE'); ref=new_payment(c,bar_id,plan_row(c,plan_id),cycle,amount,'Manual','creado',note)
+  pay=c.execute('SELECT * FROM payments WHERE reference=?',(ref,)).fetchone(); a,b=grant(c,pay,now)
+  c.execute("UPDATE payments SET status='aprobado',paid_at=?,period_from=?,period_to=? WHERE id=?",(now,a,b,pay['id'])); multibar.audit(c,bar_id,'Registró pago manual','$%d · %s'%(amount,note))
+ return {'ok':True}
+MAP={'APPROVED':'aprobado','DECLINED':'rechazado','ERROR':'rechazado','VOIDED':'anulado','PENDING':'pendiente'}
+def settle(tx):
+ """Aplica una transacción ya confirmada con Wompi. Repetirla no suma dos veces."""
+ ref=str(tx.get('reference',''))[:80]; new=MAP.get(tx.get('status')); pid=str(tx.get('id',''))[:80]; now=int(time.time()); mail=None
+ with multibar.platform() as c:
+  c.execute('BEGIN IMMEDIATE'); pay=c.execute('SELECT * FROM payments WHERE reference=?',(ref,)).fetchone()
+  if not pay or not new or not pid: return 'desconocido'
+  old=pay['status']
+  if new=='aprobado' and old in ('aprobado','anulado'): return 'repetido'
+  if old in ('aprobado','anulado') and new!='anulado' or old=='anulado': return 'ignorado'
+  if tx.get('currency')!='COP' or tx.get('amount_in_cents')!=pay['amount']*100:
+   if old!='aprobado': c.execute("UPDATE payments SET status='revisar',provider_id=?,note='El valor no coincide' WHERE id=?",(pid,pay['id']))
+   multibar.security(c,'pago no coincide',ref); return 'revisar'
+  if new=='aprobado':
+   a,b=grant(c,pay,now); c.execute("UPDATE payments SET status='aprobado',provider_id=?,paid_at=?,period_from=?,period_to=? WHERE id=?",(pid,now,a,b,pay['id']))
+   multibar.audit(c,pay['bar_id'],'Pago aprobado','Wompi · $%d · %s'%(pay['amount'],ref)); mail=(pay['bar_id'],'Recibimos tu pago','Confirmamos tu pago de $%s. Tu suscripción va hasta el %s.'%(f"{pay['amount']:,}".replace(',','.'),date(b)))
+  elif new=='anulado':
+   c.execute("UPDATE payments SET status='anulado',provider_id=? WHERE id=?",(pid,pay['id']))
+   if old=='aprobado':
+    c.execute('UPDATE subscriptions SET expires=MAX(0,expires-?) WHERE bar_id=? AND exempt=0',(pay['period_to']-pay['period_from'],pay['bar_id'])); multibar.audit(c,pay['bar_id'],'Pago anulado','$%d · %s'%(pay['amount'],ref))
+  else: c.execute('UPDATE payments SET status=?,provider_id=? WHERE id=?',(new,pid,pay['id']))
+ if mail and notify: notify(*mail)
+ return new
+def ask(path):
+ req=urllib.request.Request(API+path,headers={'Accept':'application/json','Authorization':'Bearer '+(PRIVATE or PUBLIC),'User-Agent':'NebulaClub/1.0'})
+ with urllib.request.urlopen(req,timeout=12) as r: return json.load(r).get('data')
+def confirm(provider_id):
+ """Consulta la transacción directamente en Wompi: esa respuesta es la única verdad."""
+ if not re.fullmatch(r'[A-Za-z0-9_-]{5,80}',str(provider_id)): raise Stop('Pago no válido.')
+ tx=ask('/transactions/'+provider_id)
+ if not isinstance(tx,dict) or tx.get('id')!=provider_id: raise ValueError('respuesta inesperada')
+ return tx
+def valid_event(d):
+ try:
+  text=''
+  for path in d['signature']['properties']:
+   v=d['data']
+   for k in str(path).split('.'): v=v[k]
+   text+=str(v)
+  return hmac.compare_digest(hashlib.sha256((text+str(d['timestamp'])+EVENTS).encode()).hexdigest(),str(d['signature']['checksum']).lower())
+ except (KeyError,TypeError,ValueError): return False
+def event(d,ip=''):
+ """Notificación de Wompi. Devuelve (código, resultado); un código distinto de 200 hace que Wompi la repita."""
+ if not ready(): return 503,'sin configurar'
+ if not valid_event(d) or d.get('environment')!=('test' if SANDBOX else 'prod'):
+  with multibar.platform() as c: multibar.security(c,'notificación de pago rechazada','firma no válida',ip)
+  return 403,'firma no válida'
+ if d.get('event')!='transaction.updated': return 200,'ignorado'
+ tx=d['data'].get('transaction') or {}; checksum=str(d['signature']['checksum']).lower()
+ with multibar.platform() as c:
+  if c.execute('SELECT 1 FROM payment_events WHERE checksum=?',(checksum,)).fetchone(): return 200,'repetido'
+ # La firma no siempre cubre la referencia: antes de aplicar se consulta la transacción en Wompi.
+ try: real=confirm(str(tx.get('id','')))
+ except Stop: return 400,'no válido'
+ except Exception as e: print('Wompi no respondió al confirmar un evento:',type(e).__name__,getattr(e,'code',''),flush=True); return 503,'reintentar'
+ result=settle(real)
+ with multibar.platform() as c: c.execute('INSERT OR IGNORE INTO payment_events VALUES(?,?,?,?,?,?)',(checksum,str(real.get('reference',''))[:80],str(real.get('id',''))[:80],str(real.get('status',''))[:20],result,int(time.time())))
+ return 200,result
+def returned(bar_id,provider_id):
+ """El propietario volvió de Wompi: el identificador solo sirve para preguntarle a Wompi, y debe ser de su bar."""
+ if not ready(): raise Stop('Los pagos en línea no están activados.',503)
+ try: tx=confirm(provider_id)
+ except Stop: raise
+ except Exception: raise Stop('Todavía no podemos confirmar el pago con Wompi. Se actualizará solo en unos minutos; no pagues de nuevo.',502)
+ with multibar.platform() as c: mine=c.execute('SELECT 1 FROM payments WHERE reference=? AND bar_id=?',(str(tx.get('reference','')),bar_id)).fetchone()
+ if not mine: raise Stop('Ese pago no es de tu establecimiento.',404)
+ settle(tx); ref=tx['reference']
+ with multibar.platform() as c: s=c.execute('SELECT status FROM payments WHERE reference=?',(ref,)).fetchone()['status']
+ return {'status':s,'status_name':PAY_STATES[s]}
+def reconcile(bar_id=0):
+ """Vuelve a preguntar por los pagos abiertos. Devuelve los bares con algún pago cuyo estado real no se pudo saber."""
+ now=int(time.time()); unknown=set()
+ with multibar.platform() as c:
+  c.execute("UPDATE payments SET status='abandonado' WHERE status='creado' AND provider_id='' AND created<?",(now-3*DAY,))
+  waiting=[dict(r) for r in c.execute("SELECT * FROM payments WHERE status IN ('creado','pendiente') AND method='Wompi' AND created>?"+(' AND bar_id=%d'%bar_id if bar_id else ''),(now-10*DAY,))]
+ for p in waiting:
+  try:
+   if p['provider_id']: settle(confirm(p['provider_id']))
+   elif PRIVATE:
+    for tx in ask('/transactions?'+urllib.parse.urlencode({'reference':p['reference']})) or []:
+     if tx.get('reference')==p['reference']: settle(tx)
+   elif p['created']>now-DAY: unknown.add(p['bar_id'])
+  except Exception as e: unknown.add(p['bar_id']); print('Wompi no respondió al revisar un pago:',type(e).__name__,getattr(e,'code',''),flush=True)
+ with multibar.platform() as c: unknown|={r['bar_id'] for r in c.execute("SELECT bar_id FROM payments WHERE status='pendiente'")}
+ return unknown
+def date(t): return time.strftime('%d/%m/%Y',time.gmtime(t-18000))
+def tick():
+ """Revisión periódica: confirma pagos, avisa vencimientos y, solo si está activado, suspende lo vencido."""
+ unknown=reconcile() if ready() else set(); conf=settings(); now=int(time.time()); grace=int(conf['grace_days'])
+ with multibar.platform() as c: subs=[dict(r) for r in c.execute("SELECT s.*,b.status AS bar_status FROM subscriptions s JOIN bars b ON b.id=s.bar_id WHERE s.exempt=0 AND s.plan_id IS NOT NULL AND s.suspended=0 AND b.status='active'")]
+ for s in subs:
+  state=status(s,now,grace); left=s['expires']-now
+  key='%d:%s'%(s['expires'],'fin' if left<=0 else '1' if left<=DAY else '7' if left<=7*DAY else '')
+  if not key.endswith(':') and key!=s['noticed'] and s['expires']!=s['starts']:
+   with multibar.platform() as c: c.execute('UPDATE subscriptions SET noticed=? WHERE bar_id=?',(key,s['bar_id']))
+   if notify: notify(s['bar_id'],'Tu suscripción venció' if left<=0 else 'Tu suscripción vence pronto','Tu suscripción %s el %s. Entra a tu portal para renovarla.'%('venció' if left<=0 else 'vence',date(s['expires'])))
+  if state=='vencida' and conf['auto_suspend']=='1' and s['bar_id'] not in unknown:
+   with multibar.platform() as c:
+    c.execute('BEGIN IMMEDIATE')
+    if status(c.execute('SELECT * FROM subscriptions WHERE bar_id=?',(s['bar_id'],)).fetchone(),now,grace)=='vencida':
+     c.execute('UPDATE subscriptions SET suspended=1 WHERE bar_id=?',(s['bar_id'],)); c.execute("UPDATE bars SET status='suspended' WHERE id=?",(s['bar_id'],)); multibar.audit(c,s['bar_id'],'Suspendió por falta de pago','venció el '+date(s['expires']))
+def panel():
+ """Datos comerciales del panel central."""
+ now=int(time.time()); grace=int(settings()['grace_days'])
+ with multibar.platform() as c:
+  subs={}
+  for r in c.execute('SELECT s.*,p.name AS plan,b.status AS bar_status FROM subscriptions s JOIN bars b ON b.id=s.bar_id LEFT JOIN plans p ON p.id=s.plan_id'):
+   st='suspendida' if r['bar_status']!='active' else status(r,now,grace)
+   subs[r['bar_id']]={'state':st,'state_name':STATES[st],'plan':r['plan'],'plan_id':r['plan_id'],'cycle':r['cycle'],'exempt':bool(r['exempt']),'by_payment':bool(r['suspended']),'starts':r['starts'],'expires':0 if r['exempt'] else r['expires']}
+  pays=[dict(r) for r in c.execute('SELECT y.id,y.reference,y.bar_id,b.name AS bar,p.name AS plan,y.cycle,y.amount,y.method,y.status,y.note,y.created,y.paid_at,y.period_to FROM payments y JOIN bars b ON b.id=y.bar_id LEFT JOIN plans p ON p.id=y.plan_id ORDER BY y.id DESC LIMIT 100')]
+  local=time.gmtime(now-18000); month=now-18000-((local.tm_mday-1)*DAY+local.tm_hour*3600+local.tm_min*60+local.tm_sec)+18000
+  income=c.execute("SELECT COALESCE(SUM(amount),0) FROM payments WHERE status='aprobado' AND paid_at>=?",(month,)).fetchone()[0]
+ for p in pays: p['status_name']=PAY_STATES[p['status']]
+ return {'plans':plans(),'subs':subs,'payments':pays,'income_month':income,'pay_ready':ready(),'pay_sandbox':SANDBOX,'settings':settings(),'states':STATES}

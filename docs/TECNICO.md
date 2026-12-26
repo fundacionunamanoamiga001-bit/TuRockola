@@ -1,0 +1,59 @@
+# Documentación técnica
+
+Python 3.10+ sin dependencias externas, SQLite y HTML/JS sin compilación. Un solo proceso y una sola réplica en Railway, con volumen en `/data`.
+
+## Aislamiento entre bares
+Se usa **una base de datos por establecimiento**, no una base compartida con columna `bar_id`. Una consulta sin filtro no puede mezclar bares porque los datos ajenos no están en ese archivo.
+
+- `plataforma.db`: bares, administradores, propietarios, planes, suscripciones, pagos, solicitudes, auditoría y seguridad. Aquí todo lleva `bar_id`.
+- `rockola.db`: primer bar (id 1). `bares/<bar_id>/rockola.db`: los demás.
+- `multibar.enter(bar_id)` fija el bar en el hilo de cada solicitud; `db()` solo abre la base de ese bar. La televisión (SSE) corre en ese mismo hilo.
+- La sesión decide: las cookies son por bar y la del propietario se compara con el bar de su cuenta en cada solicitud (`owners.find`, `Handler.owner`). Un `bar_id` enviado por el navegador se ignora.
+- `owners.RULES` abre cada dirección administrativa a un permiso. Una dirección nueva queda cerrada hasta agregarla.
+
+## Archivos
+| Archivo | Función |
+|---|---|
+| `app.py` | Servidor, rutas, música, clientes y panel del bar |
+| `multibar.py` | Bares, contexto por solicitud, módulos, marca, auditoría y seguridad |
+| `owners.py` | Propietarios: sesión, permisos, invitación, recuperación y alta completa (`onboard`) |
+| `billing.py` | Planes, suscripciones, Wompi, vencimientos y ajustes |
+| `sitio.py`, `comercial.html`, `nebula/` | Página comercial, política de datos, manuales y solicitudes |
+| `qr.py` | Código QR en SVG |
+| `pos.py`, `party.py`, `ruleta.py`, `parques.py`, `chat.py`, `radio.py`, `music.py`, `catalog.py`, `clientes.py` | Módulos del bar |
+| `tests/` | Pruebas automáticas |
+
+## Rutas públicas
+`/` y `/cliente` (clientes del primer bar), `/bar/<enlace>/…`, `/admin`, `/tv`, `/pos`, `/propietarios`, `/super`, `/nebula-club`, `/privacidad`, `/manual`, `/salud`, `/api/pagos/wompi`. Ninguna ruta anterior cambió. Con `COMMERCIAL_HOST`, solo en esos dominios `/` es la página comercial.
+
+## Pagos con Wompi
+1. El servidor calcula el valor, crea la referencia y firma con SHA-256: referencia + centavos + COP + vencimiento + secreto de integridad.
+2. El propietario paga en `checkout.wompi.co`.
+3. Wompi notifica a `/api/pagos/wompi`. Se valida la firma y el ambiente, y **además** se consulta la transacción en la API de Wompi, porque la firma puede no cubrir la referencia.
+4. `settle` compara referencia, moneda y valor, y aplica una sola vez (`BEGIN IMMEDIATE`).
+5. Respaldo: cada 30 minutos `tick` vuelve a preguntar por los pagos abiertos.
+
+Si Wompi no responde se contesta 503 para que repita el aviso. La base impide borrar pagos, cambiar su valor o su bar, y pasar un aprobado a otro estado que no sea anulado.
+
+Se eligió Wompi por tener la comisión publicada más baja de las tres evaluadas y una sola tarifa para tarjetas, PSE y Nequi. Referencias de diciembre de 2026, antes de IVA: Wompi 2,65 % + $700; Mercado Pago 2,79 % a 3,29 % + $800 según el plazo; PayU (en transición a Rapyd) 3,29 % + $300. Confirma la tarifa al contratar. Para cambiar de proveedor se reemplazan `checkout`, `confirm` y `valid_event`.
+
+## Seguridad
+- Contraseñas con PBKDF2-SHA256, 200.000 iteraciones y sal propia. Sesiones e invitaciones: solo se guarda su huella SHA-256.
+- Cookies `HttpOnly`, `SameSite=Strict` y `Secure`; HSTS, `nosniff`, `X-Frame-Options` y `frame-ancestors`.
+- Solo se aceptan cuerpos JSON con tope de tamaño. Hay límites de intentos en todos los ingresos, pagos y formularios.
+- El `Host` solo elige la portada; nunca se usa para armar enlaces.
+
+## Migración y reversa
+Al arrancar se copia `plataforma.db` a `plataforma.db.antes-saas.bak` y se **agregan** tablas; no se borra ni cambia ninguna. Los bares existentes quedan de cortesía, con todo habilitado. Para volver atrás basta desplegar el commit anterior: la versión previa abre la misma base y omite las tablas nuevas. Probado en ambos sentidos.
+
+## Copias
+Diarias, 7 por base, en `backups/` de cada bar y `backups-plataforma/`. Están en el mismo volumen: conviene activar además las copias del volumen en Railway.
+
+## Pruebas
+`python3 -m unittest -v tests.test_plataforma` levanta el servidor con datos temporales y un Wompi simulado. Cubre alta de bares, aislamiento de clientes, créditos, ventas, productos, música y mensajes, accesos cruzados, módulos por plan, pagos falsos, repetidos, anulados y perdidos, vencimiento, suspensión, reactivación, página comercial y reinicio.
+
+## Límites conocidos
+- SQLite y una sola réplica: suficiente para empezar, pero no se puede escalar a varias instancias. Antes de acercarse a cientos de bares hay que medir y planear PostgreSQL y un servidor de aplicación.
+- El volumen actual es de 500 MB y cada bar guarda 7 copias: vigila el espacio.
+- La cuota diaria de búsquedas de YouTube se reparte entre todos los bares.
+- Hay un solo usuario superadministrador y no tiene segundo factor.

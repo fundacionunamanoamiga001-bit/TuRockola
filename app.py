@@ -2,14 +2,21 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
 PASSWORD=os.environ.get('ADMIN_PASSWORD','')
 SECURE=os.environ.get('COOKIE_SECURE','0')=='1'
 if len(PASSWORD)<8: raise SystemExit('Configura ADMIN_PASSWORD con al menos 8 caracteres.')
-multibar.init(DB); owners.setup()
+def backup_saas():
+ # Copia única de la plataforma antes de agregar planes y pagos.
+ path=os.path.join(os.path.dirname(os.path.abspath(DB)),'plataforma.db')
+ if not os.path.exists(path) or os.path.exists(path+'.antes-saas.bak'): return
+ source=sqlite3.connect(path); copy=sqlite3.connect(path+'.antes-saas.bak'); source.backup(copy); copy.close(); source.close()
+ print('Copia previa a suscripciones creada:',path+'.antes-saas.bak',flush=True)
+backup_saas()
+multibar.init(DB); owners.setup(); billing.setup(); sitio.setup()
 def db():
  c=sqlite3.connect(multibar.path(),timeout=15); c.row_factory=sqlite3.Row; return c
 def backup_multibar():
@@ -55,7 +62,9 @@ def setup_schema():
   c.execute("INSERT OR IGNORE INTO settings VALUES('paused','0')")
   c.execute("INSERT OR IGNORE INTO settings VALUES('current','')")
   c.execute("INSERT OR IGNORE INTO settings VALUES('approval','1')")
-  c.execute("INSERT OR IGNORE INTO settings VALUES('room','TuRockola')")
+  c.execute("INSERT OR IGNORE INTO settings VALUES('room','NEBULA CLUB')")
+  # Las sesiones se guardan cifradas (huella); las abiertas antes del cambio siguen sirviendo.
+  for r in c.execute('SELECT token FROM sessions WHERE LENGTH(token)=43').fetchall(): c.execute('UPDATE OR REPLACE sessions SET token=? WHERE token=?',(hashlib.sha256(r['token'].encode()).hexdigest(),r['token']))
 WELCOME=int(os.environ.get('WELCOME_CREDITS','20'))  # créditos con los que arranca cada cliente
 def welcome_credits(c,phone):
  if WELCOME>0: movement(c,phone,WELCOME,'bienvenida')
@@ -229,7 +238,7 @@ def init_bar(bar_id):
   with db() as c:
    if bar_id>1:
     name=multibar.get(bar_id)['name']
-    c.execute("UPDATE settings SET value=? WHERE key='room' AND value='TuRockola'",(name,))
+    c.execute("UPDATE settings SET value=? WHERE key='room' AND value IN ('TuRockola','NEBULA CLUB')",(name,))
     c.execute("UPDATE settings SET value=? WHERE key='pos_name' AND value='NEBULA CLUB BAR'",(name,))
   with db() as c: welcome_existing(c)
   with db() as c:
@@ -250,6 +259,11 @@ def daily_backup():
   except Exception as e: print('No se pudo hacer la copia de seguridad:',type(e).__name__,flush=True)
   time.sleep(3600)
 threading.Thread(target=daily_backup,daemon=True).start()
+def billing_loop():
+ while True:
+  try: billing.tick()
+  except Exception as e: print('Revisión de suscripciones:',type(e).__name__,flush=True)
+  time.sleep(1800)
 def page(path):
  # Cada dirección recibe solo su interfaz: el cliente nunca descarga el panel.
  html=(ROOT/'index.html').read_text(encoding='utf-8')
@@ -287,7 +301,7 @@ def library():
     except Exception as e: print('Biblioteca automática:',type(e).__name__,flush=True)
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a): pass
- def send(self,status,data,ctype='application/json; charset=utf-8',cookie=None):
+ def send(self,status,data,ctype='application/json; charset=utf-8',cookie=None,cache='no-store'):
   raw=json.dumps(data,ensure_ascii=False).encode() if ctype.startswith('application/json') else data
   if ctype.startswith('text/html') and not getattr(self,'raw_page',False): raw=multibar.render(raw)
   used=getattr(self,'owner_used',None)
@@ -295,7 +309,8 @@ class Handler(BaseHTTPRequestHandler):
    self.owner_used=None; owners.log_use(used,urllib.parse.urlparse(self.path).path,getattr(self,'body',{}))
   cookies=cookie if isinstance(cookie,list) else [cookie] if cookie else []   # una lista ya trae los nombres definitivos
   if isinstance(cookie,str) and not cookie.startswith('superadmin='): cookies=[multibar.cookie_header(cookie)]
-  self.send_response(status); self.send_header('Content-Type',ctype); self.send_header('Content-Length',str(len(raw))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Referrer-Policy','strict-origin-when-cross-origin'); self.send_header('X-Frame-Options','DENY')
+  self.send_response(status); self.send_header('Content-Type',ctype); self.send_header('Content-Length',str(len(raw))); self.send_header('Cache-Control',cache); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Referrer-Policy','strict-origin-when-cross-origin'); self.send_header('X-Frame-Options','DENY'); self.send_header('Content-Security-Policy',"frame-ancestors 'none'; base-uri 'self'; object-src 'none'")
+  if SECURE: self.send_header('Strict-Transport-Security','max-age=31536000')
   for value in cookies: self.send_header('Set-Cookie',value)
   self.end_headers(); self.wfile.write(raw)
  def ip(self):
@@ -311,7 +326,7 @@ class Handler(BaseHTTPRequestHandler):
   try:
    token=self.cookie('session')
    if not token: return False
-   with db() as c: return bool(c.execute('SELECT 1 FROM sessions WHERE token=? AND expires>?',(token,int(time.time()))).fetchone())
+   with db() as c: return bool(c.execute('SELECT 1 FROM sessions WHERE token=? AND expires>?',(digest(token),int(time.time()))).fetchone())
   except (KeyError,ValueError): return False
  def owner(self):
   """Propietario con sesión en ESTE bar. Un propietario de otro bar es un desconocido aquí."""
@@ -370,7 +385,10 @@ class Handler(BaseHTTPRequestHandler):
  def route(self,method):
   """Decide a qué bar pertenece la solicitud antes de tocar cualquier dato."""
   u=urllib.parse.urlparse(self.path); p=u.path; multibar.enter(1); self.raw_page=False
-  if p=='/super' or p.startswith('/api/super/'): return self.super_area(method,p)
+  if p in ('/super','/super/manual') or p.startswith('/api/super/'): return self.super_area(method,p)
+  if p=='/salud': return self.send(200,{'ok':True}) if method=='GET' else self.send(405,{'error':'Solo GET'})
+  if p=='/api/pagos/wompi': return self.wompi(method)
+  if sitio.owns(p,self.headers.get('Host','')): return self.site(method,p)
   if p in ('/propietarios','/propietarios/') or p.startswith('/api/owner/'): return self.owner_area(method,p)
   prefix=''; bar_id=1
   m=re.match(r'^/bar/([a-z0-9-]{1,40})(/.*)?$',p)
@@ -400,6 +418,31 @@ class Handler(BaseHTTPRequestHandler):
   return self.send(status,('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#0c0818;color:#fff;font:18px system-ui;padding:40px;text-align:center"><p>%s</p>'%text).encode(),'text/html; charset=utf-8')
  def do_GET(self): self.route('GET')
  def do_POST(self): self.route('POST')
+ def body_json(self,most):
+  """Cuerpo JSON con tope de tamaño, o None."""
+  try:
+   n=int(self.headers.get('Content-Length','0'))
+   if n>most or n<0: return None
+   d=json.loads(self.rfile.read(n)); return d if isinstance(d,dict) else None
+  except Exception: return None
+ def wompi(self,method):
+  """Notificaciones de Wompi. No usa sesión: vale por su firma y por la consulta directa a Wompi."""
+  if method!='POST': return self.send(405,{'error':'Solo POST'})
+  if self.limited(attempts,'wompi:'+self.ip(),120,60): return self.send(429,{'error':'Demasiadas solicitudes'})
+  with lock: attempts.setdefault('wompi:'+self.ip(),[]).append(time.time())
+  d=self.body_json(30000)
+  if d is None: return self.send(400,{'error':'Solicitud inválida'})
+  code,result=billing.event(d,self.ip()); return self.send(code,{'result':result})
+ def site(self,method,p):
+  """Página comercial, privacidad y solicitudes. Es pública y no toca datos de ningún bar."""
+  self.raw_page=True
+  if method=='GET':
+   code,data,ctype,cache=sitio.get(p); return self.send(code,data,ctype,cache=cache)
+  if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
+  d=self.body_json(4000)
+  if d is None: return self.send(400,{'error':'Solicitud inválida'})
+  try: return self.send(200,sitio.post(p,d,self.ip()))
+  except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
  def owner_area(self,method,p):
   """Portal para propietarios: aparte del acceso de clientes, de /admin y de /super."""
   self.raw_page=True; token=self.cookie('propietario'); action=p.rsplit('/',1)[1]
@@ -412,7 +455,8 @@ class Handler(BaseHTTPRequestHandler):
   if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
   try:
    n=int(self.headers.get('Content-Length','0'))
-   if n>2000 or n<0: raise ValueError()
+   # Solo el cambio de logo, con sesión válida, admite un envío grande.
+   if n>(600000 if action=='brand' and owners.find(token) else 2000) or n<0: raise ValueError()
    d=json.loads(self.rfile.read(n)); assert isinstance(d,dict)
   except Exception: return self.send(400,{'error':'Solicitud inválida'})
   try: data,fresh,bar_id=owners.post(action,d,token,self.ip())
@@ -426,7 +470,7 @@ class Handler(BaseHTTPRequestHandler):
    with multibar.use(bar_id):
     old=self.cookie('session')
     if old:
-     with db() as c: c.execute('DELETE FROM sessions WHERE token=?',(old,))
+     with db() as c: c.execute('DELETE FROM sessions WHERE token=?',(digest(old),))
      cookies.append(multibar.cookie_name('session')+'='+tail%0)
   return self.send(200,data,cookie=cookies)
  def super_area(self,method,p):
@@ -434,8 +478,9 @@ class Handler(BaseHTTPRequestHandler):
   token=self.cookie('superadmin'); ok=multibar.is_super(token,PASSWORD); secure='; Secure' if SECURE else ''
   if method=='GET':
    if p=='/super': return self.send(200,page_super(),'text/html; charset=utf-8')
+   if p=='/super/manual' and ok: return self.send(200,sitio.manual('MANUAL-SUPERADMIN','/super'),'text/html; charset=utf-8')
    if not ok: return self.send(401,{'error':'Solo el superadministrador.','configured':multibar.configured(PASSWORD)})
-   if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready()})
+   if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),'leads':sitio.leads(),'security':multibar.security_items(),'public_host':sitio.HOST})
    args=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
    if p=='/api/super/owner_log':
     who=(args.get('owner') or [''])[0]
@@ -460,8 +505,9 @@ class Handler(BaseHTTPRequestHandler):
     a=[t for t in attempts.get(key,[]) if now-t<900]; attempts[key]=a
     if len(a)>=5: return self.send(429,{'error':'Espera quince minutos.'})
     good=hmac.compare_digest(str(d.get('username','')).strip().lower().encode(),multibar.SUPER_USER.encode())&hmac.compare_digest(str(d.get('password','')).encode(),multibar.SUPER_PASSWORD.encode())
-    if not good: a.append(now); return self.send(403,{'error':'Usuario o contraseña incorrectos.'})
+    if not good: a.append(now); multibar.security_event('ingreso fallido al control central','',self.ip()); return self.send(403,{'error':'Usuario o contraseña incorrectos.'})
     attempts.pop(key,None)
+   multibar.security_event('ingreso al control central','',self.ip())
    token=secrets.token_urlsafe(32)
    with multibar.platform() as c:
     c.execute('DELETE FROM super_sessions WHERE expires<?',(int(now),)); c.execute('INSERT INTO super_sessions VALUES(?,?)',(multibar.digest(token),int(now)+14400))
@@ -479,7 +525,7 @@ class Handler(BaseHTTPRequestHandler):
      if bar['status']!='active': raise multibar.Stop('Activa el bar antes de entrar a su panel.',409)
      session=secrets.token_urlsafe(32)
      with multibar.use(bar['id']):
-      with db() as c: c.execute('INSERT INTO sessions VALUES(?,?)',(session,int(time.time())+14400))
+      with db() as c: c.execute('INSERT INTO sessions VALUES(?,?)',(digest(session),int(time.time())+14400))
       name=multibar.cookie_name('session')
      with multibar.platform() as c: multibar.audit(c,bar['id'],'Entró al panel del bar')
      self.send_response(200); body=json.dumps({'url':'/bar/%s/admin'%bar['slug']}).encode()
@@ -496,7 +542,24 @@ class Handler(BaseHTTPRequestHandler):
     with multibar.platform() as c: multibar.audit(c,bar['id'],'Ajustó créditos','%+d'%amount)
     return self.send(200,{'ok':True})
    if action.startswith('owner_'): return self.send(200,owners.manage(action,d))
-   return self.send(200,multibar.action(action,d,init_bar))
+   if action=='onboard': return self.send(200,owners.onboard(d,init_bar))
+   if action=='plan_save': return self.send(200,billing.save_plan(d))
+   if action=='settings_save': return self.send(200,billing.save_settings(d))
+   if action=='lead_status': return self.send(200,sitio.lead_status(d))
+   if action=='pay_reconcile':
+    if not billing.ready(): raise multibar.Stop('Wompi todavía no está configurado.',503)
+    return self.send(200,{'ok':True,'unknown':len(billing.reconcile())})
+   if action.startswith('sub_'):
+    bar=multibar.get(d.get('bar')) if type(d.get('bar')) is int else None
+    if not bar: raise multibar.Stop('Bar no encontrado.',404)
+    if action=='sub_assign': return self.send(200,billing.assign(bar['id'],d.get('plan'),d.get('cycle','mensual'),d.get('trial') is not False))
+    if action=='sub_exempt': return self.send(200,billing.exempt(bar['id']))
+    if action=='sub_extend': return self.send(200,billing.extend(bar['id'],d.get('days')))
+    if action=='sub_pay': return self.send(200,billing.manual(bar['id'],d.get('plan'),d.get('cycle'),d.get('amount'),d.get('note')))
+    raise multibar.Stop('No encontrado.',404)
+   result=multibar.action(action,d,init_bar)
+   if action=='status': billing.manual_status(d['bar'],d.get('active') is True)
+   return self.send(200,result)
   except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
  def get_bar(self):
   u=urllib.parse.urlparse(self.path); p=u.path; args=urllib.parse.parse_qs(u.query)
@@ -508,7 +571,7 @@ class Handler(BaseHTTPRequestHandler):
     with db() as c:
      copy=sqlite3.connect(f.name); c.backup(copy); copy.close()
     data=Path(f.name).read_bytes()
-   self.send_response(200); self.send_header('Content-Type','application/octet-stream'); self.send_header('Content-Disposition','attachment; filename="copia-turockola.db"'); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.end_headers(); self.wfile.write(data); return
+   self.send_response(200); self.send_header('Content-Type','application/octet-stream'); self.send_header('Content-Disposition','attachment; filename="copia-nebula-club.db"'); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.end_headers(); self.wfile.write(data); return
   if p.startswith('/api/pos/'):
    with db() as c: result=pos.get(self,c,p,args)
    return self.send(*result)
@@ -785,11 +848,11 @@ class Handler(BaseHTTPRequestHandler):
     # La clave de Railway solo abre el primer bar; los demás entran con su usuario.
     good=multibar.check_admin(username,password) if username else multibar.current_id()==1 and hmac.compare_digest(password.encode(),PASSWORD.encode())
     if not good:
-     a.append(now); return self.send(403,{'error':'Usuario o contraseña incorrectos' if username else 'Contraseña incorrecta'})
+     a.append(now); multibar.security_event('ingreso fallido de administrador','bar %d'%multibar.current_id(),self.ip()); return self.send(403,{'error':'Usuario o contraseña incorrectos' if username else 'Contraseña incorrecta'})
     attempts.pop(ip,None)
    token=secrets.token_urlsafe(32)
    with db() as c:
-    c.execute('DELETE FROM sessions WHERE expires<?',(int(now),)); c.execute('INSERT INTO sessions VALUES(?,?)',(token,int(now)+43200))
+    c.execute('DELETE FROM sessions WHERE expires<?',(int(now),)); c.execute('INSERT INTO sessions VALUES(?,?)',(digest(token),int(now)+43200))
    return self.send(200,{'ok':True},cookie='session='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200'+('; Secure' if SECURE else ''))
   if p=='/api/request':
    video=str(d.get('video',''))
@@ -836,13 +899,13 @@ class Handler(BaseHTTPRequestHandler):
   with db() as c:
    c.execute('BEGIN IMMEDIATE')
    if p=='/api/logout':
-    c.execute('DELETE FROM sessions WHERE token=?',(self.cookie('session'),))
+    c.execute('DELETE FROM sessions WHERE token=?',(digest(self.cookie('session')),))
     if self.owner(): owners.close(self.cookie('propietario'))
     return self.send(200,{'ok':True},cookie='session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict')
    if p=='/api/settings':
     for key in ('autodj','show_next'):
      if key in d: setval(c,key,'1' if d[key] else '0')
-    if 'room' in d: setval(c,'room',str(d['room']).strip()[:60] or 'TuRockola')
+    if 'room' in d: setval(c,'room',str(d['room']).strip()[:60] or 'NEBULA CLUB')
     if 'cost' in d:
      if type(d['cost']) is not int or not 0<=d['cost']<=100: return self.send(400,{'error':'El costo debe ser un número entre 0 y 100.'})
      setval(c,'cost',str(d['cost']))
@@ -942,6 +1005,7 @@ class Handler(BaseHTTPRequestHandler):
    else: return self.send(404,{'error':'No encontrado'})
   return self.send(200,{'ok':True})
 if __name__=='__main__':
+ threading.Thread(target=billing_loop,daemon=True).start()
  radio.start(library)
- print('TuRockola: http://localhost:'+os.environ.get('PORT','8000'),flush=True)
+ print('NEBULA CLUB: http://localhost:'+os.environ.get('PORT','8000'),flush=True)
  ThreadingHTTPServer(('0.0.0.0',int(os.environ.get('PORT','8000'))),Handler).serve_forever()

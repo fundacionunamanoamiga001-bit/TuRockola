@@ -1,6 +1,15 @@
-# TuRockola — versión web autohospedada
+# NEBULA CLUB
 
-Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fila compartida, aprobación y bloqueo, acceso administrador, reproductor y base SQLite. Un establecimiento por instalación. Incluye créditos cargados por el administrador. No incluye pagos en línea ni facturación. Requiere Python 3.10+ y conexión a internet. No hay contraseña predeterminada.
+Plataforma para bares y discotecas: música, mesas, juegos, punto de venta y suscripciones. Un solo proyecto atiende a todos los establecimientos.
+
+- [Manual de administración](docs/MANUAL-SUPERADMIN.md)
+- [Manual para propietarios](docs/MANUAL-PROPIETARIOS.md)
+- [Documentación técnica](docs/TECNICO.md)
+- [Pendientes y autorizaciones](docs/PENDIENTES.md)
+
+Lo que sigue describe los módulos de cada bar.
+
+Incluye búsqueda por nombre mediante YouTube Data API, solicitudes por mesa, fila compartida, aprobación y bloqueo, acceso administrador, reproductor y base SQLite. Incluye créditos cargados por el administrador. No incluye facturación electrónica. Requiere Python 3.10+ y conexión a internet. No hay contraseña predeterminada.
 
 ## Menús
 **Clientes** (dirección principal): un solo botón REGISTRO / ENTRAR (número, nombre y mesa; sin contraseña ni aprobación); menú Pedir servicios, Jugar y Pedir canciones. Buscar y solicitar canciones, ver lo que suena, mi lista, populares, créditos, historial de consumo y **Solicitar atención**: Misma tanda, Servicio, Cuenta, Limpieza y Otra.
@@ -31,7 +40,7 @@ Las canciones de los clientes entran directo a la cola, sin aprobación (siguen 
 ## Pantalla TV
 Abre `/tv` en el televisor o computador conectado por HDMI y pulsa **Iniciar pantalla** (los navegadores exigen ese toque para permitir sonido y pantalla completa). Es pública y muestra el video, la canción actual y la lista **🎵 PRÓXIMAS CANCIONES** con portada, artista, mesa y puesto (nunca nombres ni celulares). La lista se puede ocultar en Configuración. Pasa sola a la siguiente canción. Desde el panel, en **Fila de canciones**, puedes poner una canción ahora, pausar o saltar. No inicies sesión de administrador en el televisor.
 
-## TuRockola Party
+## NEBULA CLUB Party
 El botón **🎮 JUEGOS** abre Trivia musical, Verdad o reto, Ruleta y Número secreto. Cada partida queda con la mesa del cliente. Trivia y Número secreto dan puntos (no se convierten en créditos). En el panel, **Juegos Party** permite activar o cerrar juegos, ajustar o reiniciar puntos, administrar actividades y ver partidas. **Liberar mesa** también pone en cero los puntos de esa mesa.
 
 ## Probar en un computador
@@ -71,7 +80,7 @@ Desde ahí se ven participantes y reportes, se bloquea, desbloquea, expulsa por 
 y queda el historial de moderación. Los mensajes duran 24 horas y nunca salen en /tv.
 El bloqueo va ligado al número y al celular usado; borrando los datos del navegador y usando otro número se podría evadir.
 
-## TuRockola POS (`/pos`)
+## NEBULA CLUB POS (`/pos`)
 Ventas, mesas y cuentas, pedidos, productos, inventario, caja, compras y gastos, reportes y empleados.
 
 1. Entra a `/admin` y toca **POS – PUNTO DE VENTA**.
