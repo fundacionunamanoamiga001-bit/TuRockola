@@ -10,11 +10,13 @@ PASSWORD=os.environ.get('ADMIN_PASSWORD','')
 SECURE=os.environ.get('COOKIE_SECURE','0')=='1'
 if len(PASSWORD)<8: raise SystemExit('Configura ADMIN_PASSWORD con al menos 8 caracteres.')
 def backup_saas():
- # Copia única de la plataforma antes de agregar planes y pagos.
- path=os.path.join(os.path.dirname(os.path.abspath(DB)),'plataforma.db')
- if not os.path.exists(path) or os.path.exists(path+'.antes-saas.bak'): return
- source=sqlite3.connect(path); copy=sqlite3.connect(path+'.antes-saas.bak'); source.backup(copy); copy.close(); source.close()
- print('Copia previa a suscripciones creada:',path+'.antes-saas.bak',flush=True)
+ # Copia única de la plataforma y de la base de cada bar antes de agregar planes y pagos.
+ folder=Path(DB).resolve().parent
+ for path in [folder/'plataforma.db',Path(DB),*sorted(folder.glob('bares/*/rockola.db'))]:
+  target=str(path)+'.antes-saas.bak'
+  if not path.exists() or os.path.exists(target): continue
+  source=sqlite3.connect(path); copy=sqlite3.connect(target+'.tmp'); source.backup(copy); copy.close(); source.close(); os.replace(target+'.tmp',target)
+  print('Copia previa a suscripciones creada:',target,flush=True)
 backup_saas()
 multibar.init(DB); owners.setup(); billing.setup(); sitio.setup()
 def db():

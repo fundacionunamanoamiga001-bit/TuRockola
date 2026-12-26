@@ -44,7 +44,7 @@ Se eligió Wompi por tener la comisión publicada más baja de las tres evaluada
 - El `Host` solo elige la portada; nunca se usa para armar enlaces.
 
 ## Migración y reversa
-Al arrancar se copia `plataforma.db` a `plataforma.db.antes-saas.bak` y se **agregan** tablas; no se borra ni cambia ninguna. Los bares existentes quedan de cortesía, con todo habilitado. Para volver atrás basta desplegar el commit anterior: la versión previa abre la misma base y omite las tablas nuevas. Probado en ambos sentidos.
+Al arrancar por primera vez se copian `plataforma.db` y la base de cada bar a archivos `.antes-saas.bak` y se **agregan** tablas; no se borra ni cambia ninguna. Los bares existentes quedan de cortesía, con todo habilitado. Para volver atrás basta desplegar el commit anterior: la versión previa abre la misma base y omite las tablas nuevas. Probado en ambos sentidos.
 
 ## Copias
 Diarias, 7 por base, en `backups/` de cada bar y `backups-plataforma/`. Están en el mismo volumen: conviene activar además las copias del volumen en Railway.
