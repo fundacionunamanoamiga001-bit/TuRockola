@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -18,7 +18,7 @@ def backup_saas():
   source=sqlite3.connect(path); copy=sqlite3.connect(target+'.tmp'); source.backup(copy); copy.close(); source.close(); os.replace(target+'.tmp',target)
   print('Copia previa a suscripciones creada:',target,flush=True)
 backup_saas()
-multibar.init(DB); owners.setup(); billing.setup(); sitio.setup()
+multibar.init(DB); owners.setup(); billing.setup(); sitio.setup(); vendedores.setup()
 def db():
  c=sqlite3.connect(multibar.path(),timeout=15); c.row_factory=sqlite3.Row; return c
 def backup_multibar():
@@ -286,6 +286,7 @@ def page(path):
   html=re.sub(r'<!--%s-->.*?<!--/%s-->|/\*%s\*/.*?/\*/%s\*/'%(k,k,k,k),'',html,flags=re.S)
  return html.encode()
 def page_owners(): return (ROOT/'propietarios.html').read_bytes()
+def page_sellers(): return (ROOT/'vendedores.html').read_bytes()
 def page_super(): return (ROOT/'super.html').read_bytes()
 def page_parques(): return (ROOT/'parques.html').read_bytes()
 def owner_summary(bar_id,allowed):
@@ -335,7 +336,7 @@ class Handler(BaseHTTPRequestHandler):
   # Detrás del proxy de Railway todas las conexiones llegan desde la misma IP.
   return (ON_RAILWAY and self.headers.get('X-Real-IP')) or self.client_address[0]
  def cookie(self,name):
-  try: return SimpleCookie(self.headers.get('Cookie',''))[name if name in ('superadmin','propietario') else multibar.cookie_name(name)].value
+  try: return SimpleCookie(self.headers.get('Cookie',''))[name if name in ('superadmin','propietario','vendedor') else multibar.cookie_name(name)].value
   except Exception: return ''
  def device(self,c):
   token=self.cookie('device')
@@ -346,6 +347,17 @@ class Handler(BaseHTTPRequestHandler):
    if not token: return False
    with db() as c: return bool(c.execute('SELECT 1 FROM sessions WHERE token=? AND expires>?',(digest(token),int(time.time()))).fetchone())
   except (KeyError,ValueError): return False
+ def only_employee(self,cookie):
+  """Al entrar un empleado se cierran en ese navegador las sesiones de administrador, propietario y plataforma."""
+  tail='=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'+('; Secure' if SECURE else ''); out=[multibar.cookie_header(cookie)+('; Secure' if SECURE else '')]
+  if self.cookie('session'):
+   with db() as c: c.execute('DELETE FROM sessions WHERE token=?',(digest(self.cookie('session')),))
+   out.append(multibar.cookie_name('session')+tail)
+  if self.cookie('propietario'): owners.close(self.cookie('propietario')); out.append('propietario'+tail)
+  if self.cookie('superadmin'):
+   with multibar.platform() as c: c.execute('DELETE FROM super_sessions WHERE token=?',(multibar.digest(self.cookie('superadmin')),))
+   out.append('superadmin'+tail)
+  return out
  def owner(self):
   """Propietario con sesión en ESTE bar. Un propietario de otro bar es un desconocido aquí."""
   if not hasattr(self,'owner_row'): self.owner_row=owners.find(self.cookie('propietario'))
@@ -409,6 +421,7 @@ class Handler(BaseHTTPRequestHandler):
   if p=='/api/pagos/wompi': return self.wompi(method)
   if sitio.owns(p,self.headers.get('Host','')): return self.site(method,p)
   if p in ('/propietarios','/propietarios/') or p.startswith('/api/owner/'): return self.owner_area(method,p)
+  if p in ('/vendedores','/vendedores/') or p.startswith('/api/vendedor/'): return self.seller_area(method,p)
   prefix=''; bar_id=1
   m=re.match(r'^/bar/([a-z0-9-]{1,40})(/.*)?$',p)
   if m:
@@ -492,6 +505,21 @@ class Handler(BaseHTTPRequestHandler):
      with db() as c: c.execute('DELETE FROM sessions WHERE token=?',(digest(old),))
      cookies.append(multibar.cookie_name('session')+'='+tail%0)
   return self.send(200,data,cookie=cookies)
+ def seller_area(self,method,p):
+  """Vendedores comerciales: su sesión no abre ningún bar ni el Control Central."""
+  self.raw_page=True; token=self.cookie('vendedor'); action=p.rsplit('/',1)[1]
+  if method=='GET':
+   if not p.startswith('/api/'): return self.send(200,page_sellers(),'text/html; charset=utf-8')
+   me=vendedores.find(token)
+   if action!='state': return self.send(404,{'error':'No encontrado'})
+   return self.send(200,vendedores.state(me)) if me else self.send(401,{'error':'Ingresa con tu usuario y contraseña.'})
+  if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
+  d=self.body_json(4000)
+  if d is None: return self.send(400,{'error':'Solicitud inválida'})
+  try: data,fresh=vendedores.post(action,d,token,self.ip())
+  except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+  if fresh is None: return self.send(200,data)
+  return self.send(200,data,cookie=['vendedor=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s'%(fresh,vendedores.SESSION if fresh else 0,'; Secure' if SECURE else '')])
  def super_area(self,method,p):
   self.raw_page=True
   token=self.cookie('superadmin'); ok=multibar.is_super(token,PASSWORD); secure='; Secure' if SECURE else ''
@@ -500,11 +528,15 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/super/manual' and ok: return self.send(200,sitio.manual('MANUAL-SUPERADMIN','/super'),'text/html; charset=utf-8')
    if p=='/super/manual': return self.send_error_page(401,'Para ver el manual, entra primero al Control Central.',p,'/super','Entrar')
    if not ok: return self.send(401,{'error':'Solo el superadministrador.','configured':multibar.configured(PASSWORD)})
-   if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),'leads':sitio.leads(),'security':multibar.security_items(),'public_host':sitio.HOST})
+   if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),**vendedores.panel(),'leads':sitio.leads(),'security':multibar.security_items(),'public_host':sitio.HOST})
    args=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
    if p=='/api/super/owner_log':
     who=(args.get('owner') or [''])[0]
     return self.send(200,{'items':owners.history(int(who)) if re.fullmatch(r'\d{1,9}',who) else []})
+   if p=='/api/super/seller':
+    who=(args.get('id') or [''])[0]
+    try: return self.send(200,vendedores.detail(int(who) if re.fullmatch(r'\d{1,9}',who) else 0))
+    except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
    if p=='/api/super/sales':
     bar=(args.get('bar') or [''])[0]; period=(args.get('period') or ['dia'])[0]
     bar=multibar.get(int(bar)) if re.fullmatch(r'\d{1,6}',bar) else None
@@ -567,6 +599,7 @@ class Handler(BaseHTTPRequestHandler):
     with multibar.platform() as c: multibar.audit(c,bar['id'],'Ajustó créditos','%+d'%amount)
     return self.send(200,{'ok':True})
    if action.startswith('owner_'): return self.send(200,owners.manage(action,d))
+   if action.startswith('seller_'): return self.send(200,vendedores.manage(action,d))
    if action=='onboard': return self.send(200,owners.onboard(d,init_bar))
    if action=='plan_save': return self.send(200,billing.save_plan(d))
    if action=='settings_save': return self.send(200,billing.save_settings(d))
@@ -762,6 +795,8 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c: result=pos.post(self,c,p,d,PASSWORD if multibar.current_id()==1 else None)
    if p=='/api/pos/login' and result[0]==403:
     with lock: attempts.setdefault(self.ip(),[]).append(time.time())
+    multibar.security_event('ingreso fallido de empleado','bar %d'%multibar.current_id(),self.ip())
+   if p=='/api/pos/login' and result[0]==200: return self.send(200,result[1],cookie=self.only_employee(result[2]))
    return self.send(result[0],result[1],cookie=(result[2]+('; Secure' if SECURE else '')) if len(result)>2 else None)
   if p.startswith('/api/parques/'):
    with db() as c: result=parques.post(self,c,p,d)

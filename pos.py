@@ -42,6 +42,10 @@ def setup(c):
    c.execute('ALTER TABLE orders ADD COLUMN %s %s'%(name,kind))
    # Los pedidos anteriores al POS no se vuelven a cobrar.
    if name=='posted': c.execute("UPDATE orders SET posted=1 WHERE status!='pending'")
+ columns=[r['name'] for r in c.execute('PRAGMA table_info(pos_users)')]
+ for name,kind in (('username',"TEXT NOT NULL DEFAULT ''"),('password',"TEXT NOT NULL DEFAULT ''"),('last_login','INTEGER NOT NULL DEFAULT 0')):
+  if name not in columns: c.execute('ALTER TABLE pos_users ADD COLUMN %s %s'%(name,kind))
+ c.execute("CREATE UNIQUE INDEX IF NOT EXISTS pos_users_username ON pos_users(username) WHERE username!=''")
  columns=[r['name'] for r in c.execute('PRAGMA table_info(pos_sales)')]
  for name,kind in (('bar','INTEGER NOT NULL DEFAULT 0'),('seller','INTEGER NOT NULL DEFAULT 0'),('voided_by',"TEXT NOT NULL DEFAULT ''"),('voided_at','INTEGER'),('asked','INTEGER NOT NULL DEFAULT 0')):
   if name not in columns: c.execute('ALTER TABLE pos_sales ADD COLUMN %s %s'%(name,kind))
@@ -342,8 +346,8 @@ def authorize(c,user,d,admin_password):
  if len(recent)>=5: raise Stop('Demasiados intentos. Espera quince minutos.',429)
  secret=str(d.get('admin_password') or '')[:200]
  if not secret: raise Stop('Pide la clave del administrador para autorizar.',403)
- boss=one(c,"SELECT name FROM pos_users WHERE pin=? AND role='administrador' AND active=1",pin_hash(c,secret))
- if boss: return boss['name']
+ for boss in rows(c,"SELECT name,password,pin FROM pos_users WHERE role='administrador' AND active=1"):
+  if right(c,boss,secret): return boss['name']
  if admin_password and hmac.compare_digest(secret.encode(),admin_password.encode()): return 'Administrador'
  with multibar.platform() as p:
   found=p.execute('SELECT name,password FROM bar_admins WHERE bar_id=? AND active=1',(who[0],)).fetchall()
@@ -394,6 +398,26 @@ def report(c,start,end,finance):
 
 # ---- sesión ----
 def pin_hash(c,pin): return hashlib.pbkdf2_hmac('sha256',str(pin).encode(),bytes.fromhex(setting(c,'pos_salt')),100000).hex()
+def matches(password,stored): return hmac.compare_digest(multibar.hash_password(password,bytes.fromhex(stored.split(':')[0])),stored)
+def right(c,u,password):
+ """Contraseña de un empleado. Las cuentas antiguas conservan su clave hasta que se les cree una contraseña."""
+ return matches(password,u['password']) if u['password'] else hmac.compare_digest(u['pin'],pin_hash(c,password))
+DUMMY='00'*16+':'+'0'*64
+def enter(c,d):
+ """Empleado de ESTE bar con ese usuario y contraseña. Solo usuario vacío acepta las claves antiguas."""
+ name=str(d.get('username') or '').strip().lower()[:30]; password=str(d.get('password') or '')[:100]
+ key=(multibar.current_id(),'ingreso',name); now=time.time(); recent=[t for t in denied.get(key,[]) if now-t<900]; denied[key]=recent
+ if name and len(recent)>=8: raise Stop('Demasiados intentos con este usuario. Espera quince minutos.',429)
+ if name:
+  u=one(c,'SELECT * FROM pos_users WHERE username=?',name)
+  good=right(c,u,password) if u else matches(password,DUMMY) and False
+ else:
+  u=one(c,"SELECT * FROM pos_users WHERE pin=? AND password=''",pin_hash(c,password)); good=bool(u)
+ if not good:
+  recent.append(now); c.rollback(); log(c,{'name':'Sistema'},'Ingreso fallido de empleado',name if u else ''); c.commit()
+  raise Stop('Usuario o contraseña incorrectos.',403)
+ if not u['active']: raise Stop('Tu cuenta está desactivada. Habla con el propietario del bar.',403)
+ denied.pop(key,None); return u
 def current(h,c):
  if h.auth():
   o=None if h.admin_session() else h.owner()
@@ -465,7 +489,7 @@ def read(c,user,what,q):
  if what in ('users','log'):
   if user['role']!='administrador': raise Stop('Solo el administrador.',403)
   if what=='log': return {'items':rows(c,'SELECT actor,action,detail,created FROM pos_log ORDER BY id DESC LIMIT 200')}
-  items=rows(c,'SELECT id,name,role,perms,active FROM pos_users ORDER BY active DESC,name')
+  items=rows(c,"SELECT id,name,username,role,perms,active,last_login,password='' AS old FROM pos_users ORDER BY active DESC,name")
   for x in items: x['perms']=json.loads(x['perms'])
   return {'items':items}
  raise Stop('No encontrado',404)
@@ -476,16 +500,16 @@ def post(h,c,path,d,admin_password):
  try:
   c.execute('BEGIN IMMEDIATE')
   if action=='login':
-   pin=str(d.get('password',''))
-   u=one(c,'SELECT * FROM pos_users WHERE pin=? AND active=1',pin_hash(c,pin))
-   if not u: raise Stop('Clave incorrecta.',403)
+   u=enter(c,d)
    token=secrets.token_urlsafe(32)
    c.execute('DELETE FROM pos_sessions WHERE expires<?',(int(time.time()),))
    c.execute('INSERT INTO pos_sessions VALUES(?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),u['id'],int(time.time())+43200))
-   log(c,{'name':u['name']},'Inició sesión')
+   c.execute('UPDATE pos_users SET last_login=? WHERE id=?',(int(time.time()),u['id'])); log(c,{'name':u['name']},'Inició sesión')
    return 200,{'ok':True},'pos='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200'
   if action=='logout':
-   token=h.cookie('pos'); c.execute('DELETE FROM pos_sessions WHERE token=?',(hashlib.sha256(token.encode()).hexdigest(),))
+   token=h.cookie('pos'); who=one(c,'SELECT u.name FROM pos_sessions s JOIN pos_users u ON u.id=s.user WHERE s.token=?',hashlib.sha256(token.encode()).hexdigest())
+   if who: log(c,who,'Cerró sesión')
+   c.execute('DELETE FROM pos_sessions WHERE token=?',(hashlib.sha256(token.encode()).hexdigest(),))
    return 200,{'ok':True},'pos=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0'
   user=current(h,c)
   if not user: raise Stop('Ingresa con tu clave.',401)
@@ -730,26 +754,34 @@ def write(c,user,action,d,admin_password):
  # Desde aquí, solo administración.
  if user['role']!='administrador': raise Stop('Solo el administrador.',403)
  if action=='user':
+  u=one(c,'SELECT * FROM pos_users WHERE id=?',ident(d.get('id'))) if d.get('id') else None
+  if d.get('id') and not u: raise Stop('Empleado no encontrado.',404)
+  # Un empleado con rol de administrador no crea ni cambia a otros administradores (tampoco sus propios permisos).
+  if not user['admin'] and ((u and u['role']=='administrador') or d.get('role')=='administrador'): raise Stop('Solo el propietario administra esa cuenta.',403)
   if d.get('toggle'):
-   u=one(c,'SELECT * FROM pos_users WHERE id=?',ident(d.get('id')))
-   if not u: raise Stop('Empleado no encontrado.',404)
    c.execute('UPDATE pos_users SET active=1-active WHERE id=?',(u['id'],)); c.execute('DELETE FROM pos_sessions WHERE user=?',(u['id'],))
    log(c,user,'Desactivó empleado' if u['active'] else 'Activó empleado',u['name']); return ok
-  name=words(d.get('name'),40); role=d.get('role'); perms=d.get('perms'); pin=str(d.get('password',''))
+  if u and d.get('reset'):
+   secret=new_password(d,u['username']); c.execute('UPDATE pos_users SET password=?,pin=? WHERE id=?',(multibar.hash_password(secret),'-'+secrets.token_hex(16),u['id'])); c.execute('DELETE FROM pos_sessions WHERE user=?',(u['id'],))
+   log(c,user,'Restableció contraseña',u['name']); return ok
+  name=words(d.get('name'),40); role=d.get('role'); perms=d.get('perms'); login=str(d.get('username') or '').strip().lower()
   if len(name)<2 or role not in ROLES: raise Stop('Escribe el nombre y elige el rol.')
   if not isinstance(perms,list): perms=ROLES[role]
   perms=[p for p in PERMS if p in perms]
-  if d.get('id'):
-   u=one(c,'SELECT * FROM pos_users WHERE id=?',ident(d.get('id')))
-   if not u: raise Stop('Empleado no encontrado.',404)
-  if pin or not d.get('id'):
-   if len(pin)<6: raise Stop('La clave debe tener al menos 6 caracteres.')
-   if (admin_password and pin==admin_password) or one(c,'SELECT 1 FROM pos_users WHERE pin=? AND id!=?',pin_hash(c,pin),ident(d.get('id'))): raise Stop('Elige una clave distinta.',409)
-  if d.get('id'):
-   c.execute('UPDATE pos_users SET name=?,role=?,perms=? WHERE id=?',(name,role,json.dumps(perms),u['id']))
-   if pin: c.execute('UPDATE pos_users SET pin=? WHERE id=?',(pin_hash(c,pin),u['id'])); c.execute('DELETE FROM pos_sessions WHERE user=?',(u['id'],))
-  else: c.execute('INSERT INTO pos_users(name,role,perms,pin,created) VALUES(?,?,?,?,?)',(name,role,json.dumps(perms),pin_hash(c,pin),now))
-  log(c,user,'Guardó empleado','%s · %s'%(name,role)); return ok
+  if not re.fullmatch(r'[a-z0-9._-]{3,30}',login): raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios ni tildes.')
+  me=u['id'] if u else 0
+  if one(c,'SELECT 1 FROM pos_users WHERE username=? AND id!=?',login,me): raise Stop('Ese usuario ya existe en este bar.',409)
+  # El nombre firma cada venta: no puede haber dos iguales.
+  if name.lower() in ('administrador','sistema') or any(x['name'].lower()==name.lower() for x in rows(c,'SELECT name FROM pos_users WHERE id!=?',me)): raise Stop('Ya hay alguien con ese nombre. Agrega un apellido.',409)
+  if u:
+   c.execute('UPDATE pos_users SET name=?,username=?,role=?,perms=? WHERE id=?',(name,login,role,json.dumps(perms),me))
+   log(c,user,'Editó empleado','%s%s · %s · %s'%(name,' (antes %s)'%u['name'] if u['name']!=name else '',role,', '.join(perms)))
+  else:
+   secret=new_password(d,login)
+   if admin_password and secret==admin_password: raise Stop('Elige una contraseña distinta.',409)
+   c.execute('INSERT INTO pos_users(name,username,role,perms,pin,password,created) VALUES(?,?,?,?,?,?,?)',(name,login,role,json.dumps(perms),'-'+secrets.token_hex(16),multibar.hash_password(secret),now))
+   log(c,user,'Creó empleado','%s · %s · %s'%(name,role,', '.join(perms)))
+  return ok
  if action=='config':
   name=words(d.get('name'),60); extra=[words(x,30) for x in d.get('methods',[]) if words(x,30)] if isinstance(d.get('methods'),list) else []
   if len(name)<3: raise Stop('Escribe el nombre del establecimiento.')
@@ -757,6 +789,12 @@ def write(c,user,action,d,admin_password):
   c.execute("UPDATE settings SET value=? WHERE key='pos_methods'",(json.dumps(list(dict.fromkeys([CASH]+extra))[:10],ensure_ascii=False),))
   log(c,user,'Cambió configuración'); return ok
  raise Stop('No encontrado',404)
+
+def new_password(d,login):
+ p=str(d.get('password') or '')
+ if not 8<=len(p)<=100: raise Stop('La contraseña debe tener al menos 8 caracteres.')
+ if login and login in p.lower(): raise Stop('La contraseña no puede contener el usuario.')
+ return p
 
 def discount(c,user,sid,value):
  if value in (None,0) and not val(c,'SELECT discount FROM pos_sales WHERE id=?',sid): return

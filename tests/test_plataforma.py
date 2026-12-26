@@ -112,8 +112,8 @@ class T(unittest.TestCase):
   A,B=T.bars[2],T.bars[3]; a,b=A['owner'],B['owner']; pa,pb=A['base']+'/api/pos/',B['base']+'/api/pos/'
   before=self.ok(a(pa+'sales?period=dia')); other=self.ok(b(pb+'sales?period=dia'))['total']
   # Empleados con su propia clave.
-  self.ok(a(pa+'user',{'name':'Caro Caja','role':'cajero','password':'caja-2026'})); self.ok(a(pa+'user',{'name':'Memo Mesero','role':'mesero','password':'mesero-2026'})); self.ok(a(pa+'user',{'name':'Jefa Barra','role':'administrador','password':'jefa-2026'}))
-  c=Person(); m=Person(); self.ok(c(pa+'login',{'password':'caja-2026'})); self.ok(m(pa+'login',{'password':'mesero-2026'}))
+  self.ok(a(pa+'user',{'name':'Caro Caja','username':'caro','role':'cajero','password':'caja-2026'})); self.ok(a(pa+'user',{'name':'Memo Mesero','username':'memo','role':'mesero','password':'mesero-2026'})); self.ok(a(pa+'user',{'name':'Jefa Barra','username':'jefa','role':'administrador','password':'mando-2026'}))
+  c=Person(); m=Person(); self.ok(c(pa+'login',{'username':'caro','password':'caja-2026'})); self.ok(m(pa+'login',{'username':'memo','password':'mesero-2026'}))
   # Valores no permitidos.
   for bad in (0,-5000,'5000',5000.5,None,True,100000001): self.assertEqual(c(pa+'quick',{'amount':bad})[0],400,bad)
   self.assertEqual(c(pa+'quick',{'amount':5000,'method':'Trueque'})[0],400)
@@ -130,9 +130,9 @@ class T(unittest.TestCase):
   self.assertEqual(self.ok(a(pa+'report?from=&to='))['free'],130000)
   # Anular exige al administrador.
   v={'sale':s['id'],'reason':'valor equivocado'}
-  self.assertEqual(c(pa+'void',v)[0],403); self.assertEqual(c(pa+'void',{**v,'admin_password':'caja-2026'})[0],403); self.assertEqual(m(pa+'void',{**v,'admin_password':'jefa-2026'})[0],403)
+  self.assertEqual(c(pa+'void',v)[0],403); self.assertEqual(c(pa+'void',{**v,'admin_password':'caja-2026'})[0],403); self.assertEqual(m(pa+'void',{**v,'admin_password':'mando-2026'})[0],403)
   self.assertEqual(self.ok(c(pa+'sales?period=dia'))['total'],before['total']+130000)
-  self.ok(c(pa+'void',{**v,'admin_password':'jefa-2026'})); self.assertEqual(c(pa+'void',{**v,'admin_password':'jefa-2026'})[0],409)
+  self.ok(c(pa+'void',{**v,'admin_password':'mando-2026'})); self.assertEqual(c(pa+'void',{**v,'admin_password':'mando-2026'})[0],409)
   gone=next(x for x in self.ok(c(pa+'sales?period=dia'))['items'] if x['id']==s['id']); self.assertEqual((gone['status'],gone['closed_by'],gone['voided_by'],gone['void_reason']),('void','Caro Caja','Jefa Barra','valor equivocado'))
   self.assertEqual(self.ok(c(pa+'sales?period=dia'))['total'],before['total']+105000)
   self.ok(m(pa+'void',{'sale':mine['sale']['id'],'reason':'cliente se fue','admin_password':'clave-dueno-2'}))   # también vale la clave del propietario
@@ -143,7 +143,7 @@ class T(unittest.TestCase):
   self.assertEqual(self.ok(b(pb+'sales?period=mes'))['total'],other)
   for who in (c,m): self.assertEqual(who(pb+'sales?period=dia')[0],401); self.assertEqual(who(pb+'quick',{'amount':5000})[0],401)
   self.assertNotEqual(b(pa+'sales?period=dia')[0],200); self.assertNotEqual(b(pa+'void',{'sale':x,'reason':'intruso'})[0],200)
-  self.assertEqual(Person()(pa+'quick',{'amount':5000})[0],401); self.assertEqual(Person()(pb+'login',{'password':'caja-2026'})[0],403)
+  self.assertEqual(Person()(pa+'quick',{'amount':5000})[0],401); self.assertEqual(Person()(pb+'login',{'username':'caro','password':'caja-2026'})[0],403)
   # Supervisión central.
   bars={q['id']:q['stats']['sold'] for q in state()['bars']}; self.assertEqual(bars[A['id']]['dia']['total'],before['total']+1000); self.assertEqual(bars[B['id']]['dia']['total'],other)
   r=self.ok(SU('/api/super/sales?bar=%d&period=semana'%A['id'])); self.assertEqual((r['bar'],r['total']),('Bar %s'%r['bar'][4:],before['total']+1000)); self.assertEqual(SU('/api/super/sales?bar=%d&period=x'%A['id'])[0],404)
@@ -158,7 +158,7 @@ class T(unittest.TestCase):
   for who,p in ((a,pa),(b,pb)):
    P=acc(who,p)['places']; self.assertEqual([x['name'] for x in P if x['kind']=='mesa'],['Mesa %d'%i for i in range(1,21)]); self.assertEqual([x['name'] for x in P if x['kind']=='barra'],['Barra %d'%i for i in range(1,11)])
   self.assertEqual({x['state'] for x in acc()['places']},{'libre'})
-  c=Person(); m=Person(); self.ok(c(pa+'login',{'password':'caja-2026'})); self.ok(m(pa+'login',{'password':'mesero-2026'}))
+  c=Person(); m=Person(); self.ok(c(pa+'login',{'username':'caro','password':'caja-2026'})); self.ok(m(pa+'login',{'username':'memo','password':'mesero-2026'}))
   day=self.ok(a(pa+'sales?period=dia'))['total']
   # Cargar desde la calculadora, con y sin concepto.
   r=self.ok(m(pa+'charge',{'place':'5','amount':25000,'concept':'Media de ron','key':'z1'})); self.assertEqual((r['place'],r['balance']),('Mesa 5',25000))
@@ -173,8 +173,8 @@ class T(unittest.TestCase):
   self.ok(m(pa+'bill_ask',{'sale':x['id'],'on':True})); self.assertEqual(at('5')['state'],'cobrar'); self.ok(m(pa+'charge',{'place':'5','amount':5000})); self.assertEqual(at('5')['state'],'ocupada')
   # Corregir y eliminar exigen autorización.
   item=of('5')[0]['items'][2]['id']; f={'item':item,'amount':6000,'reason':'valor errado'}
-  self.assertEqual(m(pa+'fix',f)[0],403); self.assertEqual(m(pa+'fix',{**f,'admin_password':'mesero-2026'})[0],403); self.ok(m(pa+'fix',{**f,'concept':'Agua','admin_password':'jefa-2026'})); self.assertEqual(at('5')['balance'],41000)
-  self.assertEqual(m(pa+'remove',{'item':item,'reason':'no lo pidieron'})[0],403); self.ok(m(pa+'remove',{'item':item,'reason':'no lo pidieron','admin_password':'jefa-2026'})); self.assertEqual(at('5')['balance'],35000)
+  self.assertEqual(m(pa+'fix',f)[0],403); self.assertEqual(m(pa+'fix',{**f,'admin_password':'mesero-2026'})[0],403); self.ok(m(pa+'fix',{**f,'concept':'Agua','admin_password':'mando-2026'})); self.assertEqual(at('5')['balance'],41000)
+  self.assertEqual(m(pa+'remove',{'item':item,'reason':'no lo pidieron'})[0],403); self.ok(m(pa+'remove',{'item':item,'reason':'no lo pidieron','admin_password':'mando-2026'})); self.assertEqual(at('5')['balance'],35000)
   self.assertEqual(m(pa+'void',{'sale':x['id'],'reason':'se fueron'})[0],403)
   # Trasladar la cuenta: mesa a mesa, mesa a barra y con destino ocupado.
   self.assertEqual(self.ok(m(pa+'move',{'sale':x['id'],'to':'8'}))['place'],'Mesa 8'); self.assertEqual((at('5')['state'],at('8')['balance']),('libre',35000))
@@ -208,7 +208,7 @@ class T(unittest.TestCase):
  def test_05d_codigos_e_inventario(self):
   import base64
   A,B=T.bars[2],T.bars[3]; a,b=A['owner'],B['owner']; pa,pb=A['base']+'/api/pos/',B['base']+'/api/pos/'
-  c=Person(); m=Person(); self.ok(c(pa+'login',{'password':'caja-2026'})); self.ok(m(pa+'login',{'password':'mesero-2026'}))
+  c=Person(); m=Person(); self.ok(c(pa+'login',{'username':'caro','password':'caja-2026'})); self.ok(m(pa+'login',{'username':'memo','password':'mesero-2026'}))
   look=lambda code,who=a,p=pa: self.ok(who(p+'code?code='+urllib.parse.quote(code))); left=lambda pid: next(x for x in self.ok(a(pa+'products'))['items'] if x['id']==pid)['stock']
   code='7702004003508'; img='data:image/jpeg;base64,'+base64.b64encode(b'\xff\xd8\xff'+b'x'*30000).decode()
   # Código nuevo: no existe, se crea con foto y cantidad inicial.
@@ -367,6 +367,85 @@ class T(unittest.TestCase):
   self.ok(Person()('/api/tv/state')); self.assertEqual(self.ok(A('/api/state'))['sound'],''); self.ok(Person()('/api/tv/alive')); self.assertEqual(self.ok(A('/api/state'))['sound'],'tv')
   with c: c.execute('DELETE FROM requests WHERE id IN (?,?,?)',(a,b,d)); c.execute("UPDATE settings SET value='' WHERE key='current'")
   c.close()
+ def test_20g_empleados(self):
+  b=T.bars[1]['base'] if 1 in T.bars else ''; o=Person(); self.ok(o('/api/login',{'password':'admin-prueba-1'})); P='/api/pos/'
+  page=self.ok(Person()('/')); self.assertIn('id="staffLink"',page); self.assertIn('/vendedores',page); other=self.ok(Person()(T.bars[2]['base'])); self.assertIn(T.bars[2]['base']+'/pos',other); self.assertNotIn('/vendedores',other.split('const GATE')[0].split('sellerLink')[0])
+  new={'name':'Luisa Barra','username':'luisa','role':'mesero','password':'clave-segura-1'}
+  self.ok(o(P+'user',{**new,'username':'l u'}),400); self.ok(o(P+'user',{**new,'password':'corta'}),400); self.ok(o(P+'user',{**new,'password':'luisa-12345'}),400); self.ok(o(P+'user',new)); self.ok(o(P+'user',{**new,'name':'Otra Luisa'}),409); self.ok(o(P+'user',{**new,'username':'luisa2'}),409)
+  u=next(x for x in self.ok(o(P+'users'))['items'] if x['username']=='luisa'); self.assertFalse({'pin','password'}&set(u))
+  c=sqlite3.connect(DATA+'/rockola.db',timeout=10); self.assertNotIn('clave-segura-1',str(c.execute('SELECT * FROM pos_users').fetchall()))
+  e=Person(); self.ok(e(P+'login',{'username':'luisa','password':'otra-clave-1'}),403); self.ok(e(P+'login',{'password':'clave-segura-1'}),403); self.ok(e(P+'login',{'username':'LUISA','password':'clave-segura-1'})); self.assertIn('HttpOnly',e.headers['Set-Cookie'])
+  me=self.ok(e(P+'me'))['user']; self.assertEqual((me['name'],me['admin']),('Luisa Barra',False)); self.assertEqual(set(me['perms']),{'ventas','pedidos','mesas'})
+  # Solo sus funciones, solo su bar y ningún panel
+  for a,d in (('users',None),('log',None),('report',None),('user',new),('product',{'name':'X1','price':1}),('cash_open',{'base':0}),('config',{'name':'Hola bar'})): self.assertIn(e(P+a,d)[0],(403,),a)
+  self.assertIn(Person()(T.bars[2]['base']+P+'login',{'username':'luisa','password':'clave-segura-1'})[0],(403,)); self.assertIn(e(T.bars[2]['base']+P+'me')[0],(401,403))
+  for x in ('/api/admin/clients','/api/super/state','/api/owner/state','/api/admin/stats','/api/vendedor/state'): self.assertIn(e(x)[0],(401,403),x)
+  # Su venta queda a su nombre
+  self.ok(e(P+'charge',{'key':'emp-1','place':'7','amount':5000})); r=c.execute("SELECT actor FROM pos_items ORDER BY id DESC LIMIT 1").fetchone(); self.assertEqual(r[0],'Luisa Barra')
+  # Al entrar en un equipo con sesión de administrador, esa sesión se cierra
+  shared=Person(); self.ok(shared('/api/login',{'password':'admin-prueba-1'})); self.ok(shared(P+'login',{'username':'luisa','password':'clave-segura-1'})); self.assertNotIn('session',shared.jar); self.assertFalse(self.ok(shared('/api/state'))['admin']); self.assertEqual(self.ok(shared(P+'me'))['user']['name'],'Luisa Barra')
+  # Editar, restablecer, desactivar y activar surten efecto al instante
+  self.ok(o(P+'user',{'id':u['id'],'name':'Luisa Barra','username':'luisa','role':'mesero','perms':['pedidos']})); self.assertEqual(self.ok(e(P+'me'))['user']['perms'],['pedidos']); self.ok(e(P+'charge',{'key':'emp-2','place':'7','amount':5000}),403)
+  self.ok(o(P+'user',{'id':u['id'],'reset':True,'password':'nueva-segura-2'})); self.ok(e(P+'me'),401); self.ok(e(P+'login',{'username':'luisa','password':'clave-segura-1'}),403); self.ok(e(P+'login',{'username':'luisa','password':'nueva-segura-2'}))
+  self.ok(o(P+'user',{'id':u['id'],'toggle':True})); self.ok(e(P+'me'),401); self.ok(e(P+'login',{'username':'luisa','password':'nueva-segura-2'}),403); self.ok(o(P+'user',{'id':u['id'],'toggle':True})); self.ok(e(P+'login',{'username':'luisa','password':'nueva-segura-2'}))
+  # Un empleado administrador no toca a otros administradores ni sus propios permisos
+  self.ok(o(P+'user',{'name':'Jefe Piso','username':'jefep','role':'administrador','password':'clave-jefe-01'})); j=Person(); self.ok(j(P+'login',{'username':'jefep','password':'clave-jefe-01'})); ji=next(x for x in self.ok(j(P+'users'))['items'] if x['username']=='jefep')['id']
+  self.ok(j(P+'user',{'id':ji,'name':'Jefe Piso','username':'jefep','role':'administrador'}),403); self.ok(j(P+'user',{'id':ji,'reset':True,'password':'clave-jefe-02'}),403); self.ok(j(P+'user',{'name':'Nuevo Jefe','username':'nuevoj','role':'administrador','password':'clave-jefe-01'}),403); self.assertIn(j('/api/admin/clients')[0],(401,403))
+  # Las claves antiguas, sin usuario, siguen entrando hasta que se les cree contraseña
+  import hashlib as h; salt=c.execute("SELECT value FROM settings WHERE key='pos_salt'").fetchone()[0]
+  with c: c.execute("INSERT INTO pos_users(name,role,perms,pin,created) VALUES('Antiguo','mesero','[\"ventas\"]',?,1)",(h.pbkdf2_hmac('sha256',b'vieja-1',bytes.fromhex(salt),100000).hex(),))
+  self.ok(Person()(P+'login',{'password':'vieja-1'}))
+  acts=[r[0] for r in c.execute('SELECT action FROM pos_log')]; 
+  for x in ('Creó empleado','Editó empleado','Restableció contraseña','Desactivó empleado','Activó empleado','Ingreso fallido de empleado','Inició sesión'): self.assertIn(x,acts)
+  for _ in range(9): last=Person()(P+'login',{'username':'jefep','password':'mala-mala'})[0]
+  self.assertEqual(last,429); c.close(); stop(); start()
+ def test_20h_vendedores(self):
+  V='/api/vendedor/'; X='/api/super/'; mk=lambda n:self.ok(SU(X+'seller_create',{'name':'Vende '+n.title(),'username':n,'password':'temporal-2026','city':'Cali'}))['id']
+  self.ok(Person()(X+'seller_create',{'name':'Intruso Uno','username':'intruso','password':'temporal-2026'}),401); self.ok(SU(X+'seller_create',{'name':'Corta Clave','username':'cortac','password':'corta'}),400)
+  ia,ib=mk('ana'),mk('beto'); self.ok(SU(X+'seller_create',{'name':'Ana Dos','username':'ana','password':'temporal-2026'}),409)
+  def enter(u,p='temporal-2026'): x=Person(); self.ok(x(V+'login',{'username':u,'password':p})); return x
+  a=enter('ana'); self.assertIn('HttpOnly',a.headers['Set-Cookie']); st=self.ok(a(V+'state')); self.assertTrue(st['must_change']); self.assertNotIn('prospects',st); good={'bar':'La Rumba','owner':'Pedro Pérez','phone':'300 111 2233','city':'Medellín','address':'Calle 10 # 5-20','consent':True}; self.ok(a(V+'prospect',good),403)
+  self.ok(a(V+'password',{'current':'mala','password':'propia-segura-1'}),403); self.ok(a(V+'password',{'current':'temporal-2026','password':'propia-segura-1'})); b=enter('beto'); self.ok(b(V+'password',{'current':'temporal-2026','password':'propia-segura-2'}))
+  self.ok(a(V+'prospect',{**good,'consent':False}),400); self.ok(a(V+'prospect',{**good,'phone':'123'}),400); self.ok(a(V+'prospect',good)); self.ok(a(V+'prospect',good),409); self.ok(b(V+'prospect',{**good,'bar':'LA RUMBA','city':'medellin','phone':'3009998877'}),409)
+  pid=self.ok(a(V+'state'))['prospects'][0]['id']; day=time.strftime('%Y-%m-%d',time.gmtime(time.time()-18000)); visit={'prospect':pid,'kind':'demostracion','day':day,'note':'Vio el POS'}
+  # Un vendedor no ve ni toca lo del otro
+  self.assertEqual(self.ok(b(V+'state'))['prospects'],[])
+  for act,d in (('prospect',{**good,'id':pid}),('visit',visit),('discard',{'prospect':pid}),('affiliate',{'prospect':pid,'plan':'PREMIUM'})): self.ok(b(V+act,d),404)
+  self.ok(a(V+'visit',visit)); self.ok(a(V+'visit',{**visit,'day':'2999-01-01'}),400); self.ok(a(V+'affiliate',{'prospect':pid,'plan':'NO EXISTE'}),400); self.ok(a(V+'affiliate',{'prospect':pid,'plan':'PREMIUM'})); self.ok(a(V+'affiliate',{'prospect':pid,'plan':'PREMIUM'}),409)
+  # Ni aprobar, ni pagar, ni ver paneles
+  for act in ('seller_approve','seller_pay','seller_tiers','seller_void'): self.ok(a(X+act,{'seller':ia}),401); self.ok(a(V+act,{'seller':ia}),404)
+  for x in ('/api/super/state','/api/super/seller?id=%d'%ia,'/api/admin/clients','/api/owner/state','/api/pos/me'): self.assertIn(a(x)[0],(401,403),x)
+  # 23 afiliaciones: comisiona solo desde la 21 y solo con pago aprobado
+  now=int(time.time()); plan=sql('SELECT id FROM plans')[0]['id']; bars=[self.ok(SU(X+'onboard',{'name':'Venta %d'%i,'plan':plan,'cycle':'mensual','trial':False,'owner_name':'Dueño %d'%i}))['bar'] for i in range(24)]
+  paid=lambda bar,amount=100000:sql("INSERT INTO payments(reference,bar_id,plan_id,cycle,amount,method,status,created,paid_at) VALUES(?,?,?,'mensual',?,'Manual','aprobado',?,?)",'T-%d-%d'%(bar,time.time_ns()),bar,plan,amount,now,now)
+  aff=lambda:self.ok(a(V+'state'))['affiliations']; self.ok(SU(X+'seller_approve',{'affiliation':aff()[0]['id'],'bar':999999}),400); self.ok(SU(X+'seller_approve',{'affiliation':aff()[0]['id'],'bar':bars[0]})); self.assertEqual(self.ok(a(V+'state'))['totals']['paid'],0); paid(bars[0]); self.assertEqual(self.ok(a(V+'state'))['totals']['paid'],1)
+  for i in range(1,23):
+   self.ok(a(V+'prospect',{**good,'bar':'Bar %d'%i,'phone':'31000000%02d'%i})); p=self.ok(a(V+'state'))['prospects'][0]['id']; self.ok(a(V+'affiliate',{'prospect':p,'plan':'PREMIUM'})); x=aff()[0]['id']
+   if i==1: self.ok(SU(X+'seller_approve',{'affiliation':x,'bar':bars[0]}),409)   # un bar no cuenta dos veces
+   self.ok(SU(X+'seller_approve',{'affiliation':x,'bar':bars[i]}))
+   if i<22: paid(bars[i])
+  s=self.ok(a(V+'state')); self.assertEqual((s['totals']['approved'],s['totals']['paid'],s['totals']['generated']),(23,22,0))   # sin tabla no se inventan comisiones
+  T1=[{'to':21,'kind':'valor','value':30000},{'to':100,'kind':'porcentaje','value':40},{'to':None,'kind':'valor','value':70000}]
+  for bad in ([],[{'to':50,'kind':'valor','value':1}],[{'to':20,'kind':'valor','value':1},{'to':None,'kind':'valor','value':1}],[{'to':None,'kind':'porcentaje','value':101}],[{'to':None,'kind':'valor','value':0}]): self.ok(SU(X+'seller_tiers',{'tiers':bad}),400)
+  self.ok(SU(X+'seller_tiers',{'tiers':T1})); s=self.ok(a(V+'state')); self.assertEqual([(m['number'],m['amount'],m['status']) for m in s['commissions']],[(22,40000,'pendiente'),(21,30000,'pendiente')])
+  for _ in range(3): self.ok(a(V+'state')); state()
+  self.assertEqual(len(self.ok(a(V+'state'))['commissions']),2); paid(bars[0]); self.assertEqual(self.ok(a(V+'state'))['totals']['paid'],22)   # la mensualidad siguiente no es otra afiliación
+  # Pago: total exacto, una sola vez y solo las suyas
+  ids=[m['id'] for m in s['commissions']]; pay={'seller':ia,'commissions':ids,'expected':70000,'method':'Transferencia','reference':'4821'}
+  self.ok(SU(X+'seller_pay',{**pay,'expected':1}),409); self.ok(SU(X+'seller_pay',{**pay,'seller':ib}),409); self.ok(SU(X+'seller_pay',{**pay,'commissions':ids+ids[:1]}),400)
+  got=[]; threads=[threading.Thread(target=lambda:got.append(SU(X+'seller_pay',pay)[0])) for _ in range(4)]; [t.start() for t in threads]; [t.join() for t in threads]; self.assertEqual(sorted(got),[200,409,409,409])
+  s=self.ok(a(V+'state')); self.assertEqual((s['totals']['pending'],s['totals']['settled'],len(s['payouts'])),(0,70000,1)); self.ok(SU(X+'seller_void',{'seller':ia,'commission':ids[0],'reason':'prueba'}),409)
+  for q in ('UPDATE seller_commissions SET amount=1','UPDATE seller_payouts SET amount=1','DELETE FROM seller_payouts','DELETE FROM seller_commissions',"UPDATE seller_commissions SET status='pendiente'"): self.assertRaises(sqlite3.IntegrityError,sql,q)
+  # Si el pago del bar se anula, su comisión pendiente también
+  paid(bars[22]); self.assertEqual(self.ok(a(V+'state'))['totals']['pending'],40000); sql("UPDATE payments SET status='anulado' WHERE bar_id=?",bars[22]); s=self.ok(a(V+'state')); self.assertEqual((s['totals']['pending'],s['commissions'][0]['status']),(0,'anulada'))
+  # Sin límite después de 100, y el tramo correcto en cada borde
+  sys.path.insert(0,ROOT); import vendedores
+  pick=lambda n:next(t['value'] for t in json.loads(sql("SELECT value FROM platform_settings WHERE key='commission_tiers'")[0]['value']) if n>=t['from'] and (t['to'] is None or n<=t['to'])); self.assertEqual([pick(n) for n in (21,22,100,101,5000)],[30000,40,40,70000,70000])
+  # Central: ve todo; suspender corta la sesión al instante
+  S=state()['sellers']; self.assertEqual((S['totals']['approved'],len(S['team'])),(23,2)); self.ok(SU(X+'seller_status',{'seller':ia,'status':'suspendido'})); self.ok(a(V+'state'),401); self.ok(Person()(V+'login',{'username':'ana','password':'propia-segura-1'}),403); self.ok(SU(X+'seller_status',{'seller':ia,'status':'activo'})); a=enter('ana','propia-segura-1')
+  self.ok(SU(X+'seller_password',{'seller':ia,'password':'temporal-nueva'})); self.ok(a(V+'state'),401); self.assertTrue(self.ok(enter('ana','temporal-nueva')(V+'state'))['must_change'])
+  log=[x['action'] for x in self.ok(SU(X+'seller?id=%d'%ia))['log']]
+  for w in ('Registró pago de comisiones','Aprobó afiliación','Cambió el estado','Comisión generada'): self.assertIn(w,log)
  def test_21_solicitudes(self):
   lead={'kind':'contratar','name':'Ana <b>Ruiz</b>','bar':'La Esquina','phone':'300 123 4567','plan':'PREMIUM','consent':True}; url='/api/sitio/solicitud'
   self.ok(Person()(url,lead),503)   # sin responsable identificado no se reciben datos

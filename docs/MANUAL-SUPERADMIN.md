@@ -51,3 +51,12 @@ En Wompi escribe como URL de eventos: tu dirección seguida de `/api/pagos/wompi
 
 ## Datos personales
 Si alguien pide borrar sus datos: las solicitudes comerciales se borran en **Solicitudes** con **Borrar datos**. Para clientes de un bar, coordina con el propietario. Las consultas se responden en máximo 10 días hábiles y los reclamos en 15.
+
+## Vendedores comerciales
+
+1. En **Vendedores** toca **Crear vendedor**. Entrégale su usuario y la contraseña temporal; al entrar crea la suya.
+2. El vendedor entra por **Vendedores**, al pie de la pantalla principal. Solo ve sus propios bares, afiliaciones y comisiones.
+3. Cuando registra una afiliación, crea el bar en NEBULA. Después elígelo en **Afiliaciones por aprobar** y aprueba.
+4. La afiliación cuenta cuando ese bar tiene un pago aprobado. Las primeras 20 de cada vendedor no generan comisión.
+5. En **Tabla de comisiones** escribes los tramos desde la 21. El último queda sin límite. Mientras no haya tabla, no se genera ninguna comisión.
+6. Para pagar, abre al vendedor, marca las comisiones y registra el pago con su referencia. Un pago registrado no se cambia ni se borra.

@@ -44,7 +44,7 @@ Si el enlace venció, pide uno nuevo a NEBULA CLUB.
 - **Permiso de cámara:** el celular lo pide la primera vez. Si lo negaste, actívalo en los ajustes del navegador para este sitio.
 - **Existencias:** bajan al cobrar o al cargar a una mesa o barra, y vuelven al anular. En **INVENTARIO** están los movimientos y los productos por agotarse.
 
-Crea una clave para cada empleado en **Empleados y permisos**. El comprobante es interno: no reemplaza la factura electrónica.
+En **Empleados y permisos** creas a cada empleado con su propio usuario y contraseña, y eliges qué puede hacer. Allí también lo editas, lo desactivas o le restableces la contraseña. Cada empleado entra por **Empleados**, al pie de la pantalla principal de tu bar. Cada venta, cobro y anulación queda con su nombre. El comprobante es interno: no reemplaza la factura electrónica.
 
 ## Tu plan y tus pagos
 En **Mi plan** ves el estado, la fecha de renovación y el historial.

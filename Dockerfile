@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY app.py party.py music.py catalog.py chat.py pos.py ruleta.py radio.py clientes.py parques.py parques.html multibar.py owners.py billing.py sitio.py qr.py comercial.html propietarios.html super.html pos.html index.html tv.html logo.jpg ./
+COPY app.py party.py music.py catalog.py chat.py pos.py ruleta.py radio.py clientes.py parques.py parques.html multibar.py owners.py billing.py sitio.py vendedores.py vendedores.html qr.py comercial.html propietarios.html super.html pos.html index.html tv.html logo.jpg ./
 COPY nebula ./nebula
 COPY docs ./docs
 ENV DB_PATH=/data/rockola.db COOKIE_SECURE=1
