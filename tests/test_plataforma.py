@@ -108,6 +108,49 @@ class T(unittest.TestCase):
   r=b['owner'](b['base']+'/api/pos/sale',{'items':[{'product':pid,'id':pid,'qty':2}],'method':'Efectivo'})
   db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%b['id']); mine=db.execute('SELECT COUNT(*) FROM pos_sales').fetchone()[0]; db.close(); db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%T.bars[3]['id']); other=db.execute('SELECT COUNT(*) FROM pos_sales').fetchone()[0]; db.close()
   self.assertEqual((r[0],mine,other),(200,1,0),r)
+ def test_05b_ventas_numericas(self):
+  A,B=T.bars[2],T.bars[3]; a,b=A['owner'],B['owner']; pa,pb=A['base']+'/api/pos/',B['base']+'/api/pos/'
+  before=self.ok(a(pa+'sales?period=dia')); other=self.ok(b(pb+'sales?period=dia'))['total']
+  # Empleados con su propia clave.
+  self.ok(a(pa+'user',{'name':'Caro Caja','role':'cajero','password':'caja-2026'})); self.ok(a(pa+'user',{'name':'Memo Mesero','role':'mesero','password':'mesero-2026'})); self.ok(a(pa+'user',{'name':'Jefa Barra','role':'administrador','password':'jefa-2026'}))
+  c=Person(); m=Person(); self.ok(c(pa+'login',{'password':'caja-2026'})); self.ok(m(pa+'login',{'password':'mesero-2026'}))
+  # Valores no permitidos.
+  for bad in (0,-5000,'5000',5000.5,None,True,100000001): self.assertEqual(c(pa+'quick',{'amount':bad})[0],400,bad)
+  self.assertEqual(c(pa+'quick',{'amount':5000,'method':'Trueque'})[0],400)
+  # Ventas consecutivas y sin productos.
+  one=self.ok(c(pa+'quick',{'amount':25000,'key':'k1'}))
+  s=one['sale']; self.assertEqual((s['total'],s['status'],s['closed_by'],s['bar'],s['payments'][0]['method']),(25000,'paid','Caro Caja',A['id'],'Efectivo')); self.assertLess(abs(s['paid_at']-time.time()),10)
+  self.assertEqual(self.ok(c(pa+'quick',{'amount':25000,'key':'k1'}))['sale']['id'],s['id'])   # repetir la misma no duplica
+  two=self.ok(c(pa+'quick',{'amount':100000,'method':'Transferencia'})); self.assertEqual(two['day'],{'count':before['count']+2,'total':before['total']+125000})
+  mine=self.ok(m(pa+'quick',{'amount':5000})); self.assertEqual(mine['day'],{'count':1,'total':5000})
+  # Consulta por período; el mesero solo ve las suyas.
+  for p in ('dia','semana','mes'): self.assertEqual(self.ok(c(pa+'sales?period='+p))['total'],before['total']+130000,p)
+  r=self.ok(m(pa+'sales?period=dia')); self.assertEqual((r['total'],len(r['items']),r['own']),(5000,1,True)); self.assertEqual(m(pa+'sales')[0],403); self.assertEqual(c(pa+'sales?period=siglo')[0],400)
+  cash=self.ok(a(pa+'cash'))['open']['methods']; self.assertEqual(cash['Transferencia'],100000)
+  self.assertEqual(self.ok(a(pa+'report?from=&to='))['free'],130000)
+  # Anular exige al administrador.
+  v={'sale':s['id'],'reason':'valor equivocado'}
+  self.assertEqual(c(pa+'void',v)[0],403); self.assertEqual(c(pa+'void',{**v,'admin_password':'caja-2026'})[0],403); self.assertEqual(m(pa+'void',{**v,'admin_password':'jefa-2026'})[0],403)
+  self.assertEqual(self.ok(c(pa+'sales?period=dia'))['total'],before['total']+130000)
+  self.ok(c(pa+'void',{**v,'admin_password':'jefa-2026'})); self.assertEqual(c(pa+'void',{**v,'admin_password':'jefa-2026'})[0],409)
+  gone=next(x for x in self.ok(c(pa+'sales?period=dia'))['items'] if x['id']==s['id']); self.assertEqual((gone['status'],gone['closed_by'],gone['voided_by'],gone['void_reason']),('void','Caro Caja','Jefa Barra','valor equivocado'))
+  self.assertEqual(self.ok(c(pa+'sales?period=dia'))['total'],before['total']+105000)
+  self.ok(m(pa+'void',{'sale':mine['sale']['id'],'reason':'cliente se fue','admin_password':'clave-dueno-2'}))   # también vale la clave del propietario
+  self.ok(a(pa+'void',{'sale':two['sale']['id'],'reason':'prueba terminada'})); self.assertEqual(self.ok(a(pa+'sales?period=dia'))['total'],before['total'])
+  # La clave no se puede adivinar probando.
+  x=self.ok(c(pa+'quick',{'amount':1000}))['sale']['id']; codes=[c(pa+'void',{'sale':x,'reason':'intento','admin_password':'mala%d'%i})[0] for i in range(6)]; self.assertEqual(codes[-1],429,codes)
+  # Otro bar: no cambia nada, su sesión no sirve y no ve estas ventas.
+  self.assertEqual(self.ok(b(pb+'sales?period=mes'))['total'],other)
+  for who in (c,m): self.assertEqual(who(pb+'sales?period=dia')[0],401); self.assertEqual(who(pb+'quick',{'amount':5000})[0],401)
+  self.assertNotEqual(b(pa+'sales?period=dia')[0],200); self.assertNotEqual(b(pa+'void',{'sale':x,'reason':'intruso'})[0],200)
+  self.assertEqual(Person()(pa+'quick',{'amount':5000})[0],401); self.assertEqual(Person()(pb+'login',{'password':'caja-2026'})[0],403)
+  # Supervisión central.
+  bars={q['id']:q['stats']['sold'] for q in state()['bars']}; self.assertEqual(bars[A['id']]['dia']['total'],before['total']+1000); self.assertEqual(bars[B['id']]['dia']['total'],other)
+  r=self.ok(SU('/api/super/sales?bar=%d&period=semana'%A['id'])); self.assertEqual((r['bar'],r['total']),('Bar %s'%r['bar'][4:],before['total']+1000)); self.assertEqual(SU('/api/super/sales?bar=%d&period=x'%A['id'])[0],404)
+  for who in (a,c,Person()): self.assertEqual(who('/api/super/sales?bar=%d'%B['id'])[0],401)
+  # Sin caja abierta no se registra.
+  box=self.ok(a(pa+'cash'))['open']; self.ok(a(pa+'cash_close',{'counted':box['expected']})); self.assertEqual(c(pa+'quick',{'amount':5000})[0],409); self.ok(a(pa+'cash_open',{'base':0}))
+  db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%A['id']); self.assertEqual(db.execute('SELECT COUNT(*) FROM pos_items WHERE product=0').fetchone()[0],4); db.close()
  def test_06_mensajes_y_tiempo_real_separados(self):
   # Solo el Premium tiene Solos y Solas; se da otro bar Premium para comprobar que los mensajes no cruzan.
   r=self.ok(SU('/api/super/onboard',{'name':'Bar Cuatro','plan':T.P['premium']['id'],'owner_name':'Dueño 4'})); o=Person(); self.ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-dueno-4','invite':True})); self.ok(o('/api/owner/login',{'login':r['username'],'password':'clave-dueno-4'}))

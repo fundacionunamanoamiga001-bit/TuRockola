@@ -15,6 +15,9 @@ Guía del panel **NEBULA CLUB – CONTROL CENTRAL**, en `/super`. Solo lo abre q
 
 Si el enlace venció, abre el propietario y toca **Enviar enlace de acceso**.
 
+## Ventas de los bares
+En **Ventas** ves lo que registró cada bar hoy, en la semana y en el mes. **Ver ventas** muestra el detalle con hora, empleado y anulaciones. Es solo consulta.
+
 ## Suscripciones
 Abre el bar y usa **Plan y suscripción**:
 

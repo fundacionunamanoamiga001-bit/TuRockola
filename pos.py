@@ -1,6 +1,7 @@
 """TuRockola POS. Dinero en pesos enteros. Todo permiso, precio, existencia y saldo se valida aquí.
 Los créditos musicales son aparte: nunca mueven la caja."""
-import datetime, hashlib, json, os, secrets, sqlite3, time
+import datetime, hashlib, hmac, json, os, secrets, sqlite3, time
+import multibar
 
 PERMS={'ventas':'Registrar consumos y ventas','cobrar':'Cobrar','pedidos':'Gestionar pedidos','mesas':'Mesas y cuentas',
  'productos':'Productos y precios','inventario':'Inventario','caja':'Abrir y cerrar caja','retiros':'Retiros de caja',
@@ -10,6 +11,9 @@ ROLES={'administrador':list(PERMS),'cajero':['ventas','cobrar','pedidos','mesas'
 ADMIN={'id':0,'name':'Administrador','role':'administrador','perms':list(PERMS),'admin':True}
 CASH='Efectivo'
 BACKUPS=7
+FREE='Venta por valor'   # renglón de la calculadora: producto 0, sin inventario ni costo
+PERIODS=('dia','semana','mes')
+denied={}
 
 class Stop(Exception):
  def __init__(self,message,status=400): super().__init__(message); self.status=status
@@ -37,6 +41,11 @@ def setup(c):
    c.execute('ALTER TABLE orders ADD COLUMN %s %s'%(name,kind))
    # Los pedidos anteriores al POS no se vuelven a cobrar.
    if name=='posted': c.execute("UPDATE orders SET posted=1 WHERE status!='pending'")
+ columns=[r['name'] for r in c.execute('PRAGMA table_info(pos_sales)')]
+ for name,kind in (('bar','INTEGER NOT NULL DEFAULT 0'),('seller','INTEGER NOT NULL DEFAULT 0'),('voided_by',"TEXT NOT NULL DEFAULT ''"),('voided_at','INTEGER')):
+  if name not in columns: c.execute('ALTER TABLE pos_sales ADD COLUMN %s %s'%(name,kind))
+ for table,column in (('pos_items','sale'),('pos_payments','sale'),('pos_payments','created'),('pos_returns','sale'),('pos_returns','created'),('pos_sales','paid_at')):
+  c.execute('CREATE INDEX IF NOT EXISTS %s_%s ON %s(%s)'%(table,column,table,column))
  for key,value in (('pos_name','NEBULA CLUB BAR'),('pos_nit',''),('pos_methods',json.dumps([CASH,'Transferencia','Tarjeta','Otro'])),('pos_salt',secrets.token_hex(16))):
   c.execute('INSERT OR IGNORE INTO settings VALUES(?,?)',(key,value))
 
@@ -116,7 +125,7 @@ def table_account(c,user,mesa):
  if s: return s['id']
  return new_account(c,user,mesa)
 def new_account(c,user,mesa):
- return c.execute("INSERT INTO pos_sales(mesa,status,opened,opened_by) VALUES(?,'open',?,?)",(mesa,int(time.time()),user['name'])).lastrowid
+ return c.execute("INSERT INTO pos_sales(mesa,status,opened,opened_by,bar) VALUES(?,'open',?,?,?)",(mesa,int(time.time()),user['name'],multibar.current_id())).lastrowid
 
 def add_items(c,user,sid,items,force=False,order_id=None,prices=None):
  if not isinstance(items,list) or not 1<=len(items)<=50: raise Stop('Agrega al menos un producto.')
@@ -131,7 +140,7 @@ def close_if_paid(c,user,sid):
  t=totals(c,sid)
  if t['balance']!=0 or not val(c,'SELECT COALESCE(SUM(qty),0) FROM pos_items WHERE sale=?',sid): return False
  n=val(c,'SELECT COALESCE(MAX(number),0)+1 FROM pos_sales')
- c.execute("UPDATE pos_sales SET status='paid',number=?,paid_at=?,closed_by=? WHERE id=?",(n,int(time.time()),user['name'],sid))
+ c.execute("UPDATE pos_sales SET status='paid',number=?,paid_at=?,closed_by=?,seller=? WHERE id=?",(n,int(time.time()),user['name'],user.get('id',0),sid))
  log(c,user,'Venta pagada','Comprobante %d · %s · $%d'%(n,'mesa '+one(c,'SELECT mesa FROM pos_sales WHERE id=?',sid)['mesa'],t['total']))
  return True
 
@@ -206,6 +215,46 @@ def cash_summary(c,box):
  return dict(box,methods=by,income=moves.get('ingreso',0),outcome=moves.get('egreso',0),withdrawals=moves.get('retiro',0),bills=bills,expected=box['expected'] if box['closed'] else expected,
   moves=rows(c,'SELECT kind,amount,reason,actor,created FROM pos_moves WHERE cash=? ORDER BY id DESC',box['id']))
 
+# ---- ventas por período ----
+LOCAL="date(%s,'unixepoch','-5 hours') BETWEEN ? AND ?"
+def span_of(period):
+ """Día, semana (desde el lunes) o mes en curso, con hora de Colombia."""
+ today=datetime.datetime.utcfromtimestamp(time.time()-18000).date()
+ first={'dia':today,'semana':today-datetime.timedelta(days=today.weekday()),'mes':today.replace(day=1)}.get(period)
+ if not first: raise Stop('Período no válido.')
+ return first.isoformat(),today.isoformat()
+def sold(c,span,seller=None):
+ """Cantidad y valor neto vendido. Las anuladas no suman y las devoluciones restan."""
+ who='' if seller is None else ' AND s.seller=%d'%seller
+ r=c.execute("SELECT COUNT(*),COALESCE(SUM(MAX(0,(SELECT COALESCE(SUM(qty*price),0) FROM pos_items WHERE sale=s.id)-s.discount)),0) FROM pos_sales s WHERE s.status='paid' AND "+LOCAL%'s.paid_at'+who,span).fetchone()
+ back=c.execute("SELECT COALESCE(SUM(r.amount),0) FROM pos_returns r JOIN pos_sales s ON s.id=r.sale WHERE s.status='paid' AND "+LOCAL%'r.created'+who,span).fetchone()[0]
+ return {'count':r[0],'total':r[1]-back}
+def sales_of(c,period,seller=None,finance=False,limit=200):
+ span=span_of(period); who='' if seller is None else ' AND seller=%d'%seller
+ found=rows(c,"SELECT id FROM pos_sales WHERE status IN ('paid','void') AND "+LOCAL%'COALESCE(paid_at,opened)'+who+' ORDER BY COALESCE(paid_at,opened) DESC,id DESC LIMIT %d'%limit,*span)
+ return {'period':period,'from':span[0],'to':span[1],**sold(c,span,seller),'items':[detail(c,r['id'],finance) for r in found]}
+def only_mine(user):
+ """Quien solo registra ventas ve las suyas; caja, reportes y administración ven las del bar."""
+ return None if any(p in user['perms'] for p in ('cobrar','reportes','anular')) else user['id']
+
+def authorize(c,user,d,admin_password):
+ """Anular o devolver una venta cobrada exige al administrador: su sesión o su clave en ese momento."""
+ if user['role']=='administrador': return user['name']
+ who=(multibar.current_id(),user['id']); now=time.time(); recent=[t for t in denied.get(who,[]) if now-t<900]; denied[who]=recent
+ if len(recent)>=5: raise Stop('Demasiados intentos. Espera quince minutos.',429)
+ secret=str(d.get('admin_password') or '')[:200]
+ if not secret: raise Stop('Pide la clave del administrador para autorizar.',403)
+ boss=one(c,"SELECT name FROM pos_users WHERE pin=? AND role='administrador' AND active=1",pin_hash(c,secret))
+ if boss: return boss['name']
+ if admin_password and hmac.compare_digest(secret.encode(),admin_password.encode()): return 'Administrador'
+ with multibar.platform() as p:
+  found=p.execute('SELECT name,password FROM bar_admins WHERE bar_id=? AND active=1',(who[0],)).fetchall()
+  found+=[r for r in p.execute('SELECT name,password,perms FROM owners WHERE bar_id=? AND active=1 AND must_change=0',(who[0],)).fetchall() if 'pos' in r['perms'].split(',')]
+ for r in found:
+  if hmac.compare_digest(multibar.hash_password(secret,bytes.fromhex(r['password'].split(':')[0])),r['password']): return r['name']
+ recent.append(now); multibar.security_event('autorización de anulación rechazada','bar %d · %s'%(who[0],user['name']),'')
+ raise Stop('La clave del administrador no es correcta.',403)
+
 # ---- reportes ----
 def day(v,default):
  try: return datetime.date.fromisoformat(str(v))
@@ -238,6 +287,7 @@ def report(c,start,end,finance):
   'days':sorted(days.items()),'products':sorted(items.values(),key=lambda x:(-x['qty'],x['name']))[:30],'tables':ordered(tables),'staff':ordered(staff),
   'methods':rows(c,'SELECT method,SUM(amount) AS total FROM pos_payments WHERE '+local%'created'+' GROUP BY method ORDER BY total DESC',*span),
   'inventory':{'products':val(c,'SELECT COUNT(*) FROM pos_products WHERE active=1'),'low':rows(c,'SELECT name,stock,minimum FROM pos_products WHERE active=1 AND track=1 AND stock<=minimum ORDER BY stock')},
+  'free':val(c,"SELECT COALESCE(SUM(i.qty*i.price),0) FROM pos_items i JOIN pos_sales s ON s.id=i.sale WHERE i.product=0 AND s.status='paid' AND "+local%'s.paid_at',*span),
   'open_balance':sum(totals(c,r['id'])['balance'] for r in c.execute("SELECT id FROM pos_sales WHERE status='open'"))}
  if finance:
   out.update(cost=cost,gross_profit=net-cost,expenses=expenses,purchases=purchases,profit=net-cost-expenses)
@@ -276,6 +326,8 @@ def read(c,user,what,q):
   mesas=[r['mesa'] for r in c.execute("SELECT DISTINCT mesa FROM customers WHERE mesa!='' UNION SELECT DISTINCT mesa FROM pos_sales WHERE status='open' AND mesa!=''")]
   return {'accounts':[detail(c,r['id'],finance) for r in c.execute("SELECT id FROM pos_sales WHERE status='open' ORDER BY mesa,id").fetchall()],'mesas':sorted(mesas,key=lambda m:(not m.isdigit(),int(m) if m.isdigit() else 0,m))}
  if what=='sales':
+  need(user,'cobrar','reportes','anular','ventas'); mine=only_mine(user)
+  if q.get('period'): return {**sales_of(c,q['period'],mine,finance),'own':mine is not None}
   need(user,'cobrar','reportes','anular')
   found=rows(c,"SELECT id FROM pos_sales WHERE status!='open' ORDER BY COALESCE(paid_at,opened) DESC LIMIT 100")
   return {'items':[detail(c,r['id'],finance) for r in found]}
@@ -380,6 +432,14 @@ def write(c,user,action,d,admin_password):
   if totals(c,sid)['total']: pay(c,user,sid,d.get('method'),totals(c,sid)['total'])
   else: close_if_paid(c,user,sid)
   return {'ok':True,'sale':sid}
+ if action=='quick':
+  # Calculadora: un solo valor, sin productos. Usa las mismas tablas, caja y reportes que las demás ventas.
+  need(user,'cobrar','ventas'); amount=d.get('amount')
+  if type(amount) is not int or amount<=0: raise Stop('Escribe un valor mayor que cero.')
+  number(amount,'Valor',1); sid=new_account(c,user,'')
+  c.execute('INSERT INTO pos_items(sale,product,name,qty,price,cost,actor,created) VALUES(?,0,?,1,?,0,?,?)',(sid,FREE,amount,user['name'],now))
+  pay(c,user,sid,d.get('method',CASH),amount)
+  return {'ok':True,'sale':detail(c,sid),'day':sold(c,span_of('dia'),only_mine(user))}
  if action=='add':
   need(user,'ventas','mesas')
   if d.get('sale'): sid=account(c,d.get('sale'))['id']
@@ -426,17 +486,21 @@ def write(c,user,action,d,admin_password):
   c.execute('INSERT OR REPLACE INTO tables VALUES(?,(SELECT COALESCE(MAX(id),0) FROM orders))',(mesa,))
   log(c,user,'Cerró mesa',mesa); return ok
  if action=='void':
-  need(user,'anular'); s=account(c,d.get('sale'),None); reason=words(d.get('reason'),100)
+  s=account(c,d.get('sale'),None); reason=words(d.get('reason'),100); mine=only_mine(user)
+  if s['status']=='open': need(user,'anular')
+  elif mine is not None and s['seller']!=mine: raise Stop('Esa venta no es tuya.',403)
   if s['status']=='void': raise Stop('Esa venta ya está anulada.',409)
   if len(reason)<3: raise Stop('Escribe el motivo de la anulación.')
+  boss=authorize(c,user,d,admin_password) if s['status']=='paid' else user['name']
   for x in rows(c,'SELECT * FROM pos_items WHERE sale=? AND qty>returned',s['id']): stock(c,user,x['product'],x['qty']-x['returned'],'anulación','cuenta %d'%s['id'])
-  refund_all(c,user,s['id']); c.execute("UPDATE pos_sales SET status='void',void_reason=?,closed_by=? WHERE id=?",(reason,user['name'],s['id']))
-  log(c,user,'Anuló venta','Comprobante %s · %s'%(s['number'] or '(sin número)',reason)); return ok
+  refund_all(c,user,s['id']); c.execute("UPDATE pos_sales SET status='void',void_reason=?,closed_by=COALESCE(closed_by,?),voided_by=?,voided_at=? WHERE id=?",(reason,user['name'],boss,now,s['id']))
+  log(c,user,'Anuló venta','Comprobante %s · %s · autorizó %s'%(s['number'] or '(sin número)',reason,boss)); return ok
  if action=='return':
   need(user,'anular'); item=one(c,'SELECT * FROM pos_items WHERE id=?',ident(d.get('item')))
   if not item: raise Stop('Producto no encontrado.',404)
   s=account(c,item['sale'],'paid'); qty=number(d.get('qty'),'Cantidad',1,max(1,item['qty']-item['returned'])); reason=words(d.get('reason'),100)
   if item['returned']+qty>item['qty']: raise Stop('Ya se devolvió esa cantidad.',409)
+  authorize(c,user,d,admin_password)
   method=d.get('method',CASH)
   if method not in methods(c): raise Stop('Medio de pago no válido.')
   if len(reason)<3: raise Stop('Escribe el motivo de la devolución.')

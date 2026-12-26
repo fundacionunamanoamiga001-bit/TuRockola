@@ -18,7 +18,7 @@ input,select{background:#140f22;color:#fff;width:100%;min-width:0}input[type=che
 #modal label{display:block;margin:8px 0 4px;font-size:14px}.receipt{background:#fff;color:#000;border-radius:8px;padding:14px;font:14px monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(min-width:850px){#sell{display:grid;grid-template-columns:1.5fr 1fr;gap:12px;align-items:start}}
 @media print{body>*:not(#modal){display:none!important}#modal{position:static;background:none;padding:0}#modal>div{background:none;padding:0}#modal button{display:none}}
-</style><link rel="stylesheet" href="/nebula/imagen.css?v=2"><script src="/nebula/iconos.js?v=1"></script></head><body class="pos">
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=3"><script src="/nebula/iconos.js?v=1"></script></head><body class="pos">
 <header><button class="alt" id="back" hidden>←</button><img src="/logo.jpg" alt=""><div><b>NEBULA CLUB POS</b><small id="who">Punto de venta</small></div><button class="alt" id="out" hidden>Salir</button></header>
 <main><p id="msg" role="status"></p>
 <section id="login" hidden><div class="card"><h2>🔒 Acceso al punto de venta</h2><form id="loginForm"><input id="pass" type="password" placeholder="Tu clave" required autocomplete="current-password"><p><button>Entrar</button></p></form><p class="muted">Cada empleado entra con su propia clave. El dueño entra primero por <a href="/admin" style="color:#ffd166">/admin</a>.</p></div></section>
@@ -68,25 +68,51 @@ const showSale=async id=>receipt(await api('sale?id='+id));
 // ---- Navegación ----
 const SECTIONS=[['ventas','🛒','VENTAS',['cobrar','ventas']],['mesas','🪑','MESAS Y CUENTAS',['mesas','cobrar']],['pedidos','🧾','PEDIDOS',['pedidos']],['productos','🍺','PRODUCTOS',['productos']],['inventario','📦','INVENTARIO',['inventario']],['caja','💵','CAJA',['caja','retiros']],['compras','🚚','COMPRAS Y GASTOS',['compras']],['reportes','📊','REPORTES',['reportes']],['empleados','👥','EMPLEADOS Y PERMISOS',null]];
 function showLogin(){$('page').hidden=true;$('login').hidden=false;$('back').hidden=$('out').hidden=true;$('who').textContent='Punto de venta'}
-async function go(v){view=v;seen='';msg('');openId=null;if(v!=='ventas')target=null;await render()}
+async function go(v){view=v;seen='';msg('');openId=null;if(v!=='carrito')target=null;await render()}
 async function render(){$('login').hidden=true;$('page').hidden=false;$('back').hidden=view==='home'&&!me.user.admin;$('out').hidden=me.user.admin;$('who').textContent=me.user.name+' · '+me.user.role+(me.cash_open?' · Caja abierta':' · Caja cerrada');
- await ({home,ventas,historial,mesas,pedidos,productos,inventario,caja,compras,reportes,empleados})[view]()}
+ await ({home,ventas,carrito,historial,mesas,pedidos,productos,inventario,caja,compras,reportes,empleados})[view]()}
 const show=(...n)=>$('page').replaceChildren(...n.filter(Boolean));
 async function reload(){me=await api('me');seen='';await render()}
-$('back').onclick=()=>run(async()=>{if(view==='home'){location.href='/admin'}else if(openId){openId=null;seen='';await render()}else await go(view==='historial'?'ventas':'home')});
+$('back').onclick=()=>run(async()=>{if(view==='home'){location.href='/admin'}else if(openId){openId=null;seen='';await render()}else await go(view==='historial'||(view==='carrito'&&!target)?'ventas':view==='carrito'?'mesas':'home')});
 
 async function home(){let allowed=SECTIONS.filter(s=>s[3]?can(...s[3]):me.user.role==='administrador');
  show(!me.cash_open&&can('caja')?card('',el('p',{class:'warn'},'La caja está cerrada: ábrela para poder cobrar.'),btn('Abrir caja',()=>go('caja'),'green')):null,
   el('div',{class:'grid home'},...allowed.map(([id,icon,text],n)=>el('button',{type:'button',class:'tile c'+[2,1,3,5,4,5,3,4,1][n%9],onclick:()=>run(()=>go(id))},icono(el('i',{},icon)),el('span',{},text)))))}
 
-// ---- Ventas ----
-async function ventas(){products=(await api('products')).items.filter(p=>p.active);
+// ---- Ventas: calculadora ----
+const PERIOD={dia:'Hoy',semana:'Esta semana',mes:'Este mes'};
+let amount='',method='',saleKey=newKey(),period='dia',pad=null;
+const clean=e=>e instanceof TypeError?Error('Sin conexión. Toca otra vez REGISTRAR VENTA con el mismo valor: no se registra dos veces.'):e;
+async function voidSale(s,after){let boss=me.user.role==='administrador';
+ if(await form('Anular venta '+s.number+' · '+money(s.total),[{type:'info',label:'La venta deja de sumar y el dinero sale de la caja. Queda en el historial como anulada.'},{k:'reason',label:'Motivo',required:true},...(boss?[]:[{k:'admin_password',label:'Clave del administrador',type:'password',required:true}])],v=>api('void',{...v,sale:s.id}),'Anular')){await after();msg('✅ Venta anulada.')}}
+async function ventas(){method=me.methods[0];
+ let value=el('output',{class:'value'}),note=el('p',{class:'note'}),sold=el('b',{}),count=el('span',{}),recent=el('div',{}),ways=el('div',{class:'ways'}),own=!can('cobrar','reportes','anular');
+ note.setAttribute('role','status');
+ let paint=()=>{value.textContent=money(Number(amount));value.classList.toggle('zero',!amount);save.disabled=!amount;ways.replaceChildren(...me.methods.map(m=>{let b=el('button',{type:'button',className:m===method?'on':'alt',onclick:()=>{method=m;saleKey=newKey();paint()}},m);b.setAttribute('aria-pressed',m===method);return b}))};
+ let say=(t,bad)=>{note.textContent=t;note.className='note'+(bad?' bad':'')};
+ let press=k=>{if(busy)return;if(k==='C')amount='';else if(k==='⌫')amount=amount.slice(0,-1);else if(amount.length<8)amount=(amount+k).replace(/^0+/,'');else say('El valor máximo es $99.999.999.',true);if(k==='C'||amount.length<8)say('');saleKey=newKey();paint()};
+ let day=d=>{sold.textContent=money(d.total);count.textContent=(own?'Mis ventas de hoy: ':'Ventas de hoy: ')+d.count};
+ let load=async()=>{let r=await api('sales?period=dia');day(r);recent.replaceChildren(el('h2',{},'Últimas ventas'),...list(r.items.slice(0,6).map(x=>saleLine(x,load)),'Todavía no hay ventas hoy.'))};
+ let save=el('button',{type:'button',className:'save',onclick:()=>register()},'REGISTRAR VENTA');
+ let register=async()=>{if(busy||!amount)return;busy=true;save.disabled=true;say('Registrando…');try{let r=await api('quick',{key:saleKey,amount:Number(amount),method});amount='';method=me.methods[0];saleKey=newKey();day(r.day);say('✅ Venta '+r.sale.number+' registrada: '+money(r.sale.total)+' · '+when(r.sale.paid_at));load().catch(()=>{})}catch(e){say(clean(e).message,true)}finally{busy=false;if(me)paint()}};
+ pad={press,register};
+ let keys=el('div',{class:'keys'},...['1','2','3','4','5','6','7','8','9','C','0','⌫'].map(k=>{let b=el('button',{type:'button',className:k==='C'||k==='⌫'?'digit wipe':'digit',onclick:()=>press(k)},k);b.setAttribute('aria-label',k==='C'?'Borrar todo':k==='⌫'?'Borrar último número':k);return b}));
+ paint();
+ show(!me.cash_open?card('',el('p',{class:'warn'},can('caja')?'La caja está cerrada. Ábrela una vez y registra todas las ventas del turno.':'La caja está cerrada. Pide que la abran para registrar ventas.'),can('caja')?btn('Abrir caja',async()=>{if(await form('Apertura de caja',[{k:'base',label:'Saldo inicial en efectivo',type:'number',value:0}],v=>api('cash_open',v),'Abrir'))await reload()},'green'):null):null,
+  el('div',{class:'quick'},el('div',{class:'calc'},el('div',{class:'screen'},el('div',{class:'today'},el('div',{},'Vendido hoy ',sold),count),value,note),ways,keys,save),
+   el('div',{},el('div',{class:'row'},btn('📜 Ver ventas',()=>go('historial'),'alt grow'),can('cobrar','mesas')?btn('🍺 Vender con productos',()=>go('carrito'),'alt grow'):null),el('div',{class:'card'},recent))));
+ await load()}
+addEventListener('keydown',e=>{if(view!=='ventas'||!me||!pad||!$('modal').hidden||$('page').hidden||e.ctrlKey||e.metaKey||e.altKey||/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))return;
+ if(/^[0-9]$/.test(e.key))pad.press(e.key);else if(e.key==='Backspace')pad.press('⌫');else if(e.key==='Escape'||e.key==='Delete')pad.press('C');else if(e.key==='Enter'&&!e.repeat&&(e.target===document.body||e.target.closest('.calc')))pad.register();else return;e.preventDefault()});
+
+// ---- Venta con productos (mostrador y mesas) ----
+async function carrito(){products=(await api('products')).items.filter(p=>p.active);
  let search=el('input',{placeholder:'🔎 Buscar producto'}),chips=el('div',{class:'row'}),grid=el('div',{class:'grid'}),side=el('div',{});
  let paintGrid=()=>{let q=search.value.toLowerCase();grid.replaceChildren(...list(products.filter(p=>(!catSel||p.category===catSel)&&p.name.toLowerCase().includes(q)).map(p=>el('button',{type:'button',className:'alt',onclick:()=>{let x=cart.find(c=>c.product===p.id);if(x)x.qty++;else cart.push({product:p.id,qty:1});paintCart()}},p.name,el('small',{},money(p.price)+(p.track?' · quedan '+p.stock:'')))),'No hay productos. Créalos en PRODUCTOS.'))};
  let paintChips=()=>chips.replaceChildren(...['',...new Set(products.map(p=>p.category))].map(c=>el('button',{type:'button',className:c===catSel?'on':'alt',onclick:()=>{catSel=c;paintChips();paintGrid()}},c||'Todo')));
  let mesa=el('input',{placeholder:'Mesa (vacío = mostrador)',value:target?target.mesa:'',disabled:!!target}),disc=el('input',{type:'number',placeholder:'Descuento en pesos',min:0}),key=newKey();
  let paintCart=()=>{key=newKey();let items=cart.map(c=>({...c,p:products.find(p=>p.id===c.product)})).filter(c=>c.p),sum=items.reduce((a,c)=>a+c.qty*c.p.price,0),off=Number(disc.value)||0;
-  let finish=async()=>{cart=[];target=null;me=await api('me');await ventas()};
+  let finish=async()=>{cart=[];target=null;me=await api('me');await carrito()};
   let send=async(action,data)=>{if(!cart.length)throw Error('El carrito está vacío.');let body={key,items:cart,...data};try{return await api(action,body)}catch(e){if(/existencias/.test(e.message)&&can('negativo')&&confirm(e.message+' ¿Registrar de todas formas?'))return api(action,{...body,force:true,key:newKey()});throw e}};
   side.replaceChildren(card(target?'Agregar a mesa '+target.mesa:'Carrito',...list(items.map(c=>line(c.p.name,c.qty+' × '+money(c.p.price)+' = '+money(c.qty*c.p.price),btn('−',()=>{let x=cart.find(y=>y.product===c.product);if(--x.qty<1)cart=cart.filter(y=>y!==x);paintCart()},'alt'),btn('+',()=>{cart.find(y=>y.product===c.product).qty++;paintCart()},'alt'),btn('Quitar',()=>{cart=cart.filter(y=>y.product!==c.product);paintCart()},'red'))),'Toca un producto para agregarlo.'),
    el('div',{class:'total'},'Total '+money(Math.max(0,sum-off))),el('p',{},mesa),!target&&can('descuento')?el('p',{},disc):null,
@@ -96,11 +122,14 @@ async function ventas(){products=(await api('products')).items.filter(p=>p.activ
  paintChips();paintGrid();paintCart();
  show(el('div',{class:'row'},can('cobrar','reportes','anular')?btn('📜 Historial de ventas',()=>go('historial'),'alt'):null),el('div',{id:'sell'},el('div',{},el('p',{},search),chips,el('p',{}),grid),side))}
 
-async function historial(){let r=await api('sales');
- show(card('📜 Historial de ventas',...list(r.items.map(s=>line((s.number?'No. '+s.number:'Sin número')+' · '+money(s.total)+(s.status==='void'?' · ANULADA':''),[when(s.paid_at||s.opened),s.mesa?'Mesa '+s.mesa:'Mostrador',s.closed_by,[...new Set(s.payments.map(p=>p.method))].join(', ')].filter(Boolean).join(' · '),
+const saleLine=(s,after)=>line((s.number?'No. '+s.number:'Sin número')+' · '+money(s.total)+(s.status==='void'?' · ANULADA':''),[when(s.paid_at||s.opened),s.mesa?'Mesa '+s.mesa:'',s.closed_by,[...new Set(s.payments.map(p=>p.method))].join(', '),s.status==='void'?'Motivo: '+s.void_reason+(s.voided_by?' · Autorizó '+s.voided_by:''):''].filter(Boolean).join(' · '),
   btn('Comprobante',()=>receipt(s),'alt'),
-  s.status==='paid'&&can('anular')?btn('Devolver',async()=>{let left=s.items.filter(i=>i.qty>i.returned);if(!left.length)throw Error('Ya se devolvió todo.');if(await form('Devolución',[{k:'item',label:'Producto',type:'select',options:left.map(i=>[i.id,i.name+' (quedan '+(i.qty-i.returned)+')'])},{k:'qty',label:'Cantidad',type:'number',value:1},{k:'method',label:'Devolver dinero por',type:'select',options:me.methods.map(m=>[m,m])},{k:'reason',label:'Motivo',required:true}],v=>api('return',{...v,item:Number(v.item)}),'Devolver')){msg('✅ Devolución registrada.');await historial()}},'alt'):null,
-  s.status==='paid'&&can('anular')?btn('Anular',async()=>{if(await form('Anular venta '+s.number,[{type:'info',label:'Se devuelven los productos al inventario y el dinero sale de la caja.'},{k:'reason',label:'Motivo',required:true}],v=>api('void',{...v,sale:s.id}),'Anular'))await historial()},'red'):null)),'Todavía no hay ventas.')))}
+  s.status==='paid'&&can('anular')&&s.items.some(i=>i.product)?btn('Devolver',async()=>{let left=s.items.filter(i=>i.qty>i.returned);if(!left.length)throw Error('Ya se devolvió todo.');if(await form('Devolución',[{k:'item',label:'Producto',type:'select',options:left.map(i=>[i.id,i.name+' (quedan '+(i.qty-i.returned)+')'])},{k:'qty',label:'Cantidad',type:'number',value:1},{k:'method',label:'Devolver dinero por',type:'select',options:me.methods.map(m=>[m,m])},{k:'reason',label:'Motivo',required:true},...(me.user.role==='administrador'?[]:[{k:'admin_password',label:'Clave del administrador',type:'password',required:true}])],v=>api('return',{...v,item:Number(v.item)}),'Devolver')){await after();msg('✅ Devolución registrada.')}},'alt'):null,
+  s.status==='paid'?btn('Anular',()=>voidSale(s,after),'red'):null);
+async function historial(){let r=await api('sales?period='+period);
+ show(card('📜 Ventas',el('div',{class:'ways'},...Object.entries(PERIOD).map(([k,t])=>{let b=btn(t,async()=>{period=k;await historial()},k===period?'on':'alt');b.setAttribute('aria-pressed',k===period);return b})),
+   el('div',{class:'stats'},stat(r.own?'Total de mis ventas':'Total vendido',money(r.total)),stat('Ventas',String(r.count))),el('p',{class:'muted'},(r.from===r.to?r.to:'Del '+r.from+' al '+r.to)+(r.items.length>=200?' · Se muestran las últimas 200.':''))),
+  card('Historial',...list(r.items.map(s=>saleLine(s,historial)),'No hay ventas en este período.')))}
 
 // ---- Mesas y cuentas ----
 async function mesas(){let r=await api('accounts'),key=JSON.stringify([r,openId]);if(key===seen)return;seen=key;
@@ -112,7 +141,7 @@ async function mesas(){let r=await api('accounts'),key=JSON.stringify([r,openId]
  let accountCard=(a,n)=>card('Cuenta '+(n+1),...list(a.items.map(i=>line(i.qty+' × '+i.name,money(i.price)+' c/u = '+money(i.qty*i.price)+(i.order_id?' · pedido '+i.order_id:''),can('anular')?btn('Retirar',async()=>{if(await form('Retirar '+i.name,[{k:'qty',label:'Cantidad',type:'number',value:i.qty},{k:'reason',label:'Motivo',required:true}],v=>api('remove',{...v,item:i.id}),'Retirar'))await after()},'alt'):null)),'Sin consumos.'),
   el('div',{class:'muted'},'Subtotal '+money(a.subtotal)+(a.discount?' · Descuento '+money(a.discount):'')+(a.paid?' · Pagado '+money(a.paid):'')),el('div',{class:'total'},'Debe '+money(a.balance)),
   el('div',{class:'row'},
-   can('ventas','mesas')?btn('➕ Productos',async()=>{target={id:a.id,mesa:m};cart=[];view='ventas';openId=null;await render()}):null,
+   can('ventas','mesas')?btn('➕ Productos',async()=>{target={id:a.id,mesa:m};cart=[];view='carrito';openId=null;await render()}):null,
    can('cobrar')&&a.balance>0?btn('💵 Cobrar',async()=>{let out;if(await form('Cobrar mesa '+m,[{type:'info',label:'Debe '+money(a.balance)+'. Puedes cobrar una parte.'},{k:'amount',label:'Valor a pagar',type:'number',value:a.balance},{k:'method',label:'Medio de pago',type:'select',options:me.methods.map(x=>[x,x])}],async v=>{out=await api('pay',{...v,sale:a.id})},'Cobrar')){await after();if(out.closed){await showSale(a.id);msg('✅ Cuenta pagada.')}else msg('✅ Pago parcial registrado.')}},'green'):null,
    a.balance>0&&a.items.length?btn('÷ Por personas',async()=>{let n=Number(prompt('¿Entre cuántas personas?','2'));if(n>1)msg('Cada persona paga '+money(Math.ceil(a.balance/n))+'. Cobra cada parte con "Cobrar".')},'alt'):null,
    can('mesas','cobrar')&&a.items.length?btn('✂ Separar productos',async()=>{if(await form('Pasar a otra cuenta',a.items.map(i=>({k:'i'+i.id,label:i.name+' (hay '+i.qty+')',type:'number',value:0})),v=>api('split',{key:v.key,sale:a.id,items:a.items.filter(i=>v['i'+i.id]>0).map(i=>({item:i.id,qty:v['i'+i.id]}))}),'Separar'))await after()},'alt'):null,
@@ -175,7 +204,7 @@ async function reportes(){if(!range.from)range={from:today(),to:today()};let r=a
  let pairs=(title,data,empty)=>card(title,...list(data.map(([k,v])=>line(k+' · '+money(v))),empty));
  show(card('📊 Reportes',el('div',{class:'row'},btn('Hoy',back(0),'alt'),btn('7 días',back(6),'alt'),btn('Este mes',month,'alt')),el('div',{class:'row'},el('div',{class:'grow'},a),el('div',{class:'grow'},b),btn('Ver',async()=>{range={from:a.value,to:b.value};await reportes()})),el('p',{class:'muted'},'Del '+r.from+' al '+r.to)),
   card('Ventas (no son ganancias)',el('div',{class:'stats'},stat('Ventas pagadas',String(r.count)),stat('Ventas brutas',money(r.gross)),stat('Descuentos',money(r.discounts)),stat('Devoluciones',money(r.returns)),stat('Ventas netas',money(r.net)),stat('Por cobrar ahora',money(r.open_balance)))),
-  finance?card('Utilidad estimada',el('div',{class:'stats'},stat('Ventas netas',money(r.net)),stat('− Costo de lo vendido',money(r.cost)),stat('= Ganancia bruta',money(r.gross_profit)),stat('− Gastos operativos',money(r.expenses)),stat('= Utilidad estimada',money(r.profit)),stat('Compras (inventario)',money(r.purchases))),el('p',{class:'muted'},'Estimada con el precio de compra registrado en cada producto.')):null,
+  finance?card('Utilidad estimada',el('div',{class:'stats'},stat('Ventas netas',money(r.net)),stat('− Costo de lo vendido',money(r.cost)),stat('= Ganancia bruta',money(r.gross_profit)),stat('− Gastos operativos',money(r.expenses)),stat('= Utilidad estimada',money(r.profit)),stat('Compras (inventario)',money(r.purchases))),el('p',{class:'muted'},'Estimada con el precio de compra registrado en cada producto.'+(r.free?' Incluye '+money(r.free)+' en ventas por valor, que no tienen costo registrado: la utilidad real es menor.':''))):null,
   pairs('Ventas por día',r.days,'Sin ventas.'),card('Productos más vendidos',...list(r.products.map(p=>line(p.name+' · '+p.qty+' und · '+money(p.sales))),'Sin ventas.')),pairs('Ventas por mesa',r.tables,'Sin ventas.'),pairs('Ventas por empleado (quien cerró)',r.staff,'Sin ventas.'),
   pairs('Dinero recibido por medio de pago',r.methods.map(m=>[m.method,m.total]),'Sin pagos.'),
   card('Inventario',el('div',{class:'stats'},stat('Productos activos',String(r.inventory.products)),finance?stat('Valor al costo',money(r.inventory.value)):null),...list(r.inventory.low.map(p=>line('⚠ '+p.name+' · quedan '+p.stock)),'Nada en nivel bajo.')))}

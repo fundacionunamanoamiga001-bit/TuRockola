@@ -164,6 +164,7 @@ def create_bar(d,init_bar,admin=True):
  return slug
 
 def bar_stats(bar_id):
+ import pos
  db=sqlite3.connect(path(bar_id),timeout=15)
  try:
   local=int(time.time())-18000; day=local-local%86400+18000
@@ -172,6 +173,7 @@ def bar_stats(bar_id):
    except sqlite3.OperationalError: return 0
   return {'clients':one('SELECT COUNT(*) FROM customers'),'credits':one('SELECT SUM(delta) FROM credits'),
    'songs_today':one("SELECT COUNT(*) FROM requests WHERE created>=? AND mesa!='DJ'",day),'songs':one("SELECT COUNT(*) FROM requests WHERE mesa!='DJ'"),
+   'sold':{k:pos.sold(db,pos.span_of(k)) for k in pos.PERIODS},'cash_open':bool(one('SELECT COUNT(*) FROM pos_cash WHERE closed IS NULL')),
    'sales_today':one("SELECT COUNT(*) FROM pos_sales WHERE status='paid' AND paid_at>=?",day),
    'money_today':one("SELECT SUM(p.amount) FROM pos_payments p WHERE p.created>=?",day),
    'last':max(one('SELECT MAX(created) FROM requests'),one('SELECT MAX(created) FROM customers'),one('SELECT MAX(seen) FROM customers'))}
@@ -186,7 +188,7 @@ def overview():
   b.pop('logo'); b['off']=switched_off(b); b['plan_off']=plan_off(b['id']); b['stats']=bar_stats(b['id']); b['admins']=[a for a in admins if a['bar_id']==b['id']]; bars.append(b)
  total=lambda k:sum(b['stats'][k] for b in bars)
  return {'bars':bars,'modules':MODULES,'audit':log,'totals':{'bars':len(bars),'active':sum(b['status']=='active' for b in bars),'suspended':sum(b['status']!='active' for b in bars),
-  'clients':total('clients'),'songs_today':total('songs_today'),'songs':total('songs'),'sales_today':total('sales_today'),'money_today':total('money_today')}}
+  'clients':total('clients'),'songs_today':total('songs_today'),'songs':total('songs'),'sales_today':total('sales_today'),'money_today':total('money_today'),'sold':{k:{x:sum(b['stats']['sold'][k][x] for b in bars) for x in ('count','total')} for k in ('dia','semana','mes')}}}
 
 def end_sessions(bar_id):
  """Al cambiar una clave se cierran las sesiones de administrador de ese bar."""

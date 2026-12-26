@@ -489,6 +489,11 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/super/owner_log':
     who=(args.get('owner') or [''])[0]
     return self.send(200,{'items':owners.history(int(who)) if re.fullmatch(r'\d{1,9}',who) else []})
+   if p=='/api/super/sales':
+    bar=(args.get('bar') or [''])[0]; period=(args.get('period') or ['dia'])[0]
+    bar=multibar.get(int(bar)) if re.fullmatch(r'\d{1,6}',bar) else None
+    if not bar or period not in pos.PERIODS: return self.send(404,{'error':'Bar o período no válido.'})
+    with multibar.use(bar['id']), db() as c: return self.send(200,{'bar':bar['name'],**pos.sales_of(c,period)})
    if p=='/api/super/clients':
     bar=(args.get('bar') or [''])[0]
     bar=multibar.get(int(bar)) if re.fullmatch(r'\d{1,6}',bar) else None

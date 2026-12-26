@@ -42,6 +42,18 @@ a{color:var(--ambar)}a.btn,a.link{color:#fff}
 /* Punto de venta */
 body.pos header{background:#14073a}.grid button{background:var(--nube);border:1px solid #54329f}.grid button:hover{background:#3a1c8c}.grid.home .tile{gap:10px;min-height:120px;font-style:normal}.tile i{font-style:normal}button.on{outline-color:var(--ambar)}
 
+/* Calculadora de ventas */
+.quick{display:grid;gap:14px;max-width:460px;margin:0 auto}@media(min-width:900px){.quick{grid-template-columns:minmax(0,440px) minmax(0,1fr);max-width:none;align-items:start}}
+.calc{display:grid;gap:10px}.screen{background:var(--campo);border:1px solid #6a4cbb;border-radius:16px;padding:12px 16px}
+.today{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;font-size:14px;color:var(--suave)}.today b{color:#fff}
+.value{display:block;text-align:right;font-weight:800;font-size:clamp(40px,12vw,56px);line-height:1.2;letter-spacing:-.02em;color:var(--ambar);font-variant-numeric:tabular-nums;white-space:nowrap}.value.zero{color:#7d68b8}
+.note{margin:0;min-height:20px;font-size:14px;line-height:20px;color:#8ff0cf}.note.bad{color:#ffb3c7}
+.ways{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}.card .ways{margin-bottom:12px}.ways button{flex:1 0 auto;padding:8px 10px;font-size:14px}.ways button.on{outline:0;background:var(--luz);color:#22104f}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.digit{background:var(--nube);border:1px solid #54329f;border-radius:16px;font-size:30px;font-weight:800;min-height:clamp(56px,9.200vh,88px);font-variant-numeric:tabular-nums}.digit:active{background:#6425b8}.digit.wipe{background:#21104f;color:var(--suave)}@media(hover:hover){.digit:hover{background:#3a1c8c}}
+.save{min-height:68px;font-size:20px;font-weight:800;border-radius:16px;background:var(--ambar);color:var(--tinta)}.save:disabled{background:#3b2874;color:#a898d4;cursor:default}
+@media(max-height:500px) and (min-width:640px){.quick{max-width:none;grid-template-columns:1fr}.calc{grid-template-columns:1fr 1fr;grid-template-rows:auto auto 1fr}.keys{grid-column:2;grid-row:1/4;gap:6px}.digit{min-height:56px}.save{align-self:end}}
+
 /* Control Central y portal */
 body.super a.btn{background:#442a8c}body.super header{flex-wrap:wrap}body.super header>span{display:flex;gap:8px;flex-wrap:wrap}
 .tabs{background:#23104f;border-radius:14px;padding:6px;margin-top:8px;scrollbar-width:none}.tabs button[aria-selected=true]{background:var(--luz);color:#22104f}.key{background:var(--campo)}
