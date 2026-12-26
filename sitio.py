@@ -7,7 +7,7 @@ ROOT=Path(__file__).resolve().parent
 # Dominios donde la portada «/» es la página comercial. En los demás, «/» sigue siendo la de los clientes del primer bar.
 HOST=os.environ.get('COMMERCIAL_HOST','').strip().lower()
 HOSTS={h.strip() for h in HOST.split(',') if h.strip()}
-TYPES={'.svg':'image/svg+xml','.webp':'image/webp','.woff':'font/woff','.png':'image/png'}
+TYPES={'.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.webp':'image/webp','.woff':'font/woff','.png':'image/png'}
 KINDS={'demo':'Solicita demostración','contratar':'Quiere contratar'}; LEAD={'nueva':'Nueva','contactada':'Contactada','cliente':'Ya es cliente','descartada':'Descartada'}
 _lock=threading.Lock(); _hits={}
 def setup():

@@ -75,7 +75,7 @@ def render(raw):
  extra=''
  if bar['color1'] and bar['color2']:
   a,b=bar['color1'],bar['color2']
-  extra+='<style>body{background:linear-gradient(180deg,%s66,#0c0818 460px) no-repeat #0c0818!important}button{background:linear-gradient(135deg,%s,%s)}h1{background-image:linear-gradient(90deg,%s,%s)!important}</style>'%(a,a,b,a,b)
+  extra+='<style>:root{--a:%s;--b:%s}</style>'%(a,b)
  off=disabled(bar)
  if off: extra+='<script>window.OFF_MODULES=%s</script>'%json.dumps(off)
  return text.replace('</head>',extra+'</head>',1).encode()
@@ -86,7 +86,7 @@ def logo():
   data=bytes(bar['logo']); return data,'image/png' if data[:4]==b'\x89PNG' else 'image/jpeg'
  if bar['id']==1: return None
  letter=html.escape(bar['name'][:1].upper())
- return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" rx="36" fill="%s"/><text x="100" y="138" font-family="sans-serif" font-size="110" font-weight="700" text-anchor="middle" fill="#fff">%s</text></svg>'%(bar['color1'] or '#7c3aed',letter)).encode(),'image/svg+xml'
+ return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="%s"/><text x="100" y="138" font-family="sans-serif" font-size="110" font-weight="700" text-anchor="middle" fill="#fff">%s</text></svg>'%(bar['color1'] or '#8b3df0',letter)).encode(),'image/svg+xml'
 
 # ---------- claves ----------
 def hash_password(password,salt=None):

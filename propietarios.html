@@ -33,7 +33,7 @@ ol{margin:12px 0 0;padding:12px 0 0 22px;border-top:1px solid #3d3159}li{padding
 .tile em{position:absolute;top:8px;right:8px;font-style:normal;font-size:13px;background:#ffd166;color:#1b1300;border-radius:20px;padding:1px 9px}
 .notice{border-color:#ffd166}.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
 details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}summary::after{content:'›';margin-left:8px;color:#ffd166;font-size:22px}details[open] summary::after{transform:rotate(90deg)}details form{margin:8px 0 14px;max-width:420px}
-</style></head><body><main><p id="msg" role="status"></p>
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=1"><script src="/nebula/iconos.js?v=1"></script></head><body><main><p id="msg" role="status"></p>
 
 <div class="gate" id="gate" hidden>
  <div class="brand"><a href="/nebula-club"><img src="/nebula/logo-claro.svg" alt="NEBULA CLUB" class="mark"></a><span></span><h1 id="gateTitle">Portal para propietarios</h1></div>
@@ -83,7 +83,7 @@ function paint(){let b=data.bar,s=data.summary,base='/bar/'+b.slug;
  if(t){let list=el('ol');list.append(...t.top.map(x=>el('li','',x.title+' ('+x.times+')')));g.push(group('Estadísticas',[[num(t.week),'canciones en 7 días'],[num(t.total),'canciones en total'],[num(t.used),'créditos consumidos']],t.top.length&&list))}
  $('groups').replaceChildren(...g);
  $('access').hidden=!b.active;let wait=s.messages?s.messages.services+s.messages.orders:0;
- $('tiles').replaceChildren(...(data.modules.length?data.modules.map(x=>{let [icon,to]=TILES[x.key],on=x.state==='on',a=el(on?'a':'div','btn tile'+(on?'':' closed'));if(on){a.href=base+'/'+to;if(x.key==='tv'){a.target='_blank';a.rel='noopener'}}a.append(el('i','',icon),el('span','',x.key==='mensajes'?'Mensajes y pedidos':x.name));if(!on)a.append(el('small','','No habilitado en tu bar'));if(x.key==='mensajes'&&wait)a.append(el('em','',wait));return a}):[el('p','muted','Tu cuenta todavía no tiene secciones asignadas. Pídelas al administrador de NEBULA CLUB.')]));
+ $('tiles').replaceChildren(...(data.modules.length?data.modules.map(x=>{let [icon,to]=TILES[x.key],on=x.state==='on',a=el(on?'a':'div','btn tile'+(on?'':' closed'));if(on){a.href=base+'/'+to;if(x.key==='tv'){a.target='_blank';a.rel='noopener'}}a.append(icono(el('i','',icon)),el('span','',x.key==='mensajes'?'Mensajes y pedidos':x.name));if(!on)a.append(el('small','','No habilitado en tu bar'));if(x.key==='mensajes'&&wait)a.append(el('em','',wait));return a}):[el('p','muted','Tu cuenta todavía no tiene secciones asignadas. Pídelas al administrador de NEBULA CLUB.')]));
  $('account').textContent='Usuario: '+data.owner.username+(m?' · Correo: '+m+(data.verified?' (verificado)':' (sin verificar)'):' · Sin correo')}
 const day=t=>new Date(t*1000).toLocaleDateString('es-CO',{timeZone:'America/Bogota',dateStyle:'long'});
 function paintPlan(){let s=data.subscription,P=data.plans,k=s.state;$('planName').textContent=s.exempt?'Cortesía':s.plan||'Sin plan';$('planState').textContent=s.state_name;$('planState').className='state'+({vencida:' off',suspendida:' off',pendiente:' wait',sin_plan:' wait'}[k]||'');

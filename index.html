@@ -38,7 +38,7 @@ form{display:grid;gap:10px}.card{background:#1c1630e6;border:1px solid #3d3159;b
 .clientRow{display:block;width:100%;text-align:left;background:#261e40;border-radius:14px;padding:12px;margin:8px 0;color:#fff;font:inherit;overflow-wrap:anywhere}.clientRow small{display:block;color:#bdb2d6;font-weight:400}#clientCard .acts button{min-height:52px;flex:1 1 140px}
 [hidden]{display:none!important}
 .wideTile{grid-column:1/-1}
-</style></head><body>
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=1"><script src="/nebula/iconos.js?v=1"></script></head><body>
 <header><button class="alt" id="back" hidden>← Menú</button><img class="logo" src="/logo.jpg" alt="Logo Nebula Club Bar"><div class="brand"><h1>NEBULA CLUB BAR</h1><p id="room"></p></div></header>
 <main><p id="msg" role="status"></p>
 
@@ -128,7 +128,7 @@ function btn(t,fn,cls='alt'){let b=el('button',cls,t);b.type='button';b.onclick=
 function item(title,sub,thumb){let d=el('div','item');if(thumb){let i=el('img');i.src=thumb;i.alt='';d.append(i)}let n=el('div','name',title);if(sub)n.append(el('small','',sub));d.append(n);return d}
 function fill(box,nodes,empty){$(box).replaceChildren(...nodes);if(!nodes.length)$(box).append(el('p','muted',empty))}
 const HIDE={songs:['PEDIR CANCIONES'],games:['JUGAR','Juegos y concursos'],parques:['Parqués'],solos:['SOLOS Y SOLAS','Solos y solas'],services:['PEDIR SERVICIOS'],pos:['POS – PUNTO DE VENTA']};
-function tile(icon,text,color,fn){let b=btn('',fn,'tile '+color);b.append(el('i','',icon),el('span','',text));b.hidden=(window.OFF_MODULES||[]).some(m=>(HIDE[m]||[]).includes(text));return b}
+function tile(icon,text,color,fn){let b=btn('',fn,'tile '+color);b.append(icono(el('i','',icon)),el('span','',text));b.hidden=(window.OFF_MODULES||[]).some(m=>(HIDE[m]||[]).includes(text));return b}
 const when=t=>new Date(t*1000).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'});
 const label=x=>({'canción':'Canción','devolución':'Devolución','bienvenida':'Créditos de bienvenida','administrador':x.delta>0?'Créditos entregados':'Créditos retirados'})[x.reason]||x.reason;
 const who=x=>(x.name||'Sin nombre')+' · +'+x.phone;

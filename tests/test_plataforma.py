@@ -44,7 +44,7 @@ def setUpModule():
  global DATA,ENV,BASE,LOG,FAKE,SU
  DATA=tempfile.mkdtemp(); p=port(); f=port(); BASE='http://127.0.0.1:%d'%p; LOG=open(os.path.join(DATA,'log'),'w')
  FAKE=http.server.ThreadingHTTPServer(('127.0.0.1',f),Fake); threading.Thread(target=FAKE.serve_forever,daemon=True).start()
- ENV={**os.environ,'PYTHONDONTWRITEBYTECODE':'1','DB_PATH':DATA+'/rockola.db','PORT':str(p),'ADMIN_PASSWORD':'admin-prueba-1','SUPERADMIN_PASSWORD':'super-prueba-123','YOUTUBE_API_KEY':'','COOKIE_SECURE':'0','WELCOME_CREDITS':'0','PUBLIC_URL':'https://prueba.example','COMMERCIAL_HOST':'nebula.example',
+ ENV={**os.environ,'PYTHONDONTWRITEBYTECODE':'1','DB_PATH':DATA+'/rockola.db','PORT':str(p),'ADMIN_PASSWORD':'admin-prueba-1','SUPERADMIN_PASSWORD':'super-prueba-123','YOUTUBE_API_KEY':os.environ.get('YT_PRUEBA',''),'COOKIE_SECURE':'0','WELCOME_CREDITS':'0','PUBLIC_URL':'https://prueba.example','COMMERCIAL_HOST':'nebula.example',
   'WOMPI_PUBLIC_KEY':'pub_test_x','WOMPI_PRIVATE_KEY':'prv_test_x','WOMPI_INTEGRITY_SECRET':INTEGRITY,'WOMPI_EVENTS_SECRET':EVENTS,'WOMPI_API_URL':'http://127.0.0.1:%d'%f,'BREVO_API_KEY':'','MAIL_FROM':'','MAIL_API_URL':'http://127.0.0.1:%d/mail'%f}
  start(); SU=Person(); assert SU('/api/super/login',{'username':'superadmin','password':'super-prueba-123'})[0]==200
 def tearDownModule(): stop(); FAKE.shutdown(); LOG.close(); shutil.rmtree(DATA,ignore_errors=True)
@@ -195,6 +195,12 @@ class T(unittest.TestCase):
   for f in ('../app.py','..%2fapp.py','app.py','x.svg'): self.assertEqual(Person()('/nebula/'+f,raw=True)[0],404,f)
  def test_20b_manuales(self):
   self.assertIn('Preparar el bar',self.ok(Person()('/manual'))); code,page=Person()('/super/manual'); self.assertEqual(code,401); self.assertIn('href="/super"',page); self.assertNotIn('Incorporar un bar',page); self.assertIn('<svg',Person()('/favicon.ico')[1]); self.assertIn('Incorporar un bar',self.ok(SU('/super/manual')))
+ def test_20c_imagen(self):
+  for page in ('/','/tv','/pos','/parques','/propietarios','/super'): self.assertIn('/nebula/imagen.css',self.ok(Person()(page)),page)
+  for f,kind in (('imagen.css','text/css'),('iconos.js','text/javascript')):
+   p=Person(); self.ok(p('/nebula/'+f+'?v=1')); self.assertIn(kind,p.headers['Content-Type'])
+  p=Person(); bar=next(b for b in state()['bars'] if b['color1']) if any(b.get('color1') for b in state()['bars']) else None
+  if bar: self.assertIn(':root{--a:'+bar['color1'],self.ok(p('/bar/'+bar['slug'])))
  def test_21_solicitudes(self):
   lead={'kind':'contratar','name':'Ana <b>Ruiz</b>','bar':'La Esquina','phone':'300 123 4567','plan':'PREMIUM','consent':True}; url='/api/sitio/solicitud'
   self.ok(Person()(url,lead),503)   # sin responsable identificado no se reciben datos

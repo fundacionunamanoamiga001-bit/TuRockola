@@ -1,0 +1,59 @@
+/* Imagen de NEBULA CLUB para todas las pantallas. Cada bar cambia --a y --b con sus colores. */
+@font-face{font-family:Montserrat;src:url(/nebula/montserrat.woff) format("woff");font-weight:100 900;font-display:swap}
+:root{--a:#8b3df0;--b:#d62f92;--noche:#1b0b45;--nube:#2f1575;--panel:#26115f;--linea:#47298f;--campo:#12062f;--luz:#f4edff;--suave:#c9bbeb;--ambar:#ffc857;--tinta:#2a1500}
+body{background:#1b0b45;background:radial-gradient(90% 420px at 85% -60px,var(--a) 0,transparent 100%) no-repeat,var(--noche);color:var(--luz);font-family:Montserrat,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+h1,.word{background:none;color:#fff;font-weight:800;letter-spacing:-.02em}
+h2{font-weight:800;letter-spacing:-.01em}
+.muted,header p,header small,.name small,.item small,.row small,.song small,.admin-link,.nums div,label{color:var(--suave)}
+.card,#modal>div{background:var(--panel);border-color:var(--linea)}
+.item,.pay,ol,div.song{border-color:var(--linea)}
+button,.btn,.link{font-weight:700;border-radius:12px;background:linear-gradient(135deg,var(--a),var(--b))}
+button.alt,.btn.alt,a.btn.alt,.link,.chips button,.tabs button{background:#442a8c}
+button.red{background:#b0204f}button.green{background:#04784f}
+button.link{background:none;color:var(--ambar)}
+input,select,textarea{background:var(--campo);border-color:#6a4cbb;border-radius:12px;color:#fff}
+input::placeholder,textarea::placeholder{color:#a898d4;opacity:1}
+:focus-visible{outline:3px solid var(--ambar);outline-offset:2px}
+.big:not(button),.total,.stats b,.nums b{color:var(--ambar);font-variant-numeric:tabular-nums}
+.stats div{background:#341a7c}.bubble,.cards .song,.clientRow,body:not(.pos):not(.tv) .row{background:#341a7c}.clientsBtn{background:#4a28a6;border-color:var(--ambar)}.clientRow small{color:var(--suave)}.bubble.mine{background:#6425b8}
+body:not(.super) .badge{background:var(--ambar);color:var(--tinta)}
+#msg{background:var(--ambar);color:var(--tinta)}
+a{color:var(--ambar)}a.btn,a.link{color:#fff}
+
+/* Clientes y administrador */
+.hero{box-shadow:0 18px 50px #0a022899}.logo,header img{box-shadow:none}
+.tile{color:#fff}.tile i{display:grid;place-items:center;width:52px;height:52px;border-radius:14px;font-size:28px;background:linear-gradient(140deg,var(--x,#a23cf0),var(--y,#6a22c4))}
+.tile i svg{width:28px;height:28px;display:block}
+.tile,.tile.c1,.tile.c2,.tile.c3,.tile.c4,.tile.c5,.tile.c6{background:var(--nube);border:1px solid #54329f;border-radius:16px;box-shadow:none;line-height:1.25}
+.tile:hover{background:#3a1c8c}.tile:active{background:#4a28a6}
+.c1{--x:#9a5cff;--y:#6a2bd9}.c2{--x:#ff5fb8;--y:#c0267f}.c3{--x:#ff9a4d;--y:#d9480f}.c4{--x:#6ea2ff;--y:#2f5fe0}.c5{--x:#2fc9a5;--y:#0b7f73}.c6{--x:#8d7cc4;--y:#5a4794}
+.tile.closed{background:#21104f;border-color:#35206f;color:#a898d4}.tile.closed i{background:#3b2874;opacity:.8}
+.main-menu .tile{flex-direction:row;justify-content:flex-start;gap:16px;min-height:88px;padding:14px 18px;font-size:18px;text-align:left}
+.main-menu .tile i{width:60px;height:60px}.main-menu .tile i svg{width:32px;height:32px}
+.main-menu .tile::after{content:'';width:10px;height:10px;margin-left:auto;border:solid var(--suave);border-width:3px 3px 0 0;transform:rotate(45deg);flex:none}
+.small .tile{min-height:104px}.small .tile i{width:44px;height:44px;font-size:24px}
+.wideTile{grid-column:1/-1}
+#welcomeMenu .tile{background:var(--ambar);color:var(--tinta);border-color:var(--ambar)}#welcomeMenu .tile i{background:var(--tinta);color:var(--ambar)}#welcomeMenu .tile::after{border-color:var(--tinta)}
+.ownerBtn{background:none;border:2px solid #6a4cbb;color:var(--luz);border-radius:14px}
+#nowRow{border-color:transparent;background:linear-gradient(120deg,var(--a),var(--b));box-shadow:none}
+
+.huge{width:100%}.five button{background:var(--nube);border:1px solid #54329f}.five button:hover{background:#3a1c8c}
+
+/* Punto de venta */
+body.pos header{background:#14073a}.grid button{background:var(--nube);border:1px solid #54329f}.grid button:hover{background:#3a1c8c}.grid.home .tile{gap:10px;min-height:120px;font-style:normal}.tile i{font-style:normal}button.on{outline-color:var(--ambar)}
+
+/* Control Central y portal */
+body.super a.btn{background:#442a8c}body.super header{flex-wrap:wrap}body.super header>span{display:flex;gap:8px;flex-wrap:wrap}
+.tabs{background:#23104f;border-radius:14px;padding:6px;margin-top:8px;scrollbar-width:none}.tabs button[aria-selected=true]{background:var(--luz);color:#22104f}.key{background:var(--campo)}
+
+/* Televisión: los colores van también escritos para televisores antiguos */
+body.tv{background:#0d0526;background-image:none}
+body.tv .full{background:#1b0b45;background:radial-gradient(70% 70% at 50% 30%,var(--a) 0,#2f1575 45%,#1b0b45 100%)}
+body.tv .brandlogo{box-shadow:0 3vmin 9vmin #0a0228cc}
+body.tv button{background:#ffc857;color:#2a1500;font-weight:700}
+body.tv #bar{background:#14073a}body.tv #bar button{background:#2f1575;color:#fff}
+body.tv #side{background:#1b0b45;border-left:0}
+body.tv #nowBox{background:#8b3df0;background:linear-gradient(120deg,var(--a),var(--b));border-bottom:0}
+body.tv #nowBox small{color:#fff}body.tv #side h2,body.tv .row .n,body.tv .empty,body.tv #promo,body.tv #wait .promo{color:#ffc857}
+body.tv #side h2{font-weight:800}body.tv .row{background:none;border-color:#3a2080}body.tv .row span,body.tv #next{color:#c9bbeb}
+body.tv .eq i,body.tv .eq i:nth-child(n){background:#fff}
