@@ -1,7 +1,7 @@
 """TuRockola POS. Dinero en pesos enteros. Todo permiso, precio, existencia y saldo se valida aquí.
 Los créditos musicales son aparte: nunca mueven la caja."""
 import base64, datetime, hashlib, hmac, json, os, re, secrets, sqlite3, time
-import multibar, productos
+import multibar, music, productos
 
 PERMS={'ventas':'Registrar consumos y ventas','cobrar':'Cobrar','pedidos':'Gestionar pedidos','mesas':'Mesas y cuentas',
  'productos':'Productos y precios','inventario':'Inventario','caja':'Abrir y cerrar caja','retiros':'Retiros de caja',
@@ -515,6 +515,8 @@ def read(c,user,what,q):
  if what=='catalog':
   need(user,'productos','inventario','ventas','cobrar','mesas','pedidos'); mine={r['code']:r['id'] for r in c.execute("SELECT id,code FROM pos_products WHERE code!=''")}
   return {'items':[{**p,'mine':p['code'] in mine} for p in productos.listing()]}
+ if what=='music':   # la misma fila que ven los clientes y el administrador; solo para mirar
+  return {'autodj':music.on(c,'autodj'),'auto':music.radio.info(c),'paused':setting(c,'paused')=='1','queue':[{k:x[k] for k in ('id','title','artist','thumb','mesa','kind','name','asked_by','status','position','genre')} for x in music.fila(c)]}
  if what=='accounts':
   need(user,'mesas','ventas','cobrar')
   mesas=[r['mesa'] for r in c.execute("SELECT DISTINCT mesa FROM customers WHERE mesa!='' UNION SELECT DISTINCT mesa FROM pos_sales WHERE status='open' AND mesa!=''")]

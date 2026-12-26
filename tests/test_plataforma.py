@@ -14,6 +14,9 @@ class Fake(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
   if DOWN[0]: return self.out(503,{})
   u=urllib.parse.urlparse(self.path)
+  if u.path=='/yt/videos':   # YouTube simulado: cualquier video existe y dura 200 segundos
+   return self.out(200,{'items':[{'id':v,'snippet':{'title':'Tema '+v,'channelTitle':'Artista '+v[:3],'thumbnails':{}},'status':{'embeddable':True,'privacyStatus':'public','uploadStatus':'processed'},'contentDetails':{'duration':'PT3M20S'}} for v in urllib.parse.parse_qs(u.query)['id'][0].split(',')]})
+  if u.path=='/yt/search': return self.out(200,{'items':[]})
   if u.path=='/transactions': ref=urllib.parse.parse_qs(u.query)['reference'][0]; return self.out(200,{'data':[t for t in TX.values() if t['reference']==ref]})
   t=TX.get(u.path.rsplit('/',1)[1]); self.out(200 if t else 404,{'data':t} if t else {'error':{}})
  def do_POST(self):
@@ -68,7 +71,7 @@ def setUpModule():
  DATA=tempfile.mkdtemp(); p=port(); f=port(); BASE='http://127.0.0.1:%d'%p; LOG=open(os.path.join(DATA,'log'),'w')
  FAKE=http.server.ThreadingHTTPServer(('127.0.0.1',f),Fake); threading.Thread(target=FAKE.serve_forever,daemon=True).start()
  ENV={**os.environ,'PYTHONDONTWRITEBYTECODE':'1','DB_PATH':DATA+'/rockola.db','PORT':str(p),'ADMIN_PASSWORD':'admin-prueba-1','SUPERADMIN_PASSWORD':'super-prueba-123','YOUTUBE_API_KEY':os.environ.get('YT_PRUEBA',''),'COOKIE_SECURE':'0','WELCOME_CREDITS':'0','PUBLIC_URL':'https://prueba.example','COMMERCIAL_HOST':'nebula.example',
-  'NEQUI_CLIENT_ID':'cliente','NEQUI_CLIENT_SECRET':'secreto-nequi','NEQUI_API_KEY':'llave','NEQUI_COMMERCE_CODE':'NIT_1','NEQUI_WEBHOOK_SECRET':HOOK,'NEQUI_ENV':'produccion','NEQUI_API_URL':'http://127.0.0.1:%d/nequi'%f,'NEQUI_AUTH_URL':'http://127.0.0.1:%d/nequi/oauth2/token'%f,'WOMPI_PUBLIC_KEY':'pub_test_x','WOMPI_PRIVATE_KEY':'prv_test_x','WOMPI_INTEGRITY_SECRET':INTEGRITY,'WOMPI_EVENTS_SECRET':EVENTS,'WOMPI_API_URL':'http://127.0.0.1:%d'%f,'BREVO_API_KEY':'','MAIL_FROM':'','MAIL_API_URL':'http://127.0.0.1:%d/mail'%f}
+  'YOUTUBE_API_URL':'http://127.0.0.1:%d/yt'%f,'NEQUI_CLIENT_ID':'cliente','NEQUI_CLIENT_SECRET':'secreto-nequi','NEQUI_API_KEY':'llave','NEQUI_COMMERCE_CODE':'NIT_1','NEQUI_WEBHOOK_SECRET':HOOK,'NEQUI_ENV':'produccion','NEQUI_API_URL':'http://127.0.0.1:%d/nequi'%f,'NEQUI_AUTH_URL':'http://127.0.0.1:%d/nequi/oauth2/token'%f,'WOMPI_PUBLIC_KEY':'pub_test_x','WOMPI_PRIVATE_KEY':'prv_test_x','WOMPI_INTEGRITY_SECRET':INTEGRITY,'WOMPI_EVENTS_SECRET':EVENTS,'WOMPI_API_URL':'http://127.0.0.1:%d'%f,'BREVO_API_KEY':'','MAIL_FROM':'','MAIL_API_URL':'http://127.0.0.1:%d/mail'%f}
  start(); SU=Person(); assert SU('/api/super/login',{'username':'superadmin','password':'super-prueba-123'})[0]==200
 def tearDownModule(): stop(); FAKE.shutdown(); LOG.close(); shutil.rmtree(DATA,ignore_errors=True)
 def platform(): c=sqlite3.connect(DATA+'/plataforma.db',timeout=10); c.row_factory=sqlite3.Row; return c
@@ -517,13 +520,13 @@ class T(unittest.TestCase):
  def test_20e_secciones_dentro_del_panel(self):
   for page,own in (('/pos',1),('/parques',1),('/propietarios',1),('/super',1),('/bar/nebula/pos',1),('/admin',0),('/',0),('/tv',0),('/nebula-club',0),('/api/state',0)):
    p=Person(); self.ok(p(page)); self.assertEqual(p.headers['X-Frame-Options'],'SAMEORIGIN' if own else 'DENY',page); self.assertIn("frame-ancestors 'self'" if own else "frame-ancestors 'none'",p.headers['Content-Security-Policy'],page)
- def test_20f_reproducir_ahora(self):
+ def test_20f_poner_de_primera(self):
   A=Person(); self.ok(A('/api/login',{'password':'admin-prueba-1'})); c=sqlite3.connect(DATA+'/rockola.db',timeout=10)
   def put(video,phone,status): return c.execute("INSERT INTO requests(video,title,thumb,mesa,status,created,seconds,started,artist,phone) VALUES(?,?,'','4',?,1,200,1,'',?)",(video,video,status,phone)).lastrowid
   with c: a=put('aaaaaaaaaaa','3001112233','playing'); b=put('bbbbbbbbbbb','3001112244','queued'); d=put('ddddddddddd',None,'queued'); c.execute("UPDATE settings SET value=? WHERE key='current'",(str(a),)); c.execute("UPDATE settings SET value='1' WHERE key='paused'")
   st=lambda i:c.execute('SELECT status FROM requests WHERE id=?',(i,)).fetchone()[0]
-  self.ok(A('/api/control',{'action':'play','id':d})); s=self.ok(A('/api/state')); self.assertEqual((s['current'],s['paused']),(str(d),False)); self.assertEqual((st(a),st(b),st(d)),('queued','queued','playing'))
-  self.assertEqual([x['id'] for x in s['requests']][:3],[d,a,b])   # la del cliente que se cortó sigue de primera
+  self.ok(A('/api/control',{'action':'play','id':d})); s=self.ok(A('/api/state')); self.assertEqual((s['current'],s['paused']),(str(a),True)); self.assertEqual((st(a),st(b),st(d)),('playing','queued','queued'))   # no corta lo que suena
+  self.assertEqual([x['id'] for x in s['requests']][:3],[a,d,b])   # pasa a ser la primera de la fila
   self.assertIn(Person()('/api/control',{'action':'play','id':b})[0],(401,403)); self.assertEqual(st(b),'queued')
   # Quién está dando sonido
   self.assertEqual(s['sound'],''); self.ok(A('/api/state?equipo=eaaaaaaa&suena=1')); self.assertEqual(self.ok(A('/api/state?equipo=eaaaaaaa&suena=1'))['sound'],''); self.assertEqual(self.ok(A('/api/state?equipo=ebbbbbbb'))['sound'],'equipo')
@@ -610,6 +613,60 @@ class T(unittest.TestCase):
   self.ok(SU(X+'seller_password',{'seller':ia,'password':'temporal-nueva'})); self.ok(a(V+'state'),401); self.assertTrue(self.ok(enter('ana','temporal-nueva')(V+'state'))['must_change'])
   log=[x['action'] for x in self.ok(SU(X+'seller?id=%d'%ia))['log']]
   for w in ('Registró pago de comisiones','Aprobó afiliación','Cambió el estado','Comisión generada'): self.assertIn(w,log)
+ def test_20i_fila_y_prioridades(self):
+  stop(); start({'YOUTUBE_API_KEY':'clave-simulada'})
+  try: self.fila()
+  finally: stop(); start()
+ def fila(self):
+  bars=[]
+  for n in (6,7):
+   r=self.ok(SU('/api/super/onboard',{'name':'Bar Fila %d'%n,'plan':T.P['premium']['id'],'owner_name':'Dueño %d'%n})); o=Person(); self.ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-dueno-%d'%n,'invite':True})); self.ok(o('/api/owner/login',{'login':r['username'],'password':'clave-dueno-%d'%n})); bars.append((o,'/bar/'+r['slug'],DATA+'/bares/%d/rockola.db'%r['bar']))
+  (A,B,F),(A2,B2,F2)=bars; c=sqlite3.connect(F,timeout=10); c.row_factory=sqlite3.Row
+  def client(b,phone,name,mesa):
+   p=Person(); self.ok(p(b+'/api/access',{'phone':phone,'name':name,'mesa':mesa})); return p
+  ana=client(B,'3005550001','Ana Ruiz','4'); leo=client(B,'3005550002','Leo Gil','9'); otro=client(B2,'3005550003','Eva Paz','4')
+  for who,b,ph in ((A,B,'3005550001'),(A,B,'3005550002'),(A2,B2,'3005550003')): self.ok(who(b+'/api/credits',{'phone':ph,'amount':20}))
+  vid=lambda n:('v%010d'%n); ask=lambda p,n,b=B:p(b+'/api/request',{'video':vid(n)}); adm=lambda n,mode='priority':A(B+'/api/admin/play',{'video':vid(n),'mode':mode})
+  S=lambda p=A,b=B:self.ok(p(b+'/api/state')); now=lambda:next((x['video'] for x in S()['requests'] if x['status']=='playing'),None); line=lambda p=A,b=B:[x['video'] for x in S(p,b)['requests'] if x['status']=='queued']; V=lambda *n:[vid(x) for x in n]
+  end=lambda:self.ok(A(B+'/api/control',{'action':'finish','id':int(S()['current'])})); started=lambda:c.execute("SELECT id,started FROM requests WHERE status='playing'").fetchall()
+  # Automática con tres canciones: suena sola cuando no hay solicitudes.
+  for n in (1,2,3): self.ok(A(B+'/api/admin/playlist',{'video':vid(n)}))
+  self.ok(A(B+'/api/settings',{'autodj':True})); self.ok(Person()(B+'/api/tv/state')); self.assertIn(now(),V(1,2,3)); self.assertEqual(S()['requests'][0]['kind'],'AUTOMÁTICA'); was=[tuple(x) for x in started()]
+  # El administrador pide con el automático sonando: a la fila, en todos los modos, sin cortar ni reiniciar.
+  r=self.ok(adm(10)); self.assertEqual((r['playing'],r['position']),(False,1)); self.ok(adm(11)); self.ok(adm(12,'replace')); self.assertEqual(line(),V(10,11,12)); self.assertEqual([tuple(x) for x in started()],was)
+  # Los clientes van antes aunque pidan después; entre ellos, por orden de llegada.
+  self.assertEqual(self.ok(ask(ana,20))['position'],1); self.assertEqual(self.ok(ask(leo,21))['position'],2); self.assertEqual(self.ok(ask(ana,22))['position'],3); self.assertEqual(line(),V(20,21,22,10,11,12))
+  self.assertEqual(self.ok(adm(13,'next'))['position'],4); self.assertEqual(line(),V(20,21,22,13,10,11,12))
+  # Sin repetidas: ni la del cliente, ni la propia, ni la que suena.
+  for x in (20,10): self.assertEqual(adm(x)[0],409)
+  self.assertIn('mesa 4',adm(20)[1]['error']); self.assertEqual(adm(20,'next')[0],409); self.assertEqual(ask(leo,20)[0],409); self.assertEqual(self.ok(adm(11,'next'))['position'],4); self.assertEqual(line(),V(20,21,22,11,13,10,12)); self.assertEqual(ask(leo,int(now()[1:]))[0],409)
+  # Un cliente pide una que el administrador tenía: queda solo la del cliente, antes que las del administrador, y se cobra una vez.
+  before=self.ok(leo(B+'/api/state'))['me']['credits']; self.assertEqual(self.ok(ask(leo,12))['position'],4); self.assertEqual(line(),V(20,21,22,12,11,13,10)); self.assertEqual(before-self.ok(leo(B+'/api/state'))['me']['credits'],S()['cost'])
+  # Subir, bajar o poner de primera no salta la prioridad ni corta la canción.
+  idof=lambda n:next(x['id'] for x in S()['requests'] if x['video']==vid(n)); go=lambda a,n:A(B+'/api/control',{'action':a,'id':idof(n)})
+  for act,n in (('up',11),('play',10),('down',12)): go(act,n)
+  self.assertEqual(line(),V(20,21,22,12,10,11,13)); self.ok(go('play',21)); self.assertEqual(line(),V(21,20,22,12,10,11,13)); self.assertEqual([tuple(x) for x in started()],was)
+  # Todos ven la misma fila: administrador, clientes, TV y empleados del POS. Los nombres solo los ve el personal.
+  tv=self.ok(Person()(B+'/api/tv/state')); want=line(); self.assertEqual(line(ana),want); self.assertEqual(line(Person()),want); self.assertEqual([x['id'] for x in tv['queue']],[x['id'] for x in S()['requests'][1:]])
+  P=self.ok(A(B+'/api/admin/music')); self.assertEqual([(x['kind'],x['name']) for x in P['queue'][1:]],[('CLIENTE','Leo Gil'),('CLIENTE','Ana Ruiz'),('CLIENTE','Ana Ruiz'),('CLIENTE','Leo Gil')]+[('ADMINISTRADOR',None)]*3); self.assertEqual(P['queue'][5]['asked_by'],'Dueño 6'); self.assertTrue(P['autodj'])
+  self.ok(A(B+'/api/pos/user',{'name':'Tomás','username':'tomas','role':'mesero','password':'mesero-2026'})); w=Person(); self.ok(w(B+'/api/pos/login',{'username':'tomas','password':'mesero-2026'})); m=self.ok(w(B+'/api/pos/music')); self.assertEqual([x['id'] for x in m['queue']],[x['id'] for x in P['queue']]); self.assertNotIn('phone',json.dumps(m)); self.assertEqual(Person()(B+'/api/pos/music')[0],401)
+  for p in (S(ana),tv): self.assertNotIn('Ruiz',json.dumps(p['requests'] if 'requests' in p else p['queue'])); self.assertNotIn('Dueño',json.dumps(p.get('requests') or p['queue']))
+  # El otro bar tiene su propia fila.
+  self.assertEqual(line(A2,B2),[]); self.ok(ask(otro,20,B2)); self.ok(Person()(B2+'/api/tv/state')); self.assertEqual([x['video'] for x in S(A2,B2)['requests']],V(20)); self.assertEqual(line(),want); self.assertNotEqual(A2(B+'/api/admin/play',{'video':vid(40),'mode':'priority'})[0],200)
+  # Se cierran todas, en orden, y vuelve la automática. Un cliente que llega a mitad pasa antes que el administrador.
+  heard=[]
+  for i in range(5): end(); heard.append(now())
+  self.assertEqual(heard,V(21,20,22,12,10)); self.ok(ask(ana,23)); self.assertEqual(line(),V(23,11,13)); end(); self.assertEqual(now(),vid(23)); end(); self.assertEqual(now(),vid(11)); end(); end(); self.assertIn(now(),V(1,2,3)); self.assertEqual(line(),[])
+  # El mismo final avisado por dos equipos a la vez avanza una sola vez.
+  self.ok(ask(ana,24)); self.ok(ask(ana,25)); cur=int(S()['current']); ts=[threading.Thread(target=lambda:A(B+'/api/control',{'action':'finish','id':cur})) for _ in range(6)]; [x.start() for x in ts]; [x.join() for x in ts]; self.assertEqual((now(),line()),(vid(24),V(25)))
+  # Muchos pidiendo a la vez la misma canción: una sola en la fila.
+  got=[]; ts=[threading.Thread(target=lambda p=p:got.append(p())) for p in [lambda:adm(30),lambda:ask(leo,30),lambda:adm(30),lambda:ask(ana,30),lambda:adm(30,'next')]]; [x.start() for x in ts]; [x.join() for x in ts]; self.assertEqual(line().count(vid(30)),1); self.assertEqual(next(x['kind'] for x in S()['requests'] if x['video']==vid(30)),'CLIENTE')
+  # Automática en pausa: al terminar la fila queda en silencio, y una del administrador arranca de una vez.
+  self.ok(A(B+'/api/settings',{'autodj':False}))
+  while line(): end()
+  end(); self.assertIsNone(now()); r=self.ok(adm(50)); self.assertTrue(r['playing']); self.assertEqual(now(),vid(50))
+  # Reiniciar conserva la fila y lo que suena.
+  self.ok(adm(51)); self.ok(ask(ana,52)); before=[(x['id'],x['status']) for x in S()['requests']]; stop(); start({'YOUTUBE_API_KEY':'clave-simulada'}); self.assertEqual([(x['id'],x['status']) for x in S()['requests']],before); self.assertEqual(line(),V(52,51)); c.close()
  def test_21_solicitudes(self):
   lead={'kind':'contratar','name':'Ana <b>Ruiz</b>','bar':'La Esquina','phone':'300 123 4567','plan':'PREMIUM','consent':True}; url='/api/sitio/solicitud'
   self.ok(Person()(url,lead),503)   # sin responsable identificado no se reciben datos

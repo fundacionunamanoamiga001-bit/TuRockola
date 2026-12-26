@@ -89,12 +89,12 @@ const place=m=>!m?'Mostrador':/^barra \d+$/.test(m)?'Barra '+m.slice(6):'Mesa '+
 const showSale=async id=>receipt(await api('sale?id='+id));
 
 // ---- Navegación ----
-const SECTIONS=[['ventas','🛒','VENTAS',['cobrar','ventas']],['mesas','🪑','MESAS Y CUENTAS',['mesas','cobrar','ventas']],['pedidos','🧾','PEDIDOS',['pedidos']],['productos','🍺','PRODUCTOS',['productos']],['inventario','📦','INVENTARIO',['inventario']],['caja','💵','CAJA',['caja','retiros']],['compras','🚚','COMPRAS Y GASTOS',['compras']],['reportes','📊','REPORTES',['reportes']],['empleados','👥','EMPLEADOS Y PERMISOS',null]];
+const SECTIONS=[['ventas','🛒','VENTAS',['cobrar','ventas']],['mesas','🪑','MESAS Y CUENTAS',['mesas','cobrar','ventas']],['pedidos','🧾','PEDIDOS',['pedidos']],['productos','🍺','PRODUCTOS',['productos']],['inventario','📦','INVENTARIO',['inventario']],['caja','💵','CAJA',['caja','retiros']],['compras','🚚','COMPRAS Y GASTOS',['compras']],['reportes','📊','REPORTES',['reportes']],['musica','🎵','FILA MUSICAL',['ventas','cobrar','pedidos','mesas','caja','retiros','productos','inventario','compras','reportes']],['empleados','👥','EMPLEADOS Y PERMISOS',null]];
 function showLogin(){$('page').hidden=true;$('login').hidden=false;$('back').hidden=$('out').hidden=true;$('who').textContent='Punto de venta'}
 async function openPlace(m){view='mesas';openId=m;seen='';msg('');kind=m[0]==='#'?'pendiente':/^barra /.test(m)?'barra':kind==='otra'?'otra':'mesa';await render();scrollTo(0,0)}
 async function go(v){view=v;seen='';msg('');openId=null;if(v!=='historial')where='';moveOf=0;loadDraft(null);await render()}
 async function render(){Atras.ajustar();if(view!=='ventas'){drawCart=()=>{};pad=null}$('login').hidden=true;$('page').hidden=false;$('back').hidden=view==='home'&&!me.user.admin;$('out').hidden=me.user.admin;$('who').textContent=me.user.name+' · '+me.user.role+(me.cash_open?' · Caja abierta':' · Caja cerrada');
- await ({home,ventas,historial,mesas,pedidos,productos,inventario,caja,compras,reportes,empleados})[view]()}
+ await ({home,ventas,historial,mesas,pedidos,productos,inventario,caja,compras,reportes,empleados,musica})[view]()}
 const show=(...n)=>$('page').replaceChildren(...n.filter(Boolean));
 async function reload(){me=await api('me');seen='';await render()}
 const goBack=()=>run(async()=>{if(view==='home'){Atras.salir('/admin')}else if(view==='ventas'&&target)await(target.order?go('pedidos'):openPlace(target.mesa||'#'+target.id));else if(view==='historial'&&where&&!/^(mesas|barras)$/.test(where))await openPlace(where);else if(openId){openId=null;seen='';await render()}else await go(view==='historial'?'ventas':'home')});
@@ -478,6 +478,11 @@ async function compras(){let r=await api('bills'),items=(await api('products')).
 
 // ---- Reportes ----
 const today=()=>new Date(Date.now()-18000000).toISOString().slice(0,10);
+// La misma fila que ven los clientes, la TV y el administrador. Aquí solo se mira.
+async function musica(){let r=await api('music'),key=JSON.stringify(r);if(key===seen)return;seen=key;
+ let now=r.queue.find(x=>x.status==='playing'),next=r.queue.filter(x=>x.status==='queued'),who=x=>x.kind==='CLIENTE'?['🙋 CLIENTE','Mesa '+x.mesa,x.name].filter(Boolean).join(' · '):x.kind==='ADMINISTRADOR'?'👑 ADMINISTRADOR'+(x.asked_by&&x.asked_by!=='Administrador'?' · '+x.asked_by:''):'🎧 AUTOMÁTICA'+(x.genre?' · '+x.genre:'');
+ show(card('🔊 Sonando ahora',now?line((r.paused?'⏸ ':'')+now.title,who(now)):el('p',{class:'muted'},'No hay música sonando.')),
+  card('🎵 Próximas canciones · '+next.length,...list(next.map(x=>line(x.position+'. '+x.title,who(x))),'No hay solicitudes pendientes.'),r.autodj?el('p',{class:'muted'},'🎧 Cuando no haya solicitudes sigue la música automática'+(r.auto.genre?' ('+r.auto.genre+')':'')+'.'):null))}
 async function reportes(){if(!range.from)range={from:today(),to:today()};let r=await api('report?from='+range.from+'&to='+range.to),finance=r.profit!==undefined;
  let back=n=>async()=>{range={from:new Date(Date.now()-18000000-n*86400000).toISOString().slice(0,10),to:today()};await reportes()};
  let month=async()=>{range={from:today().slice(0,8)+'01',to:today()};await reportes()};
@@ -503,6 +508,6 @@ async function empleados(){let r=await api('users'),after=async()=>{me=await api
 $('loginForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('login',{username:$('user').value,password:$('pass').value});$('pass').value='';msg('');await start()})};
 $('out').onclick=()=>run(async()=>{await api('logout',{});me=null;drafts=null;showLogin()});
 async function start(){try{me=await api('me')}catch(e){showLogin();return}view=location.hash==='#productos'&&can('productos')?'productos':location.hash==='#empleados'&&me.user.role==='administrador'?'empleados':'home';await render()}
-setInterval(()=>{if(me&&$('modal').hidden&&['mesas','pedidos','caja'].includes(view)&&!document.hidden)run(async()=>{await ({mesas,pedidos,caja})[view]()})},4000);
+setInterval(()=>{if(me&&$('modal').hidden&&['mesas','pedidos','caja','musica'].includes(view)&&!document.hidden)run(async()=>{await ({mesas,pedidos,caja,musica})[view]()})},4000);
 run(start);
 </script></body></html>

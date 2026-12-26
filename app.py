@@ -106,7 +106,6 @@ def play(c,rid,actor='sistema'):
  r=c.execute('SELECT mesa,priority FROM requests WHERE id=?',(rid,)).fetchone()
  if r['mesa']=='DJ': actor='DJ automático'
  elif r['mesa']=='Barra': actor='Administrador'
- elif r['priority']: actor='Prioridad del administrador'
  music.log(c,rid,'reproducida',actor)
 def stop(c,status,action,actor='Administrador'):
  # Retira la canción actual (saltada o eliminada) y continúa con la siguiente.
@@ -116,7 +115,7 @@ def stop(c,status,action,actor='Administrador'):
  nextsong(c)
 def video_info(video):
  q=urllib.parse.urlencode({'part':'snippet,status,contentDetails','id':video,'key':KEY})
- with urllib.request.urlopen('https://www.googleapis.com/youtube/v3/videos?'+q,timeout=12) as r: items=json.load(r).get('items',[])
+ with urllib.request.urlopen(catalog.API+'/videos?'+q,timeout=12) as r: items=json.load(r).get('items',[])
  if not items or not items[0]['status'].get('embeddable'): return None
  x=items[0]['snippet']; m=re.fullmatch(r'P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?',items[0].get('contentDetails',{}).get('duration','') or 'PT0S')
  d,h,mi,sec=(int(v or 0) for v in m.groups()) if m else (0,0,0,0)
@@ -159,7 +158,7 @@ def orders(c,where='',*a):
  return data
 def yt(q):
  p=urllib.parse.urlencode({'part':'snippet','type':'video','videoEmbeddable':'true','videoSyndicated':'true','maxResults':15,'q':q,'key':KEY})
- with urllib.request.urlopen('https://www.googleapis.com/youtube/v3/search?'+p,timeout=12) as r: data=json.load(r)
+ with urllib.request.urlopen(catalog.API+'/search?'+p,timeout=12) as r: data=json.load(r)
  return [{'video':x['id']['videoId'],'title':x['snippet']['title'],'thumb':x['snippet']['thumbnails'].get('medium',{}).get('url','')} for x in data.get('items',[]) if 'videoId' in x.get('id',{})]
 # Equipos que están dando sonido en cada bar: {bar: {equipo: última señal}}. Solo en memoria.
 sound_on={}
@@ -172,36 +171,23 @@ def sound_where(me=''):
  now=time.time(); seen=sound_on.get(multibar.current_id(),{})
  for name in [n for n,t in list(seen.items()) if now-t>8]: seen.pop(name,None)
  return 'tv' if 'tv' in seen else 'equipo' if any(n!=me for n in list(seen)) else ''
-def play_now(c,rid):
- # Suena de una vez. La solicitud de un cliente que se corta no se pierde: vuelve a ser la primera de los clientes.
- cur=c.execute('SELECT * FROM requests WHERE id=?',(setting(c,'current') or 0,)).fetchone()
- if cur:
-  if cur['phone']:
-   c.execute("UPDATE requests SET status='queued',started=0 WHERE id=?",(cur['id'],)); music.first(c,cur['id'])
-   music.log(c,cur['id'],'devuelta a la cola','Administrador')
-  else:
-   c.execute("UPDATE requests SET status='skipped' WHERE id=?",(cur['id'],)); music.log(c,cur['id'],'saltada','Administrador')
- play(c,rid)
-def admin_song(c,video,info,mode):
+def admin_song(c,video,info,mode,by='Administrador'):
+ """La solicitud del administrador entra a la fila, después de las de clientes. Nunca corta lo que suena.
+ mode: 'next' la pone de primera entre las del administrador; 'priority' (o 'replace', de páginas abiertas antes del cambio) la deja al final."""
  c.execute('BEGIN IMMEDIATE')
  cur=c.execute('SELECT * FROM requests WHERE id=?',(setting(c,'current') or 0,)).fetchone()
- if cur and cur['video']==video and mode=='replace':
-  if not sound_where('?'): c.execute('UPDATE requests SET started=? WHERE id=?',(int(time.time()),cur['id']))
-  setval(c,'paused','0'); return 200,{'ok':True,'playing':True}
  if cur and cur['video']==video: return 409,{'error':'Esa canción ya está sonando.'}
- # Si un cliente ya la pidió, se adelanta su solicitud en lugar de duplicarla.
- row=c.execute("SELECT id,priority FROM requests WHERE video=? AND status='queued' AND mesa!='DJ' ORDER BY "+music.ORDER,(video,)).fetchone()
- if row and row['priority'] and mode=='priority': return 409,{'error':'Esa canción ya está en prioridad.'}
+ row=c.execute("SELECT id,mesa FROM requests WHERE video=? AND status='queued' AND mesa!='DJ' ORDER BY "+music.ORDER,(video,)).fetchone()
+ if row and (row['mesa']!='Barra' or mode!='next'):
+  return 409,{'error':'Esa canción ya está en la fila, en el puesto %d: %s.'%(music.place(c,row['id']),'la pediste tú' if row['mesa']=='Barra' else 'la pidió la mesa '+row['mesa'])}
  if row: rid=row['id']
- else: rid=c.execute("INSERT INTO requests(video,title,thumb,mesa,status,created,seconds,artist) VALUES(?,?,?,'Barra','queued',?,?,?)",(video,info['title'],info['thumb'],int(time.time()),info['seconds'],info['artist'])).lastrowid
- c.execute('UPDATE requests SET priority=1,pos=NULL WHERE id=?',(rid,))
- # Dentro de la prioridad: "agregar" va al final y "reproducir ahora" o "reemplazar" van de primeras.
- edge='MAX(COALESCE(pos,id)),0)+1' if mode=='priority' else 'MIN(COALESCE(pos,id)),0)-1'
- c.execute("UPDATE requests SET pos=(SELECT COALESCE("+edge+" FROM requests WHERE status='queued' AND priority=1 AND id!=?) WHERE id=?",(rid,rid))
- music.log(c,rid,{'next':'elegida para sonar','priority':'agregada a prioridad','replace':'reemplazó la actual'}[mode],'Administrador')
- if mode=='replace': play_now(c,rid)
- elif not cur: nextsong(c)
- return 200,{'ok':True,'playing':setting(c,'current')==str(rid)}
+ else:
+  if c.execute("SELECT COUNT(*) FROM requests WHERE mesa='Barra' AND status='queued'").fetchone()[0]>=100: return 429,{'error':'Ya tienes 100 canciones en la fila.'}
+  rid=c.execute("INSERT INTO requests(video,title,thumb,mesa,status,created,seconds,artist,priority,asked_by) VALUES(?,?,?,'Barra','queued',?,?,?,1,?)",(video,info['title'],info['thumb'],int(time.time()),info['seconds'],info['artist'],by[:60])).lastrowid
+ if mode=='next': music.first(c,rid)
+ music.log(c,rid,'puesta de primera del administrador' if mode=='next' else 'agregada a la fila',by)
+ if not cur: nextsong(c)
+ return 200,{'ok':True,'playing':setting(c,'current')==str(rid),'position':music.place(c,rid)}
 tv_slots=threading.Semaphore(100)
 def tv_state():
  # Solo reproducción y mesa de cada solicitud: nada de nombres, celulares, créditos ni claves.
@@ -209,7 +195,7 @@ def tv_state():
   c.execute('BEGIN IMMEDIATE')
   if not setting(c,'current'): nextsong(c)
   cur=c.execute("SELECT id,video,title,artist,thumb,mesa,genre,dedication FROM requests WHERE id=? AND status='playing'",(setting(c,'current') or 0,)).fetchone()
-  queue=rows(c,"SELECT id,title,artist,thumb,mesa,priority FROM requests WHERE status='queued' ORDER BY "+music.ORDER) if music.on(c,'show_next') else None
+  queue=music.marked(rows(c,"SELECT id,title,artist,thumb,mesa FROM requests WHERE status='queued' ORDER BY "+music.ORDER)) if music.on(c,'show_next') else None
   return {'room':setting(c,'room'),'paused':setting(c,'paused')=='1','current':clean(cur),'next':queue[0]['title'] if queue else None,'queue':queue,'auto':radio.info(c),'promos':[r['text'] for r in c.execute('SELECT text FROM promos ORDER BY id')],'contest':party.contest(c,public=True),'ranking':party.ranking(c)[:3] if party.flags(c)['on'] else []}
 def kick():
  # Si todo estaba en silencio, arranca apenas hay música lista.
@@ -699,7 +685,7 @@ class Handler(BaseHTTPRequestHandler):
      clientes.touch(c,d['phone'])
      u=c.execute('SELECT name,blocked,mesa,off FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
      me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'invites':c.execute("SELECT COUNT(*) FROM pq_invites i JOIN pq_rooms r ON r.id=i.room WHERE i.phone=? AND r.status='waiting'",(d['phone'],)).fetchone()[0],'off':clientes.off(u['off']),'credits':balance(c,d['phone']) if ok else None}
-    queue=rows(c,"SELECT id,video,title,artist,thumb,mesa,genre,status,priority FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER)
+    queue=music.marked(rows(c,"SELECT id,video,title,artist,thumb,mesa,genre,status FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER))
     data={'parques':parques.enabled(c),'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
      me=args.get('equipo',[''])[0]
@@ -859,7 +845,7 @@ class Handler(BaseHTTPRequestHandler):
    try: info=video_info(video)
    except Exception as e: return self.send(502,{'error':youtube_error(e)})
    if not info: return self.send(400,{'error':'Video no disponible para insertar.'})
-   with db() as c: result=admin_song(c,video,info,mode)
+   with db() as c: result=admin_song(c,video,info,mode,'Administrador' if self.admin_session() else self.owner()['name'])
    return self.send(*result)
   if p=='/api/admin/genre':
    if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
@@ -981,9 +967,10 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c:
     c.execute('BEGIN IMMEDIATE')
     if c.execute('SELECT 1 FROM blocked WHERE video=?',(video,)).fetchone(): return self.send(403,{'error':'Video bloqueado por el administrador.'})
-    if c.execute("SELECT 1 FROM requests WHERE video=? AND mesa!='DJ' AND status IN ('pending','queued','playing')",(video,)).fetchone(): return self.send(409,{'error':'Esta canción ya está solicitada.'})
+    if c.execute("SELECT 1 FROM requests WHERE video=? AND status='playing'",(video,)).fetchone(): return self.send(409,{'error':'Esta canción está sonando ahora.'})
+    if c.execute("SELECT 1 FROM requests WHERE video=? AND mesa NOT IN ('DJ','Barra') AND status IN ('pending','queued')",(video,)).fetchone(): return self.send(409,{'error':'Esta canción ya está solicitada.'})
     if c.execute("SELECT count(*) FROM requests WHERE mesa=? AND status IN ('pending','queued','playing')",(mesa,)).fetchone()[0]>=3: return self.send(429,{'error':'Máximo tres solicitudes activas por mesa.'})
-    if c.execute("SELECT count(*) FROM requests WHERE mesa!='DJ' AND status IN ('pending','queued','playing')").fetchone()[0]>=100: return self.send(429,{'error':'La fila está llena.'})
+    if c.execute("SELECT count(*) FROM requests WHERE mesa NOT IN ('DJ','Barra') AND status IN ('pending','queued','playing')").fetchone()[0]>=100: return self.send(429,{'error':'La fila está llena.'})
     status='queued'
     # Se vuelve a validar dentro de la transacción para no gastar el mismo crédito dos veces.
     dev=self.device(c)
@@ -995,6 +982,9 @@ class Handler(BaseHTTPRequestHandler):
     name=c.execute('SELECT name FROM customers WHERE phone=?',(dev['phone'],)).fetchone()['name']
     music.log(c,rid,'solicitada',name or '+'+dev['phone'])
     if cost: movement(c,dev['phone'],-cost,'canción',rid)
+    # Si el administrador ya la tenía en la fila, queda solo la del cliente, que va antes: no suena dos veces.
+    for x in c.execute("SELECT id FROM requests WHERE video=? AND mesa='Barra' AND status='queued'",(video,)).fetchall():
+     c.execute("UPDATE requests SET status='rejected' WHERE id=?",(x['id'],)); music.log(c,x['id'],'unida a la solicitud de un cliente','sistema')
    with db() as c:
     queue=[r['id'] for r in c.execute("SELECT id FROM requests WHERE status='queued' ORDER BY "+music.ORDER)]
    return self.send(200,{'ok':True,'status':status,'position':queue.index(rid)+1 if rid in queue else 0})
@@ -1096,7 +1086,9 @@ class Handler(BaseHTTPRequestHandler):
     elif action=='undedicate' and r: c.execute("UPDATE requests SET dedication='' WHERE id=?",(rid,)); music.log(c,rid,'sin dedicatoria','Administrador')
     elif action=='pause': setval(c,'paused','0' if setting(c,'paused')=='1' else '1'); music.log(c,cur or 0,'pausada' if setting(c,'paused')=='1' else 'reanudada','Administrador')
     elif action=='play' and r and r['status']=='queued':
-     music.log(c,rid,'adelantada','Administrador'); play_now(c,rid)
+     # Pasa a ser la primera de su grupo. No corta lo que suena; si no hay nada sonando, arranca la fila.
+     music.first(c,rid); music.log(c,rid,'adelantada','Administrador')
+     if not cur: nextsong(c)
     elif action in ('up','down') and r and r['status']=='queued':
      if music.move(c,rid,-1 if action=='up' else 1): music.log(c,rid,'subida un puesto' if action=='up' else 'bajada un puesto','Administrador')
     elif action=='start' and not cur: nextsong(c)

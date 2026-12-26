@@ -1,5 +1,6 @@
 """Catálogo de canciones populares: solicitudes reales, destacadas del administrador y YouTube."""
-import json, re, threading, time, urllib.parse, urllib.request
+import os, json, re, threading, time, urllib.parse, urllib.request
+API=os.environ.get('YOUTUBE_API_URL','https://www.googleapis.com/youtube/v3')   # solo cambia en las pruebas
 
 TTL=86400          # cada categoría se consulta a YouTube máximo una vez al día (cuota)
 RETRY=900
@@ -24,7 +25,7 @@ def seconds(iso):
  return d*86400+h*3600+mi*60+s
 
 def api(path,params):
- with urllib.request.urlopen('https://www.googleapis.com/youtube/v3/'+path+'?'+urllib.parse.urlencode(params),timeout=12) as r: return json.load(r)
+ with urllib.request.urlopen(API+'/'+path+'?'+urllib.parse.urlencode(params),timeout=12) as r: return json.load(r)
 
 def youtube(kind,query,key,artist):
  """Solo devuelve videos que se pueden insertar, con duración de canción (no mezclas ni cortos)."""

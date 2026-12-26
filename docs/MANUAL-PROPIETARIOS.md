@@ -18,7 +18,7 @@ Si el enlace venció, pide uno nuevo a NEBULA CLUB.
 
 ## Durante la noche
 - **Clientes y créditos:** busca al cliente, entrega o retira créditos y bloquéalo si hace falta.
-- **Música:** mira la cola, salta, adelanta o elimina canciones y elige el género para cuando nadie pida.
+- **Música:** todo lo que se pide entra a la fila. Primero suenan las de los clientes, después las tuyas y, si no hay más, la música automática. Nada corta la canción que está sonando; para quitarla usa **SALTAR**. **PONER DE PRIMERA** adelanta una canción dentro de su grupo. Si un cliente pide una que ya tenías en la fila, queda solo la de él. Los empleados ven la misma fila en **FILA MUSICAL** del punto de venta.
 - **Mensajes y pedidos:** atiende llamados, cuentas y pedidos de las mesas.
 - **Juegos:** abre o cierra juegos, configura la ruleta y revisa premios.
 - **Solos y Solas:** está apagado hasta que lo actives. Es solo para mayores de 18 años y debes moderarlo.
