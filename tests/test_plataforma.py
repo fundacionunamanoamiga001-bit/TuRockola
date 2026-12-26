@@ -151,6 +151,60 @@ class T(unittest.TestCase):
   # Sin caja abierta no se registra.
   box=self.ok(a(pa+'cash'))['open']; self.ok(a(pa+'cash_close',{'counted':box['expected']})); self.assertEqual(c(pa+'quick',{'amount':5000})[0],409); self.ok(a(pa+'cash_open',{'base':0}))
   db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%A['id']); self.assertEqual(db.execute('SELECT COUNT(*) FROM pos_items WHERE product=0').fetchone()[0],4); db.close()
+ def test_05c_mesas_y_barras(self):
+  A,B=T.bars[2],T.bars[3]; a,b=A['owner'],B['owner']; pa,pb=A['base']+'/api/pos/',B['base']+'/api/pos/'
+  acc=lambda who=a,p=pa: self.ok(who(p+'accounts')); at=lambda k: next(x for x in acc()['places'] if x['key']==k); of=lambda k: [x for x in acc()['accounts'] if x['mesa']==k and (x['items'] or x['paid'])]
+  # Cada bar nace con 20 mesas y 10 barras, también el primero.
+  for who,p in ((a,pa),(b,pb)):
+   P=acc(who,p)['places']; self.assertEqual([x['name'] for x in P if x['kind']=='mesa'],['Mesa %d'%i for i in range(1,21)]); self.assertEqual([x['name'] for x in P if x['kind']=='barra'],['Barra %d'%i for i in range(1,11)])
+  self.assertEqual({x['state'] for x in acc()['places']},{'libre'})
+  c=Person(); m=Person(); self.ok(c(pa+'login',{'password':'caja-2026'})); self.ok(m(pa+'login',{'password':'mesero-2026'}))
+  day=self.ok(a(pa+'sales?period=dia'))['total']
+  # Cargar desde la calculadora, con y sin concepto.
+  r=self.ok(m(pa+'charge',{'place':'5','amount':25000,'concept':'Media de ron','key':'z1'})); self.assertEqual((r['place'],r['balance']),('Mesa 5',25000))
+  self.assertEqual(self.ok(m(pa+'charge',{'place':'5','amount':25000,'concept':'Media de ron','key':'z1'}))['balance'],25000)   # repetir no duplica
+  self.assertEqual(self.ok(c(pa+'charge',{'place':'Mesa 05','amount':10000}))['balance'],35000); self.assertEqual(self.ok(c(pa+'charge',{'place':'barra3','amount':8000}))['place'],'Barra 3')
+  for bad in ({'place':'21','amount':5000},{'place':'barra 11','amount':5000},{'place':'','amount':5000}): self.assertEqual(c(pa+'charge',bad)[0],404,bad)
+  for bad in (0,-1,'5000',1.5,None): self.assertEqual(c(pa+'charge',{'place':'5','amount':bad})[0],400,bad)
+  x=of('5')[0]; self.assertEqual([(i['name'],i['price'],i['actor']) for i in x['items']],[('Media de ron',25000,'Memo Mesero'),('Venta por valor',10000,'Caro Caja')]); self.assertTrue(all(abs(i['created']-time.time())<30 for i in x['items'])); self.assertEqual((x['place'],x['balance']),('Mesa 5',35000))
+  self.assertEqual((at('5')['state'],at('5')['balance'],at('barra 3')['state'],at('barra 3')['balance'],at('6')['state']),('ocupada',35000,'ocupada',8000,'libre'))
+  self.assertEqual(self.ok(a(pa+'sales?period=dia'))['total'],day)   # lo que está en cuentas no es venta hasta cobrarlo
+  # Por cobrar: marcado por el personal, y vuelve a ocupada si se agrega algo.
+  self.ok(m(pa+'bill_ask',{'sale':x['id'],'on':True})); self.assertEqual(at('5')['state'],'cobrar'); self.ok(m(pa+'charge',{'place':'5','amount':5000})); self.assertEqual(at('5')['state'],'ocupada')
+  # Corregir y eliminar exigen autorización.
+  item=of('5')[0]['items'][2]['id']; f={'item':item,'amount':6000,'reason':'valor errado'}
+  self.assertEqual(m(pa+'fix',f)[0],403); self.assertEqual(m(pa+'fix',{**f,'admin_password':'mesero-2026'})[0],403); self.ok(m(pa+'fix',{**f,'concept':'Agua','admin_password':'jefa-2026'})); self.assertEqual(at('5')['balance'],41000)
+  self.assertEqual(m(pa+'remove',{'item':item,'reason':'no lo pidieron'})[0],403); self.ok(m(pa+'remove',{'item':item,'reason':'no lo pidieron','admin_password':'jefa-2026'})); self.assertEqual(at('5')['balance'],35000)
+  self.assertEqual(m(pa+'void',{'sale':x['id'],'reason':'se fueron'})[0],403)
+  # Trasladar la cuenta: mesa a mesa, mesa a barra y con destino ocupado.
+  self.assertEqual(self.ok(m(pa+'move',{'sale':x['id'],'to':'8'}))['place'],'Mesa 8'); self.assertEqual((at('5')['state'],at('8')['balance']),('libre',35000))
+  self.assertEqual(m(pa+'move',{'sale':x['id'],'to':'barra 3'})[0],409); self.assertEqual(m(pa+'move',{'sale':x['id'],'to':'8'})[0],400); self.assertEqual(m(pa+'move',{'sale':x['id'],'to':'99'})[0],404)
+  bar=of('barra 3')[0]['id']; self.ok(m(pa+'move',{'sale':bar,'to':'barra 7'})); self.assertEqual((at('barra 3')['state'],at('barra 7')['balance']),('libre',8000))
+  # Pasar solo unos consumos de una barra a otra.
+  self.ok(m(pa+'charge',{'place':'barra 7','amount':3000,'concept':'Gaseosa'})); it=of('barra 7')[0]; self.ok(m(pa+'split',{'sale':it['id'],'to':'barra 9','items':[{'item':it['items'][1]['id'],'qty':1}]}))
+  self.assertEqual((at('barra 7')['balance'],at('barra 9')['balance'],of('barra 9')[0]['items'][0]['name']),(8000,3000,'Gaseosa'))
+  # Unificar, conservando lo pagado y el descuento.
+  self.ok(c(pa+'pay',{'sale':it['id'],'method':'Efectivo','amount':2000})); self.assertEqual((at('barra 7')['state'],at('barra 7')['balance']),('cobrar',6000)); self.ok(a(pa+'discount',{'sale':x['id'],'value':5000}))
+  self.ok(m(pa+'move',{'sale':it['id'],'to':'8','merge':True})); u=of('8')[0]; self.assertEqual((u['subtotal'],u['discount'],u['paid'],u['balance'],len(u['items'])),(43000,5000,2000,36000,3)); self.assertEqual(at('barra 7')['state'],'libre')
+  self.ok(m(pa+'merge',{'sale':of('barra 9')[0]['id'],'into':u['id']})); self.assertEqual(at('8')['balance'],39000); self.assertEqual(m(pa+'merge',{'sale':it['id'],'into':u['id']})[0],409); self.assertEqual(a(pa+'void',{'sale':it['id'],'reason':'ya unida'})[0],409)
+  # Cobrar: registra pago, hora y empleado, cierra y deja libre.
+  self.assertEqual(m(pa+'pay',{'sale':u['id'],'method':'Efectivo','amount':39000})[0],403); self.assertEqual(c(pa+'pay',{'sale':u['id'],'method':'Efectivo','amount':39001})[0],400)
+  self.assertTrue(self.ok(c(pa+'pay',{'sale':u['id'],'method':'Tarjeta','amount':39000}))['closed']); self.assertEqual((at('8')['state'],of('8')),('libre',[]))
+  done=self.ok(c(pa+'sales?period=dia&place=8')); self.assertEqual((done['total'],done['count'],done['items'][0]['closed_by'],done['items'][0]['place']),(41000,1,'Caro Caja','Mesa 8')); self.assertLess(abs(done['items'][0]['paid_at']-time.time()),30)
+  self.assertEqual(self.ok(c(pa+'sales?period=dia&place=barras'))['count'],0); self.assertEqual(self.ok(a(pa+'sales?period=dia'))['total'],day+41000)
+  # El cliente pide la cuenta: la mesa queda por cobrar y al pagar la solicitud se atiende.
+  k=A['client']; self.ok(m(pa+'charge',{'place':'2','amount':12000})); self.assertEqual(at('2')['clients'],1); self.ok(k(A['base']+'/api/service',{'kind':'cuenta'})); self.assertEqual(at('2')['state'],'cobrar')
+  self.ok(c(pa+'pay',{'sale':of('2')[0]['id'],'method':'Efectivo','amount':12000})); self.assertEqual(at('2')['state'],'libre')
+  db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%A['id']); self.assertEqual(db.execute("SELECT status FROM services WHERE kind='cuenta' ORDER BY id DESC").fetchone()[0],'served'); self.assertEqual(db.execute("SELECT COUNT(*) FROM pos_items i LEFT JOIN pos_sales s ON s.id=i.sale WHERE s.id IS NULL").fetchone()[0],0); db.close()
+  # El otro bar sigue vacío y nadie cruza.
+  self.assertEqual({x['state'] for x in acc(b,pb)['places']},{'libre'}); self.ok(m(pa+'charge',{'place':'20','amount':7000})); s20=of('20')[0]['id']
+  for act,d in (('charge',{'place':'1','amount':5000}),('move',{'sale':s20,'to':'1'}),('merge',{'sale':s20,'into':s20}),('fix',{'item':1,'amount':1,'reason':'xxx'}),('bill_ask',{'sale':s20,'on':True})):
+   self.assertEqual(c(pb+act,d)[0],401,act); self.assertNotEqual(b(pa+act,d)[0],200,act)
+  self.assertEqual(c(pb+'accounts')[0],401); self.assertEqual(at('20')['balance'],7000); self.assertEqual({x['state'] for x in acc(b,pb)['places']},{'libre'})
+  # Supervisión central.
+  st={q['id']:q['stats']['open'] for q in state()['bars']}; self.assertEqual((st[A['id']],st[B['id']]),({'count':1,'total':7000},{'count':0,'total':0}))
+  self.assertEqual([(x['name'],x['balance']) for x in self.ok(SU('/api/super/sales?bar=%d&period=dia'%A['id']))['open']],[('Mesa 20',7000)])
+  self.ok(a(pa+'void',{'sale':s20,'reason':'prueba terminada'})); self.assertEqual(at('20')['state'],'libre')
  def test_06_mensajes_y_tiempo_real_separados(self):
   # Solo el Premium tiene Solos y Solas; se da otro bar Premium para comprobar que los mensajes no cruzan.
   r=self.ok(SU('/api/super/onboard',{'name':'Bar Cuatro','plan':T.P['premium']['id'],'owner_name':'Dueño 4'})); o=Person(); self.ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-dueno-4','invite':True})); self.ok(o('/api/owner/login',{'login':r['username'],'password':'clave-dueno-4'}))

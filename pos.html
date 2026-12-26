@@ -18,7 +18,7 @@ input,select{background:#140f22;color:#fff;width:100%;min-width:0}input[type=che
 #modal label{display:block;margin:8px 0 4px;font-size:14px}.receipt{background:#fff;color:#000;border-radius:8px;padding:14px;font:14px monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(min-width:850px){#sell{display:grid;grid-template-columns:1.5fr 1fr;gap:12px;align-items:start}}
 @media print{body>*:not(#modal){display:none!important}#modal{position:static;background:none;padding:0}#modal>div{background:none;padding:0}#modal button{display:none}}
-</style><link rel="stylesheet" href="/nebula/imagen.css?v=3"><script src="/nebula/iconos.js?v=1"></script></head><body class="pos">
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=4"><script src="/nebula/iconos.js?v=1"></script></head><body class="pos">
 <header><button class="alt" id="back" hidden>←</button><img src="/logo.jpg" alt=""><div><b>NEBULA CLUB POS</b><small id="who">Punto de venta</small></div><button class="alt" id="out" hidden>Salir</button></header>
 <main><p id="msg" role="status"></p>
 <section id="login" hidden><div class="card"><h2>🔒 Acceso al punto de venta</h2><form id="loginForm"><input id="pass" type="password" placeholder="Tu clave" required autocomplete="current-password"><p><button>Entrar</button></p></form><p class="muted">Cada empleado entra con su propia clave. El dueño entra primero por <a href="/admin" style="color:#ffd166">/admin</a>.</p></div></section>
@@ -26,7 +26,7 @@ input,select{background:#140f22;color:#fff;width:100%;min-width:0}input[type=che
 </main><div id="modal" hidden><div id="box"></div></div>
 <script>
 const $=id=>document.getElementById(id);
-let me=null,view='home',cart=[],target=null,catSel='',products=[],seen='',busy=false,openId=null,range={from:'',to:''};
+let me=null,view='home',cart=[],target=null,catSel='',products=[],seen='',busy=false,openId=null,sendTo=null,kind='mesa',where='',range={from:'',to:''};
 const money=n=>(n<0?'-$':'$')+Math.abs(n||0).toLocaleString('es-CO');
 const when=t=>new Date(t*1000).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short',timeZone:'America/Bogota'});
 const msg=t=>{$('msg').textContent=t||'';if(t)window.scrollTo(0,0)};
@@ -59,21 +59,23 @@ function form(title,fields,submit,okText='Guardar'){return new Promise(done=>{
 const post=(action,data)=>api(action,{key:newKey(),...data});
 async function postStock(action,data){try{return await post(action,data)}catch(e){if(/existencias/.test(e.message)&&can('negativo')&&confirm(e.message+' ¿Registrar de todas formas?'))return post(action,{...data,force:true});throw e}}
 
-function receipt(s){let t=['      '+me.name,me.nit?'      NIT '+me.nit:'',(s.number?'Comprobante No. '+s.number:'PRE-CUENTA (sin pagar)'),when(s.paid_at||s.opened),s.mesa?'Mesa '+s.mesa:'Mostrador',(s.closed_by?'Atendió: '+s.closed_by:''),'--------------------------------',
+function receipt(s){let t=['      '+me.name,me.nit?'      NIT '+me.nit:'',(s.number?'Comprobante No. '+s.number:'PRE-CUENTA (sin pagar)'),when(s.paid_at||s.opened),place(s.mesa),(s.closed_by?'Atendió: '+s.closed_by:''),'--------------------------------',
  ...s.items.map(i=>i.qty+' x '+i.name+'\n    '+money(i.price)+' = '+money(i.qty*i.price)+(i.returned?' (devueltos '+i.returned+')':'')),'--------------------------------','Subtotal: '+money(s.subtotal),s.discount?'Descuento: -'+money(s.discount):'','TOTAL: '+money(s.total),
  ...s.payments.map(p=>(p.amount<0?'Devuelto ':'Pago ')+p.method+': '+money(p.amount)),s.balance&&s.status==='open'?'PENDIENTE: '+money(s.balance):'',s.status==='void'?'*** ANULADA: '+s.void_reason+' ***':'','','Documento interno de venta.','No es factura electrónica.'].filter(x=>x!=='').join('\n');
  $('box').replaceChildren(el('div',{class:'receipt'},t),el('p',{class:'row'},el('button',{class:'grow',onclick:()=>window.print()},'🖨 Imprimir'),el('button',{class:'alt',onclick:()=>{$('modal').hidden=true}},'Cerrar')));$('modal').hidden=false}
+const place=m=>!m?'Mostrador':/^barra \d+$/.test(m)?'Barra '+m.slice(6):'Mesa '+m;
 const showSale=async id=>receipt(await api('sale?id='+id));
 
 // ---- Navegación ----
-const SECTIONS=[['ventas','🛒','VENTAS',['cobrar','ventas']],['mesas','🪑','MESAS Y CUENTAS',['mesas','cobrar']],['pedidos','🧾','PEDIDOS',['pedidos']],['productos','🍺','PRODUCTOS',['productos']],['inventario','📦','INVENTARIO',['inventario']],['caja','💵','CAJA',['caja','retiros']],['compras','🚚','COMPRAS Y GASTOS',['compras']],['reportes','📊','REPORTES',['reportes']],['empleados','👥','EMPLEADOS Y PERMISOS',null]];
+const SECTIONS=[['ventas','🛒','VENTAS',['cobrar','ventas']],['mesas','🪑','MESAS Y BARRAS',['mesas','cobrar']],['pedidos','🧾','PEDIDOS',['pedidos']],['productos','🍺','PRODUCTOS',['productos']],['inventario','📦','INVENTARIO',['inventario']],['caja','💵','CAJA',['caja','retiros']],['compras','🚚','COMPRAS Y GASTOS',['compras']],['reportes','📊','REPORTES',['reportes']],['empleados','👥','EMPLEADOS Y PERMISOS',null]];
 function showLogin(){$('page').hidden=true;$('login').hidden=false;$('back').hidden=$('out').hidden=true;$('who').textContent='Punto de venta'}
-async function go(v){view=v;seen='';msg('');openId=null;if(v!=='carrito')target=null;await render()}
+async function openPlace(m){view='mesas';openId=m;sendTo=null;seen='';msg('');kind=/^barra /.test(m)?'barra':kind==='otra'?'otra':'mesa';await render();scrollTo(0,0)}
+async function go(v){view=v;seen='';msg('');openId=null;sendTo=null;if(v!=='historial')where='';if(v!=='carrito')target=null;await render()}
 async function render(){$('login').hidden=true;$('page').hidden=false;$('back').hidden=view==='home'&&!me.user.admin;$('out').hidden=me.user.admin;$('who').textContent=me.user.name+' · '+me.user.role+(me.cash_open?' · Caja abierta':' · Caja cerrada');
  await ({home,ventas,carrito,historial,mesas,pedidos,productos,inventario,caja,compras,reportes,empleados})[view]()}
 const show=(...n)=>$('page').replaceChildren(...n.filter(Boolean));
 async function reload(){me=await api('me');seen='';await render()}
-$('back').onclick=()=>run(async()=>{if(view==='home'){location.href='/admin'}else if(openId){openId=null;seen='';await render()}else await go(view==='historial'||(view==='carrito'&&!target)?'ventas':view==='carrito'?'mesas':'home')});
+$('back').onclick=()=>run(async()=>{if(view==='home'){location.href='/admin'}else if(view==='ventas'&&sendTo)await openPlace(sendTo);else if(view==='carrito'&&target)await openPlace(target.mesa);else if(view==='historial'&&where&&!/^(mesas|barras)$/.test(where))await openPlace(where);else if(openId){openId=null;seen='';await render()}else await go(view==='historial'||(view==='carrito'&&!target)?'ventas':view==='carrito'?'mesas':'home')});
 
 async function home(){let allowed=SECTIONS.filter(s=>s[3]?can(...s[3]):me.user.role==='administrador');
  show(!me.cash_open&&can('caja')?card('',el('p',{class:'warn'},'La caja está cerrada: ábrela para poder cobrar.'),btn('Abrir caja',()=>go('caja'),'green')):null,
@@ -82,39 +84,43 @@ async function home(){let allowed=SECTIONS.filter(s=>s[3]?can(...s[3]):me.user.r
 // ---- Ventas: calculadora ----
 const PERIOD={dia:'Hoy',semana:'Esta semana',mes:'Este mes'};
 let amount='',method='',saleKey=newKey(),period='dia',pad=null;
-const clean=e=>e instanceof TypeError?Error('Sin conexión. Toca otra vez REGISTRAR VENTA con el mismo valor: no se registra dos veces.'):e;
+const clean=e=>e instanceof TypeError?Error('Sin conexión. Toca otra vez el mismo botón, sin cambiar el valor: no se registra dos veces.'):e;
 async function voidSale(s,after){let boss=me.user.role==='administrador';
  if(await form('Anular venta '+s.number+' · '+money(s.total),[{type:'info',label:'La venta deja de sumar y el dinero sale de la caja. Queda en el historial como anulada.'},{k:'reason',label:'Motivo',required:true},...(boss?[]:[{k:'admin_password',label:'Clave del administrador',type:'password',required:true}])],v=>api('void',{...v,sale:s.id}),'Anular')){await after();msg('✅ Venta anulada.')}}
 async function ventas(){method=me.methods[0];
- let value=el('output',{class:'value'}),note=el('p',{class:'note'}),sold=el('b',{}),count=el('span',{}),recent=el('div',{}),ways=el('div',{class:'ways'}),own=!can('cobrar','reportes','anular');
+ let value=el('output',{class:'value'}),note=el('p',{class:'note'}),sold=el('b',{}),count=el('span',{}),recent=el('div',{}),ways=el('div',{class:'ways'}),own=!can('cobrar','reportes','anular'),concept=el('input',{placeholder:'Producto o concepto (opcional)',maxLength:60,autocomplete:'off'});concept.setAttribute('aria-label','Producto o concepto, opcional');concept.oninput=()=>{saleKey=newKey()};concept.onkeydown=e=>{if(e.key==='Enter')concept.blur()};
  note.setAttribute('role','status');
- let paint=()=>{value.textContent=money(Number(amount));value.classList.toggle('zero',!amount);save.disabled=!amount;ways.replaceChildren(...me.methods.map(m=>{let b=el('button',{type:'button',className:m===method?'on':'alt',onclick:()=>{method=m;saleKey=newKey();paint()}},m);b.setAttribute('aria-pressed',m===method);return b}))};
+ let paint=()=>{value.textContent=money(Number(amount));value.classList.toggle('zero',!amount);for(let b of [save,...sends])b.disabled=!amount;ways.replaceChildren(...me.methods.map(m=>{let b=el('button',{type:'button',className:m===method?'on':'alt',onclick:()=>{method=m;saleKey=newKey();paint()}},m);b.setAttribute('aria-pressed',m===method);return b}))};
  let say=(t,bad)=>{note.textContent=t;note.className='note'+(bad?' bad':'')};
  let press=k=>{if(busy)return;if(k==='C')amount='';else if(k==='⌫')amount=amount.slice(0,-1);else if(amount.length<8)amount=(amount+k).replace(/^0+/,'');else say('El valor máximo es $99.999.999.',true);if(k==='C'||amount.length<8)say('');saleKey=newKey();paint()};
  let day=d=>{sold.textContent=money(d.total);count.textContent=(own?'Mis ventas de hoy: ':'Ventas de hoy: ')+d.count};
  let load=async()=>{let r=await api('sales?period=dia');day(r);recent.replaceChildren(el('h2',{},'Últimas ventas'),...list(r.items.slice(0,6).map(x=>saleLine(x,load)),'Todavía no hay ventas hoy.'))};
  let save=el('button',{type:'button',className:'save',onclick:()=>register()},'REGISTRAR VENTA');
- let register=async()=>{if(busy||!amount)return;busy=true;save.disabled=true;say('Registrando…');try{let r=await api('quick',{key:saleKey,amount:Number(amount),method});amount='';method=me.methods[0];saleKey=newKey();day(r.day);say('✅ Venta '+r.sale.number+' registrada: '+money(r.sale.total)+' · '+when(r.sale.paid_at));load().catch(()=>{})}catch(e){say(clean(e).message,true)}finally{busy=false;if(me)paint()}};
- pad={press,register};
+ // Carga el valor a una mesa o barra. La clave evita que un segundo toque lo cargue dos veces.
+ let charge=async to=>{if(busy||!amount)return;busy=true;for(let b of [save,...sends])b.disabled=true;say('Guardando…');try{let v=Number(amount),r=await api('charge',{key:saleKey,place:to,amount:v,concept:concept.value});amount='';concept.value='';saleKey=newKey();say('✅ '+money(v)+' en '+r.place+'. Debe '+money(r.balance)+'.')}catch(e){say(clean(e).message,true)}finally{busy=false;if(me)paint()}};
+ let choose=async k=>{if(!amount)return;try{let to=await pick('¿A qué '+k+' va? '+money(Number(amount)),{kind:k});if(to)await charge(to.key)}catch(e){say(clean(e).message,true)}};
+ let sends=!can('ventas','mesas','cobrar')?[]:sendTo?[el('button',{type:'button',className:'send wide',onclick:()=>charge(sendTo)},'CARGAR A '+place(sendTo).toUpperCase())]:[el('button',{type:'button',className:'send',onclick:()=>choose('mesa')},'ENVIAR A MESA'),el('button',{type:'button',className:'send',onclick:()=>choose('barra')},'ENVIAR A BARRA')];
+ let register=async()=>{if(busy||!amount)return;busy=true;save.disabled=true;say('Registrando…');try{let r=await api('quick',{key:saleKey,amount:Number(amount),method,concept:concept.value});amount='';concept.value='';method=me.methods[0];saleKey=newKey();day(r.day);say('✅ Venta '+r.sale.number+' registrada: '+money(r.sale.total)+' · '+when(r.sale.paid_at));load().catch(()=>{})}catch(e){say(clean(e).message,true)}finally{busy=false;if(me)paint()}};
+ pad={press,register,charge};
  let keys=el('div',{class:'keys'},...['1','2','3','4','5','6','7','8','9','C','0','⌫'].map(k=>{let b=el('button',{type:'button',className:k==='C'||k==='⌫'?'digit wipe':'digit',onclick:()=>press(k)},k);b.setAttribute('aria-label',k==='C'?'Borrar todo':k==='⌫'?'Borrar último número':k);return b}));
  paint();
- show(!me.cash_open?card('',el('p',{class:'warn'},can('caja')?'La caja está cerrada. Ábrela una vez y registra todas las ventas del turno.':'La caja está cerrada. Pide que la abran para registrar ventas.'),can('caja')?btn('Abrir caja',async()=>{if(await form('Apertura de caja',[{k:'base',label:'Saldo inicial en efectivo',type:'number',value:0}],v=>api('cash_open',v),'Abrir'))await reload()},'green'):null):null,
-  el('div',{class:'quick'},el('div',{class:'calc'},el('div',{class:'screen'},el('div',{class:'today'},el('div',{},'Vendido hoy ',sold),count),value,note),ways,keys,save),
-   el('div',{},el('div',{class:'row'},btn('📜 Ver ventas',()=>go('historial'),'alt grow'),can('cobrar','mesas')?btn('🍺 Vender con productos',()=>go('carrito'),'alt grow'):null),el('div',{class:'card'},recent))));
+ show(!me.cash_open?card('',el('p',{class:'warn'},can('caja')?'La caja está cerrada. Puedes cargar a mesas y barras; para cobrar, ábrela una vez por turno.':'La caja está cerrada. Puedes cargar a mesas y barras; para cobrar, pide que la abran.'),can('caja')?btn('Abrir caja',async()=>{if(await form('Apertura de caja',[{k:'base',label:'Saldo inicial en efectivo',type:'number',value:0}],v=>api('cash_open',v),'Abrir'))await reload()},'green'):null):null,
+  el('div',{class:'quick'},el('div',{class:'calc'},el('div',{class:'screen'},el('div',{class:'today'},el('div',{},'Vendido hoy ',sold),count),value,note),concept,keys,el('div',{class:'sends'},...sends),sendTo?null:el('div',{class:'now'},el('h3',{},'O cobrar ahora'),ways,save)),
+   el('div',{},el('div',{class:'row'},btn('📜 Ver ventas',()=>go('historial'),'alt grow'),can('mesas','cobrar')?btn('🪑 Mesas y barras',()=>go('mesas'),'alt grow'):null,can('cobrar','mesas')?btn('🍺 Vender con productos',()=>go('carrito'),'alt grow'):null),el('div',{class:'card'},recent))));
  await load()}
 addEventListener('keydown',e=>{if(view!=='ventas'||!me||!pad||!$('modal').hidden||$('page').hidden||e.ctrlKey||e.metaKey||e.altKey||/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))return;
- if(/^[0-9]$/.test(e.key))pad.press(e.key);else if(e.key==='Backspace')pad.press('⌫');else if(e.key==='Escape'||e.key==='Delete')pad.press('C');else if(e.key==='Enter'&&!e.repeat&&(e.target===document.body||e.target.closest('.calc')))pad.register();else return;e.preventDefault()});
+ if(/^[0-9]$/.test(e.key))pad.press(e.key);else if(e.key==='Backspace')pad.press('⌫');else if(e.key==='Escape'||e.key==='Delete')pad.press('C');else if(e.key==='Enter'&&!e.repeat&&(e.target===document.body||e.target.closest('.calc')))sendTo?pad.charge(sendTo):pad.register();else return;e.preventDefault()});
 
 // ---- Venta con productos (mostrador y mesas) ----
 async function carrito(){products=(await api('products')).items.filter(p=>p.active);
  let search=el('input',{placeholder:'🔎 Buscar producto'}),chips=el('div',{class:'row'}),grid=el('div',{class:'grid'}),side=el('div',{});
  let paintGrid=()=>{let q=search.value.toLowerCase();grid.replaceChildren(...list(products.filter(p=>(!catSel||p.category===catSel)&&p.name.toLowerCase().includes(q)).map(p=>el('button',{type:'button',className:'alt',onclick:()=>{let x=cart.find(c=>c.product===p.id);if(x)x.qty++;else cart.push({product:p.id,qty:1});paintCart()}},p.name,el('small',{},money(p.price)+(p.track?' · quedan '+p.stock:'')))),'No hay productos. Créalos en PRODUCTOS.'))};
  let paintChips=()=>chips.replaceChildren(...['',...new Set(products.map(p=>p.category))].map(c=>el('button',{type:'button',className:c===catSel?'on':'alt',onclick:()=>{catSel=c;paintChips();paintGrid()}},c||'Todo')));
- let mesa=el('input',{placeholder:'Mesa (vacío = mostrador)',value:target?target.mesa:'',disabled:!!target}),disc=el('input',{type:'number',placeholder:'Descuento en pesos',min:0}),key=newKey();
+ let mesa=el('input',{placeholder:'Mesa o barra (vacío = mostrador)',value:target?place(target.mesa):'',disabled:!!target}),disc=el('input',{type:'number',placeholder:'Descuento en pesos',min:0}),key=newKey();
  let paintCart=()=>{key=newKey();let items=cart.map(c=>({...c,p:products.find(p=>p.id===c.product)})).filter(c=>c.p),sum=items.reduce((a,c)=>a+c.qty*c.p.price,0),off=Number(disc.value)||0;
   let finish=async()=>{cart=[];target=null;me=await api('me');await carrito()};
   let send=async(action,data)=>{if(!cart.length)throw Error('El carrito está vacío.');let body={key,items:cart,...data};try{return await api(action,body)}catch(e){if(/existencias/.test(e.message)&&can('negativo')&&confirm(e.message+' ¿Registrar de todas formas?'))return api(action,{...body,force:true,key:newKey()});throw e}};
-  side.replaceChildren(card(target?'Agregar a mesa '+target.mesa:'Carrito',...list(items.map(c=>line(c.p.name,c.qty+' × '+money(c.p.price)+' = '+money(c.qty*c.p.price),btn('−',()=>{let x=cart.find(y=>y.product===c.product);if(--x.qty<1)cart=cart.filter(y=>y!==x);paintCart()},'alt'),btn('+',()=>{cart.find(y=>y.product===c.product).qty++;paintCart()},'alt'),btn('Quitar',()=>{cart=cart.filter(y=>y.product!==c.product);paintCart()},'red'))),'Toca un producto para agregarlo.'),
+  side.replaceChildren(card(target?'Agregar a '+place(target.mesa):'Carrito',...list(items.map(c=>line(c.p.name,c.qty+' × '+money(c.p.price)+' = '+money(c.qty*c.p.price),btn('−',()=>{let x=cart.find(y=>y.product===c.product);if(--x.qty<1)cart=cart.filter(y=>y!==x);paintCart()},'alt'),btn('+',()=>{cart.find(y=>y.product===c.product).qty++;paintCart()},'alt'),btn('Quitar',()=>{cart=cart.filter(y=>y.product!==c.product);paintCart()},'red'))),'Toca un producto para agregarlo.'),
    el('div',{class:'total'},'Total '+money(Math.max(0,sum-off))),el('p',{},mesa),!target&&can('descuento')?el('p',{},disc):null,
    mesa.value.trim()&&can('ventas','mesas')?btn('➕ Cargar a la cuenta de la mesa',async()=>{await send('add',target?{sale:target.id}:{mesa:mesa.value});await finish();msg('✅ Consumo cargado a la mesa.')},'green'):null,
    !target&&!mesa.value.trim()&&can('cobrar')?el('div',{},el('h3',{},'Cobrar ahora'),el('div',{class:'row'},...me.methods.map(m=>btn(m,async()=>{let r=await send('sale',{method:m,discount:off});await finish();await showSale(r.sale);msg('✅ Venta registrada.')},'green grow')))):null))};
@@ -122,40 +128,68 @@ async function carrito(){products=(await api('products')).items.filter(p=>p.acti
  paintChips();paintGrid();paintCart();
  show(el('div',{class:'row'},can('cobrar','reportes','anular')?btn('📜 Historial de ventas',()=>go('historial'),'alt'):null),el('div',{id:'sell'},el('div',{},el('p',{},search),chips,el('p',{}),grid),side))}
 
-const saleLine=(s,after)=>line((s.number?'No. '+s.number:'Sin número')+' · '+money(s.total)+(s.status==='void'?' · ANULADA':''),[when(s.paid_at||s.opened),s.mesa?'Mesa '+s.mesa:'',s.closed_by,[...new Set(s.payments.map(p=>p.method))].join(', '),s.status==='void'?'Motivo: '+s.void_reason+(s.voided_by?' · Autorizó '+s.voided_by:''):''].filter(Boolean).join(' · '),
+const saleLine=(s,after)=>line((s.number?'No. '+s.number:'Sin número')+' · '+money(s.total)+(s.status==='void'?' · ANULADA':''),[when(s.paid_at||s.opened),s.mesa?place(s.mesa):'',s.closed_by,[...new Set(s.payments.map(p=>p.method))].join(', '),s.status==='void'?'Motivo: '+s.void_reason+(s.voided_by?' · Autorizó '+s.voided_by:''):''].filter(Boolean).join(' · '),
   btn('Comprobante',()=>receipt(s),'alt'),
   s.status==='paid'&&can('anular')&&s.items.some(i=>i.product)?btn('Devolver',async()=>{let left=s.items.filter(i=>i.qty>i.returned);if(!left.length)throw Error('Ya se devolvió todo.');if(await form('Devolución',[{k:'item',label:'Producto',type:'select',options:left.map(i=>[i.id,i.name+' (quedan '+(i.qty-i.returned)+')'])},{k:'qty',label:'Cantidad',type:'number',value:1},{k:'method',label:'Devolver dinero por',type:'select',options:me.methods.map(m=>[m,m])},{k:'reason',label:'Motivo',required:true},...(me.user.role==='administrador'?[]:[{k:'admin_password',label:'Clave del administrador',type:'password',required:true}])],v=>api('return',{...v,item:Number(v.item)}),'Devolver')){await after();msg('✅ Devolución registrada.')}},'alt'):null,
   s.status==='paid'?btn('Anular',()=>voidSale(s,after),'red'):null);
-async function historial(){let r=await api('sales?period='+period);
- show(card('📜 Ventas',el('div',{class:'ways'},...Object.entries(PERIOD).map(([k,t])=>{let b=btn(t,async()=>{period=k;await historial()},k===period?'on':'alt');b.setAttribute('aria-pressed',k===period);return b})),
+async function historial(){let r=await api('sales?period='+period+(where?'&place='+encodeURIComponent(where):''));let one=where&&!/^(mesas|barras)$/.test(where);
+ show(card(one?'📜 Cuentas de '+place(where):'📜 Ventas',el('div',{class:'ways'},...Object.entries(PERIOD).map(([k,t])=>{let b=btn(t,async()=>{period=k;await historial()},k===period?'on':'alt');b.setAttribute('aria-pressed',k===period);return b})),one?null:el('div',{class:'ways'},...[['','Todas'],['mesas','Mesas'],['barras','Barras']].map(([k,t])=>{let b=btn(t,async()=>{where=k;await historial()},k===where?'on':'alt');b.setAttribute('aria-pressed',k===where);return b})),
    el('div',{class:'stats'},stat(r.own?'Total de mis ventas':'Total vendido',money(r.total)),stat('Ventas',String(r.count))),el('p',{class:'muted'},(r.from===r.to?r.to:'Del '+r.from+' al '+r.to)+(r.items.length>=200?' · Se muestran las últimas 200.':''))),
   card('Historial',...list(r.items.map(s=>saleLine(s,historial)),'No hay ventas en este período.')))}
 
-// ---- Mesas y cuentas ----
-async function mesas(){let r=await api('accounts'),key=JSON.stringify([r,openId]);if(key===seen)return;seen=key;
- let by={};for(let a of r.accounts)(by[a.mesa]=by[a.mesa]||[]).push(a);
- let names=[...new Set([...r.mesas,...Object.keys(by).filter(Boolean)])];
- if(openId===null){show(card('🪑 Mesas',btn('➕ Abrir mesa',async()=>{let id;if(await form('Abrir mesa',[{k:'mesa',label:'Número de mesa',required:true}],async v=>{id=(await api('open_table',v)).sale},'Abrir')){seen='';await mesas()}},'green'),el('p',{}),
-   el('div',{class:'grid'},...list(names.map(m=>{let a=by[m]||[],due=a.reduce((s,x)=>s+x.balance,0);return el('button',{type:'button',className:due?'green':'alt',onclick:()=>run(async()=>{openId=m;seen='';await mesas()})},'Mesa '+m,el('small',{},a.length?money(due)+(a.length>1?' · '+a.length+' cuentas':''):'Sin cuenta'))}),'No hay mesas ocupadas.'))),can('cobrar','reportes','anular')?btn('📜 Historial',()=>go('historial'),'alt'):null);return}
- let m=openId,mine=by[m]||[],after=async()=>{seen='';me=await api('me');await mesas()};
- let accountCard=(a,n)=>card('Cuenta '+(n+1),...list(a.items.map(i=>line(i.qty+' × '+i.name,money(i.price)+' c/u = '+money(i.qty*i.price)+(i.order_id?' · pedido '+i.order_id:''),can('anular')?btn('Retirar',async()=>{if(await form('Retirar '+i.name,[{k:'qty',label:'Cantidad',type:'number',value:i.qty},{k:'reason',label:'Motivo',required:true}],v=>api('remove',{...v,item:i.id}),'Retirar'))await after()},'alt'):null)),'Sin consumos.'),
-  el('div',{class:'muted'},'Subtotal '+money(a.subtotal)+(a.discount?' · Descuento '+money(a.discount):'')+(a.paid?' · Pagado '+money(a.paid):'')),el('div',{class:'total'},'Debe '+money(a.balance)),
-  el('div',{class:'row'},
-   can('ventas','mesas')?btn('➕ Productos',async()=>{target={id:a.id,mesa:m};cart=[];view='carrito';openId=null;await render()}):null,
-   can('cobrar')&&a.balance>0?btn('💵 Cobrar',async()=>{let out;if(await form('Cobrar mesa '+m,[{type:'info',label:'Debe '+money(a.balance)+'. Puedes cobrar una parte.'},{k:'amount',label:'Valor a pagar',type:'number',value:a.balance},{k:'method',label:'Medio de pago',type:'select',options:me.methods.map(x=>[x,x])}],async v=>{out=await api('pay',{...v,sale:a.id})},'Cobrar')){await after();if(out.closed){await showSale(a.id);msg('✅ Cuenta pagada.')}else msg('✅ Pago parcial registrado.')}},'green'):null,
-   a.balance>0&&a.items.length?btn('÷ Por personas',async()=>{let n=Number(prompt('¿Entre cuántas personas?','2'));if(n>1)msg('Cada persona paga '+money(Math.ceil(a.balance/n))+'. Cobra cada parte con "Cobrar".')},'alt'):null,
-   can('mesas','cobrar')&&a.items.length?btn('✂ Separar productos',async()=>{if(await form('Pasar a otra cuenta',a.items.map(i=>({k:'i'+i.id,label:i.name+' (hay '+i.qty+')',type:'number',value:0})),v=>api('split',{key:v.key,sale:a.id,items:a.items.filter(i=>v['i'+i.id]>0).map(i=>({item:i.id,qty:v['i'+i.id]}))}),'Separar'))await after()},'alt'):null,
-   can('descuento')?btn('Descuento',async()=>{if(await form('Descuento',[{k:'value',label:'Valor en pesos',type:'number',value:a.discount}],v=>api('discount',{...v,sale:a.id})))await after()},'alt'):null,
+// ---- Mesas y barras ----
+const STATE={libre:'Libre',ocupada:'Ocupada',cobrar:'Por cobrar'},KINDS={mesa:'Mesas',barra:'Barras',otra:'Otras'};
+const spot=(p,fn)=>{let b=el('button',{type:'button',className:'spot '+p.state,onclick:fn},el('b',{},p.name),el('span',{},p.state==='libre'?(p.clients?p.clients+(p.clients===1?' cliente':' clientes'):'Libre'):money(p.balance)),p.state==='libre'?null:el('small',{},STATE[p.state]));b.setAttribute('aria-label',p.name+', '+STATE[p.state]+(p.state==='libre'?'':', debe '+money(p.balance)));return b};
+const kinds=(places,now,change)=>el('div',{class:'ways'},...Object.entries(KINDS).filter(([k])=>k!=='otra'||places.some(p=>p.kind==='otra')).map(([k,t])=>{let n=places.filter(p=>p.kind===k&&p.state!=='libre').length,b=el('button',{type:'button',className:k===now?'on':'alt',onclick:()=>change(k)},t+(n?' · '+n+(n===1?' abierta':' abiertas'):''));b.setAttribute('aria-pressed',k===now);return b}));
+const legend=()=>el('div',{class:'legend'},...Object.entries(STATE).map(([k,t])=>el('span',{},el('i',{class:k}),t)));
+// Ventana para elegir una mesa o barra. Devuelve el lugar o false.
+async function pick(title,{kind:k='mesa',skip='',only=false}={}){let places=(await api('accounts')).places.filter(p=>p.key!==skip&&(!only||p.state!=='libre'));
+ return new Promise(done=>{let close=v=>{$('modal').classList.remove('wide');$('modal').hidden=true;done(v)};
+ let paint=()=>$('box').replaceChildren(el('h2',{},title),kinds(places,k,x=>{k=x;paint()}),el('div',{class:'spots'},...list(places.filter(p=>p.kind===k).map(p=>spot(p,()=>close(p))),only?'No hay cuentas abiertas aquí.':'Sin lugares.')),legend(),el('button',{type:'button',className:'alt',onclick:()=>close(false)},'Cancelar'));
+ $('modal').classList.add('wide');paint();$('modal').hidden=false})}
+const reason={k:'reason',label:'Motivo',required:true},bossKey=()=>can('anular')?[]:[{k:'admin_password',label:'Clave del administrador',type:'password',required:true}];
+// Cobro: un toque en el medio de pago paga todo; también se puede cobrar una parte.
+function charge(a){return new Promise(done=>{let key=newKey(),err=el('p',{class:'warn'}),close=v=>{$('modal').hidden=true;done(v)};
+ let part=el('input',{type:'number',inputMode:'numeric',placeholder:'Cobrar solo una parte'}),paying=false;part.oninput=()=>{key=newKey()};part.setAttribute('aria-label','Cobrar solo una parte, en pesos');
+ let go=async m=>{if(paying)return;paying=true;err.textContent='';try{close(await api('pay',{key:key+m,sale:a.id,method:m,amount:part.value===''?a.balance:Number(part.value)}))}catch(e){err.textContent=e instanceof TypeError?'Sin conexión. Toca otra vez el mismo medio de pago: no se cobra dos veces.':e.message}finally{paying=false}};
+ $('box').replaceChildren(el('h2',{},'Cobrar '+a.place),el('div',{class:'due'},money(a.balance)),a.paid?el('p',{class:'muted'},'Total '+money(a.total)+' · Ya pagó '+money(a.paid)):null||'',me.cash_open?'':el('p',{class:'warn'},'La caja está cerrada. Ábrela en CAJA para poder cobrar.'),el('p',{class:'muted'},'¿Con qué pagan?'),el('div',{class:'paybtns'},...me.methods.map(m=>el('button',{type:'button',className:'green',onclick:()=>go(m)},m))),part,err,el('button',{type:'button',className:'alt',onclick:()=>close(false)},'Cancelar'));$('modal').hidden=false})}
+async function mesas(){let r=await api('accounts'),key=JSON.stringify([r,openId,kind]);if(key===seen)return;seen=key;
+ let after=async()=>{seen='';me=await api('me');await mesas()};
+ if(openId===null){let owed=r.places.reduce((s,p)=>s+p.balance,0),n=r.places.filter(p=>p.state!=='libre').length;if(kind==='otra'&&!r.places.some(p=>p.kind==='otra'))kind='mesa';
+  show(card('🪑 Mesas y barras',el('div',{class:'stats'},stat('Cuentas abiertas',String(n)),stat('Total en cuentas',money(owed))),el('p',{}),kinds(r.places,kind,k=>run(async()=>{kind=k;await mesas()})),el('div',{class:'spots'},...r.places.filter(p=>p.kind===kind).map(p=>spot(p,()=>run(()=>openPlace(p.key))))),legend()),
+   can('cobrar','reportes','anular')?btn('📜 Cuentas cerradas',async()=>{await go('historial');where=kind==='barra'?'barras':'mesas';await historial()},'alt'):null);return}
+ let m=openId,name=place(m),here=r.places.find(p=>p.key===m)||{state:'libre',clients:0},mine=r.accounts.filter(a=>a.mesa===m),live=mine.filter(a=>a.items.length||a.paid);
+ let moveAll=async a=>{let to=await pick('¿A dónde pasa la cuenta de '+name+'?',{kind,skip:m});if(!to)return;if(to.state!=='libre'&&!confirm(to.name+' ya tiene una cuenta de '+money(to.balance)+'. ¿Unir las dos cuentas?'))return;let x=await post('move',{sale:a.id,to:to.key,merge:to.state!=='libre'});me=await api('me');await openPlace(x.mesa);msg('✅ Cuenta de '+name+' ahora en '+x.place+'.')};
+ let moveSome=async a=>{let to=await pick('¿A dónde pasan los consumos?',{kind,skip:m});if(!to)return;if(await form('Pasar a '+to.name,[{type:'info',label:'Escribe cuántos pasan de cada consumo.'},...a.items.map(i=>({k:'i'+i.id,label:i.name+' · '+money(i.price)+' (hay '+i.qty+')',type:'number',value:0}))],v=>api('split',{key:v.key,sale:a.id,to:to.key,items:a.items.filter(i=>v['i'+i.id]>0).map(i=>({item:i.id,qty:v['i'+i.id]}))}),'Pasar')){await after();msg('✅ Consumos en '+to.name+'.')}};
+ let joinOther=async a=>{let from=await pick('¿Qué cuenta se une a '+name+'?',{kind,skip:m,only:true});if(!from||!confirm('¿Unir la cuenta de '+from.name+' ('+money(from.balance)+') a '+name+'?'))return;for(let x of (await api('accounts')).accounts.filter(x=>x.mesa===from.key&&(x.items.length||x.paid)))await post('merge',{sale:x.id,into:a.id});await after();msg('✅ Cuenta de '+from.name+' unida a '+name+'.')};
+ let itemLine=(a,i)=>line((i.qty>1?i.qty+' × ':'')+i.name+' · '+money(i.qty*i.price),[i.qty>1?money(i.price)+' c/u':'',when(i.created),i.actor,i.order_id?'Pedido '+i.order_id:''].filter(Boolean).join(' · '),
+  i.product?null:btn('Corregir',async()=>{if(await form('Corregir consumo',[{k:'amount',label:'Valor correcto',type:'number',value:i.price,required:true},{k:'concept',label:'Producto o concepto',value:i.name},reason,...bossKey()],v=>api('fix',{...v,item:i.id}),'Corregir')){await after();msg('✅ Consumo corregido.')}},'alt'),
+  btn('Eliminar',async()=>{if(await form('Eliminar '+i.name,[...(i.qty>1?[{k:'qty',label:'Cantidad',type:'number',value:i.qty}]:[]),reason,...bossKey()],v=>api('remove',{...v,item:i.id}),'Eliminar')){await after();msg('✅ Consumo eliminado.')}},'alt'));
+ let accountCard=(a,n)=>card(live.length>1?'Cuenta '+(n+1):'',...list(a.items.map(i=>itemLine(a,i)),'Sin consumos.'),
+  a.discount||a.paid?el('p',{class:'muted'},'Subtotal '+money(a.subtotal)+(a.discount?' · Descuento '+money(a.discount):'')+(a.paid?' · Pagado '+money(a.paid):'')):null,el('div',{class:'total'},(a.paid?'Debe ':'Total ')+money(a.balance)),
+  can('cobrar')&&a.balance>0?el('button',{type:'button',className:'save',onclick:()=>run(async()=>{let out=await charge(a);if(!out)return;await after();if(out.closed){await showSale(a.id);msg('✅ '+name+' pagada.')}else msg('✅ Pago parcial registrado.')})},'COBRAR'):null,
+  el('div',{class:'row tools'},
+   a.items.length?btn(a.asked?'Quitar "por cobrar"':'Marcar por cobrar',async()=>{await post('bill_ask',{sale:a.id,on:!a.asked});await after()},'alt'):null,
    btn('Ver cuenta',()=>receipt(a),'alt'),
-   can('anular')&&(a.items.length||a.paid)?btn('Anular cuenta',async()=>{if(await form('Anular cuenta',[{k:'reason',label:'Motivo',required:true}],v=>api('void',{...v,sale:a.id}),'Anular'))await after()},'red'):null));
- show(el('h2',{},'Mesa '+m),...mine.map(accountCard),mine.length?null:card('',el('p',{class:'muted'},'Sin cuenta abierta.'),btn('Abrir cuenta',async()=>{await post('open_table',{mesa:m});await after()},'green')),
-  can('mesas')?btn('🔒 Cerrar mesa',async()=>{if(!confirm('¿Cerrar la mesa '+m+'?'))return;await post('close_table',{mesa:m});openId=null;await after();msg('✅ Mesa cerrada.')},'red'):null)}
+   can('mesas','cobrar')&&a.items.length?btn('Trasladar cuenta',()=>moveAll(a),'alt'):null,
+   can('mesas','cobrar')&&a.items.length?btn('Pasar consumos',()=>moveSome(a),'alt'):null,
+   can('mesas','cobrar')?btn('Unir otra cuenta',()=>joinOther(a),'alt'):null,
+   can('mesas','cobrar')&&a.items.length&&(a.items.length>1||a.items[0].qty>1)?btn('Dividir cuenta',async()=>{if(await form('Pasar a una cuenta aparte',a.items.map(i=>({k:'i'+i.id,label:i.name+' (hay '+i.qty+')',type:'number',value:0})),v=>api('split',{key:v.key,sale:a.id,items:a.items.filter(i=>v['i'+i.id]>0).map(i=>({item:i.id,qty:v['i'+i.id]}))}),'Dividir'))await after()},'alt'):null,
+   a.balance>0?btn('Por personas',async()=>{let n=Number(prompt('¿Entre cuántas personas?','2'));if(n>1)msg('Cada persona paga '+money(Math.ceil(a.balance/n))+'. Cobra cada parte con COBRAR.')},'alt'):null,
+   can('descuento')&&a.items.length?btn('Descuento',async()=>{if(await form('Descuento',[{k:'value',label:'Valor en pesos',type:'number',value:a.discount}],v=>api('discount',{...v,sale:a.id})))await after()},'alt'):null,
+   a.items.length||a.paid?btn('Anular cuenta',async()=>{if(await form('Anular cuenta de '+name,[reason,...bossKey()],v=>api('void',{...v,sale:a.id}),'Anular'))await after()},'red'):null));
+ show(el('div',{class:'placehead'},el('h2',{},name),el('span',{class:'chip '+here.state},STATE[here.state]),here.clients?el('span',{class:'muted'},here.clients+(here.clients===1?' cliente registrado':' clientes registrados')):null),
+  can('ventas','mesas','cobrar')?el('div',{class:'row'},btn('➕ Agregar valor',async()=>{sendTo=m;view='ventas';openId=null;amount='';await render()},'grow'),can('ventas','mesas')?btn('🍺 Agregar productos',async()=>{target={id:live[0]?live[0].id:(await post('open_table',{mesa:m})).sale,mesa:m};cart=[];view='carrito';openId=null;await render()},'alt grow'):null):null,
+  ...(live.length?live.map(accountCard):[card('',el('p',{class:'muted'},'Sin cuenta pendiente. Agrega un valor o un producto para abrirla.'))]),
+  live.length>1&&can('mesas','cobrar')?btn('Unir las '+live.length+' cuentas de '+name,async()=>{for(let x of live.slice(1))await post('merge',{sale:x.id,into:live[0].id});await after()},'alt'):null,
+  el('div',{class:'row',style:'margin-top:10px'},can('cobrar','reportes','anular')?btn('📜 Cuentas cerradas de '+name,async()=>{await go('historial');where=m;await historial()},'alt'):null,
+   can('mesas')&&!live.length&&(here.clients||mine.length)?btn('Liberar '+name,async()=>{if(!confirm('¿Liberar '+name+'? Los clientes registrados ahí deberán entrar de nuevo.'))return;await post('close_table',{mesa:m});await after();msg('✅ '+name+' libre.')},'alt'):null))}
 
 // ---- Pedidos ----
 const stateName=o=>o.status==='pending'?'Recibido':o.status==='served'?'Entregado':o.status==='rejected'?'Cancelado':o.stage==='ready'?'Listo':'En preparación';
 async function pedidos(){let r=await api('orders'),key=JSON.stringify(r);if(key===seen)return;seen=key;
  let change=(o,state)=>async()=>{await postStock('order',{id:o.id,state});seen='';await pedidos()};
- let row=o=>{let open=o.status==='pending'||o.status==='accepted';return line('Pedido '+o.id+' · Mesa '+o.mesa+' · '+stateName(o),[when(o.created),o.name,o.items.map(i=>i.qty+' × '+i.name).join(', '),'Total '+money(o.total),o.unpriced&&'⚠ Sin precio, agrégalo a la mesa a mano: '+o.unpriced].filter(Boolean).join(' · '),
+ let row=o=>{let open=o.status==='pending'||o.status==='accepted';return line('Pedido '+o.id+' · '+place(o.mesa)+' · '+stateName(o),[when(o.created),o.name,o.items.map(i=>i.qty+' × '+i.name).join(', '),'Total '+money(o.total),o.unpriced&&'⚠ Sin precio, agrégalo a la mesa a mano: '+o.unpriced].filter(Boolean).join(' · '),
   open&&o.stage!=='preparing'&&o.stage!=='ready'?btn('En preparación',change(o,'preparing'),'green'):null,open&&o.stage!=='ready'?btn('Listo',change(o,'ready')):null,open&&o.status==='accepted'?btn('Entregado',change(o,'delivered'),'green'):null,open?btn('Cancelar',async()=>{if(confirm('¿Cancelar el pedido '+o.id+'?'))await change(o,'cancelled')()},'red'):null)};
  let active=r.items.filter(o=>o.status==='pending'||o.status==='accepted'),done=r.items.filter(o=>!active.includes(o));
  show(card('🧾 Pedidos activos',...list(active.map(row),'No hay pedidos pendientes.')),card('Últimas 24 horas',...list(done.map(row),'Sin historial.')))}
@@ -221,6 +255,6 @@ async function empleados(){let r=await api('users'),after=async()=>{me=await api
 $('loginForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('login',{password:$('pass').value});$('pass').value='';msg('');await start()})};
 $('out').onclick=()=>run(async()=>{await api('logout',{});me=null;showLogin()});
 async function start(){try{me=await api('me')}catch(e){showLogin();return}view=location.hash==='#productos'&&can('productos')?'productos':'home';await render()}
-setInterval(()=>{if(me&&$('modal').hidden&&['mesas','pedidos','caja'].includes(view))run(async()=>{await ({mesas,pedidos,caja})[view]()})},4000);
+setInterval(()=>{if(me&&$('modal').hidden&&['mesas','pedidos','caja'].includes(view)&&!document.hidden)run(async()=>{await ({mesas,pedidos,caja})[view]()})},4000);
 run(start);
 </script></body></html>

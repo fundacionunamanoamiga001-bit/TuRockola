@@ -26,11 +26,15 @@ Si el enlace venció, pide uno nuevo a NEBULA CLUB.
 
 ## Punto de venta
 1. Abre la caja con el dinero inicial.
-2. En **VENTAS** marca el valor en el teclado y toca **REGISTRAR VENTA**. Si no pagaron en efectivo, elige antes el medio de pago.
-3. Para descontar inventario usa **Vender con productos** o abre una cuenta por mesa.
-4. En **Ver ventas** consultas lo vendido hoy, en la semana o en el mes.
-5. Para anular una venta, un empleado necesita la clave del administrador. La venta queda en el historial como anulada.
-6. Al cerrar, cuenta el efectivo y revisa el reporte.
+2. En **VENTAS** marca el valor. Si quieres, escribe el producto o concepto.
+3. Toca **ENVIAR A MESA** o **ENVIAR A BARRA** y elige el lugar: queda en su cuenta para cobrar después. Si pagan de una vez, usa **REGISTRAR VENTA**.
+4. En **MESAS Y BARRAS** están las 20 mesas y 10 barras. Verde: libre. Rojo: ocupada. Amarillo: por cobrar.
+5. Toca una mesa o barra para ver su cuenta y **COBRAR**. Al pagar todo, queda libre.
+6. Desde la cuenta puedes trasladarla, pasar consumos a otro lugar, unir cuentas o dividirlas.
+7. Para corregir, eliminar o anular, un empleado necesita la clave del administrador.
+8. Para descontar inventario usa **Vender con productos** o **Agregar productos**.
+9. En **Ver ventas** consultas lo cobrado hoy, en la semana o en el mes, y las cuentas cerradas.
+10. Al cerrar, cuenta el efectivo y revisa el reporte.
 
 Crea una clave para cada empleado en **Empleados y permisos**. El comprobante es interno: no reemplaza la factura electrónica.
 

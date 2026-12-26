@@ -1,6 +1,6 @@
 """TuRockola POS. Dinero en pesos enteros. Todo permiso, precio, existencia y saldo se valida aquí.
 Los créditos musicales son aparte: nunca mueven la caja."""
-import datetime, hashlib, hmac, json, os, secrets, sqlite3, time
+import datetime, hashlib, hmac, json, os, re, secrets, sqlite3, time
 import multibar
 
 PERMS={'ventas':'Registrar consumos y ventas','cobrar':'Cobrar','pedidos':'Gestionar pedidos','mesas':'Mesas y cuentas',
@@ -12,6 +12,7 @@ ADMIN={'id':0,'name':'Administrador','role':'administrador','perms':list(PERMS),
 CASH='Efectivo'
 BACKUPS=7
 FREE='Venta por valor'   # renglón de la calculadora: producto 0, sin inventario ni costo
+TABLES=20; BARS=10   # espacios que se crean en cada bar
 PERIODS=('dia','semana','mes')
 denied={}
 
@@ -42,8 +43,12 @@ def setup(c):
    # Los pedidos anteriores al POS no se vuelven a cobrar.
    if name=='posted': c.execute("UPDATE orders SET posted=1 WHERE status!='pending'")
  columns=[r['name'] for r in c.execute('PRAGMA table_info(pos_sales)')]
- for name,kind in (('bar','INTEGER NOT NULL DEFAULT 0'),('seller','INTEGER NOT NULL DEFAULT 0'),('voided_by',"TEXT NOT NULL DEFAULT ''"),('voided_at','INTEGER')):
+ for name,kind in (('bar','INTEGER NOT NULL DEFAULT 0'),('seller','INTEGER NOT NULL DEFAULT 0'),('voided_by',"TEXT NOT NULL DEFAULT ''"),('voided_at','INTEGER'),('asked','INTEGER NOT NULL DEFAULT 0')):
   if name not in columns: c.execute('ALTER TABLE pos_sales ADD COLUMN %s %s'%(name,kind))
+ c.execute('CREATE TABLE IF NOT EXISTS pos_places(key TEXT PRIMARY KEY,kind TEXT NOT NULL,number INTEGER NOT NULL)')
+ for kind,many in (('mesa',TABLES),('barra',BARS)):
+  for n in range(1,many+1): c.execute('INSERT OR IGNORE INTO pos_places VALUES(?,?,?)',(str(n) if kind=='mesa' else 'barra %d'%n,kind,n))
+ c.execute("CREATE INDEX IF NOT EXISTS pos_sales_open ON pos_sales(mesa) WHERE status='open'")
  for table,column in (('pos_items','sale'),('pos_payments','sale'),('pos_payments','created'),('pos_returns','sale'),('pos_returns','created'),('pos_sales','paid_at')):
   c.execute('CREATE INDEX IF NOT EXISTS %s_%s ON %s(%s)'%(table,column,table,column))
  for key,value in (('pos_name','NEBULA CLUB BAR'),('pos_nit',''),('pos_methods',json.dumps([CASH,'Transferencia','Tarjeta','Otro'])),('pos_salt',secrets.token_hex(16))):
@@ -68,9 +73,19 @@ def number(v,label,low=0,high=100000000):
  return v
 def ident(v): return v if type(v) is int else 0
 def mesa_name(v):
+ """Nombre interno del lugar: 'Mesa 05' y '5' son '5'; 'Barra 03' y 'barra3' son 'barra 3'."""
  n=words(v,30).lower()
  if n.startswith('mesa'): n=n[4:].strip()
- return (n.lstrip('0') or n)[:24]
+ bar=re.fullmatch(r'barra\s*0*([1-9]\d{0,2})',n)
+ return 'barra '+bar[1] if bar else (n.lstrip('0') or n)[:24]
+def label(m):
+ if not m: return 'Mostrador'
+ return 'Barra '+m[6:] if m.startswith('barra ') else 'Mesa '+m
+def place(c,v):
+ """Solo se carga a una mesa o barra del bar, o a una que ya esté en uso."""
+ m=mesa_name(v)
+ if not m or not (one(c,'SELECT 1 FROM pos_places WHERE key=?',m) or one(c,"SELECT 1 FROM pos_sales WHERE mesa=? AND status='open'",m) or one(c,'SELECT 1 FROM customers WHERE mesa=?',m)): raise Stop('Elige una mesa o barra de la lista.',404)
+ return m
 def log(c,user,action,detail=''): c.execute('INSERT INTO pos_log(actor,action,detail,created) VALUES(?,?,?,?)',(user['name'],action,detail[:300],int(time.time())))
 def need(user,*perms):
  if not any(p in user['perms'] for p in perms): raise Stop('Tu usuario no tiene permiso para esta operación.',403)
@@ -106,8 +121,8 @@ def totals(c,sid):
 def detail(c,sid,finance=False):
  s=one(c,'SELECT * FROM pos_sales WHERE id=?',sid)
  if not s: raise Stop('Cuenta no encontrada.',404)
- d=dict(s,**totals(c,sid))
- d['items']=rows(c,'SELECT id,product,name,qty,price,cost,returned,order_id FROM pos_items WHERE sale=? AND qty>0 ORDER BY id',sid)
+ d=dict(s,**totals(c,sid),place=label(s['mesa']))
+ d['items']=rows(c,'SELECT id,product,name,qty,price,cost,returned,order_id,actor,created FROM pos_items WHERE sale=? AND qty>0 ORDER BY id',sid)
  if not finance:
   for x in d['items']: del x['cost']
  d['payments']=rows(c,'SELECT method,amount,actor,created FROM pos_payments WHERE sale=? ORDER BY id',sid)
@@ -141,8 +156,37 @@ def close_if_paid(c,user,sid):
  if t['balance']!=0 or not val(c,'SELECT COALESCE(SUM(qty),0) FROM pos_items WHERE sale=?',sid): return False
  n=val(c,'SELECT COALESCE(MAX(number),0)+1 FROM pos_sales')
  c.execute("UPDATE pos_sales SET status='paid',number=?,paid_at=?,closed_by=?,seller=? WHERE id=?",(n,int(time.time()),user['name'],user.get('id',0),sid))
- log(c,user,'Venta pagada','Comprobante %d · %s · $%d'%(n,'mesa '+one(c,'SELECT mesa FROM pos_sales WHERE id=?',sid)['mesa'],t['total']))
+ log(c,user,'Venta pagada','Comprobante %d · %s · $%d'%(n,label(one(c,'SELECT mesa FROM pos_sales WHERE id=?',sid)['mesa']),t['total']))
+ settle(c,one(c,'SELECT mesa FROM pos_sales WHERE id=?',sid)['mesa'])
  return True
+
+def settle(c,mesa):
+ """Con todo pagado, la solicitud de cuenta de esa mesa queda atendida."""
+ if mesa and not busy(c,mesa): c.execute("UPDATE services SET status='served',closed=? WHERE mesa=? AND kind='cuenta' AND status='pending'",(int(time.time()),mesa))
+def items_of(c,sid): return val(c,'SELECT COALESCE(SUM(qty),0) FROM pos_items WHERE sale=?',sid)
+def merge(c,user,source,into):
+ """Une dos cuentas abiertas: pasan consumos, pagos y descuento. La de origen queda como unificada."""
+ if source['id']==into['id']: raise Stop('Es la misma cuenta.')
+ for t in ('pos_items','pos_payments'): c.execute('UPDATE %s SET sale=? WHERE sale=?'%t,(into['id'],source['id']))
+ c.execute('UPDATE pos_sales SET discount=discount+?,asked=0 WHERE id=?',(source['discount'],into['id']))
+ c.execute("UPDATE pos_sales SET status='merged',discount=0,void_reason=?,closed_by=? WHERE id=?",('Unificada en la cuenta %d'%into['id'],user['name'],source['id']))
+ settle(c,source['mesa']); log(c,user,'Unificó cuentas','%s (cuenta %d) → %s (cuenta %d)'%(label(source['mesa']),source['id'],label(into['mesa']),into['id']))
+def board(c):
+ """Estado de cada mesa y barra: libre, ocupada o por cobrar."""
+ places=rows(c,"SELECT key,kind,number FROM pos_places ORDER BY kind DESC,number"); known={p['key'] for p in places}
+ by={}
+ for r in rows(c,"SELECT id,mesa,opened,asked FROM pos_sales WHERE status='open' ORDER BY id"): by.setdefault(r['mesa'],[]).append(r)
+ clients={r['mesa']:r['n'] for r in c.execute("SELECT mesa,COUNT(*) AS n FROM customers WHERE mesa!='' GROUP BY mesa")}
+ bill={r['mesa'] for r in c.execute("SELECT mesa FROM services WHERE kind='cuenta' AND status='pending'")}
+ places+=[{'key':m,'kind':'otra','number':0} for m in sorted((set(by)|set(clients))-known-{''})]
+ for p in places:
+  balance=paid=items=0; since=None; asked=False
+  for s in by.get(p['key'],[]):
+   n=items_of(c,s['id']); t=totals(c,s['id'])
+   if n or t['paid']: balance+=t['balance']; paid+=t['paid']; items+=n; since=min(since or s['opened'],s['opened']); asked=asked or bool(s['asked'])
+  busy_=since is not None
+  p.update(name=label(p['key']),balance=balance,items=items,since=since,clients=clients.get(p['key'],0),state='libre' if not busy_ else 'cobrar' if asked or paid or p['key'] in bill else 'ocupada')
+ return places
 
 def pay(c,user,sid,method,amount):
  if method not in methods(c): raise Stop('Medio de pago no válido.')
@@ -223,20 +267,28 @@ def span_of(period):
  first={'dia':today,'semana':today-datetime.timedelta(days=today.weekday()),'mes':today.replace(day=1)}.get(period)
  if not first: raise Stop('Período no válido.')
  return first.isoformat(),today.isoformat()
-def sold(c,span,seller=None):
+def scope(seller,where):
+ sql='' if seller is None else ' AND s.seller=%d'%seller
+ if where=='mesas': return sql+" AND s.mesa!='' AND s.mesa NOT LIKE 'barra %'",()
+ if where=='barras': return sql+" AND s.mesa LIKE 'barra %'",()
+ return (sql+' AND s.mesa=?',(mesa_name(where),)) if where else (sql,())
+def sold(c,span,seller=None,where=''):
  """Cantidad y valor neto vendido. Las anuladas no suman y las devoluciones restan."""
- who='' if seller is None else ' AND s.seller=%d'%seller
+ who,extra=scope(seller,where); span=tuple(span)+extra
  r=c.execute("SELECT COUNT(*),COALESCE(SUM(MAX(0,(SELECT COALESCE(SUM(qty*price),0) FROM pos_items WHERE sale=s.id)-s.discount)),0) FROM pos_sales s WHERE s.status='paid' AND "+LOCAL%'s.paid_at'+who,span).fetchone()
  back=c.execute("SELECT COALESCE(SUM(r.amount),0) FROM pos_returns r JOIN pos_sales s ON s.id=r.sale WHERE s.status='paid' AND "+LOCAL%'r.created'+who,span).fetchone()[0]
  return {'count':r[0],'total':r[1]-back}
-def sales_of(c,period,seller=None,finance=False,limit=200):
- span=span_of(period); who='' if seller is None else ' AND seller=%d'%seller
- found=rows(c,"SELECT id FROM pos_sales WHERE status IN ('paid','void') AND "+LOCAL%'COALESCE(paid_at,opened)'+who+' ORDER BY COALESCE(paid_at,opened) DESC,id DESC LIMIT %d'%limit,*span)
- return {'period':period,'from':span[0],'to':span[1],**sold(c,span,seller),'items':[detail(c,r['id'],finance) for r in found]}
+def sales_of(c,period,seller=None,finance=False,limit=200,where=''):
+ span=span_of(period); who,extra=scope(seller,where)
+ found=rows(c,"SELECT s.id FROM pos_sales s WHERE s.status IN ('paid','void') AND "+LOCAL%'COALESCE(s.paid_at,s.opened)'+who+' ORDER BY COALESCE(s.paid_at,s.opened) DESC,s.id DESC LIMIT %d'%limit,*span,*extra)
+ return {'period':period,'from':span[0],'to':span[1],**sold(c,span,seller,where),'items':[detail(c,r['id'],finance) for r in found]}
 def only_mine(user):
  """Quien solo registra ventas ve las suyas; caja, reportes y administración ven las del bar."""
  return None if any(p in user['perms'] for p in ('cobrar','reportes','anular')) else user['id']
 
+def allowed(c,user,d,admin_password):
+ """Quitar o corregir consumos: con el permiso que dio el administrador, o con su clave."""
+ return user['name'] if 'anular' in user['perms'] else authorize(c,user,d,admin_password)
 def authorize(c,user,d,admin_password):
  """Anular o devolver una venta cobrada exige al administrador: su sesión o su clave en ese momento."""
  if user['role']=='administrador': return user['name']
@@ -269,7 +321,7 @@ def report(c,start,end,finance):
  days={}; tables={}; staff={}; items={}; gross=0; discounts=0; cost=0
  def add(box,key,v): box[key]=box.get(key,0)+v
  for s in sales:
-  t=totals(c,s['id']); where='Mesa '+s['mesa'] if s['mesa'] else 'Mostrador'
+  t=totals(c,s['id']); where=label(s['mesa'])
   gross+=t['subtotal']; discounts+=t['discount']
   add(days,s['day'],t['total']); add(tables,where,t['total']); add(staff,s['closed_by'],t['total'])
   for x in c.execute('SELECT name,qty,price,cost FROM pos_items WHERE sale=? AND qty>0',(s['id'],)):
@@ -277,7 +329,7 @@ def report(c,start,end,finance):
  refunded=0
  for r in returns:
   refunded+=r['amount']; cost-=r['cost']
-  add(days,r['day'],-r['amount']); add(tables,'Mesa '+r['mesa'] if r['mesa'] else 'Mostrador',-r['amount']); add(staff,r['closed_by'],-r['amount'])
+  add(days,r['day'],-r['amount']); add(tables,label(r['mesa']),-r['amount']); add(staff,r['closed_by'],-r['amount'])
   if r['name'] in items: items[r['name']]['qty']-=r['qty']; items[r['name']]['sales']-=r['amount']
  net=gross-discounts-refunded
  expenses=val(c,"SELECT COALESCE(SUM(total),0) FROM pos_bills WHERE kind='gasto' AND void=0 AND "+local%'created',*span)
@@ -324,12 +376,12 @@ def read(c,user,what,q):
  if what=='accounts':
   need(user,'mesas','ventas','cobrar')
   mesas=[r['mesa'] for r in c.execute("SELECT DISTINCT mesa FROM customers WHERE mesa!='' UNION SELECT DISTINCT mesa FROM pos_sales WHERE status='open' AND mesa!=''")]
-  return {'accounts':[detail(c,r['id'],finance) for r in c.execute("SELECT id FROM pos_sales WHERE status='open' ORDER BY mesa,id").fetchall()],'mesas':sorted(mesas,key=lambda m:(not m.isdigit(),int(m) if m.isdigit() else 0,m))}
+  return {'accounts':[detail(c,r['id'],finance) for r in c.execute("SELECT id FROM pos_sales WHERE status='open' ORDER BY mesa,id").fetchall()],'mesas':sorted(mesas,key=lambda m:(not m.isdigit(),int(m) if m.isdigit() else 0,m)),'places':board(c)}
  if what=='sales':
   need(user,'cobrar','reportes','anular','ventas'); mine=only_mine(user)
-  if q.get('period'): return {**sales_of(c,q['period'],mine,finance),'own':mine is not None}
+  if q.get('period'): return {**sales_of(c,q['period'],mine,finance,where=q.get('place','')),'own':mine is not None}
   need(user,'cobrar','reportes','anular')
-  found=rows(c,"SELECT id FROM pos_sales WHERE status!='open' ORDER BY COALESCE(paid_at,opened) DESC LIMIT 100")
+  found=rows(c,"SELECT id FROM pos_sales WHERE status IN ('paid','void') ORDER BY COALESCE(paid_at,opened) DESC LIMIT 100")
   return {'items':[detail(c,r['id'],finance) for r in found]}
  if what=='sale':
   need(user,'cobrar','mesas','reportes','anular')
@@ -437,9 +489,44 @@ def write(c,user,action,d,admin_password):
   need(user,'cobrar','ventas'); amount=d.get('amount')
   if type(amount) is not int or amount<=0: raise Stop('Escribe un valor mayor que cero.')
   number(amount,'Valor',1); sid=new_account(c,user,'')
-  c.execute('INSERT INTO pos_items(sale,product,name,qty,price,cost,actor,created) VALUES(?,0,?,1,?,0,?,?)',(sid,FREE,amount,user['name'],now))
+  c.execute('INSERT INTO pos_items(sale,product,name,qty,price,cost,actor,created) VALUES(?,0,?,1,?,0,?,?)',(sid,words(d.get('concept'),60) or FREE,amount,user['name'],now))
   pay(c,user,sid,d.get('method',CASH),amount)
   return {'ok':True,'sale':detail(c,sid),'day':sold(c,span_of('dia'),only_mine(user))}
+ if action=='charge':
+  # Calculadora: carga un valor a la cuenta de una mesa o barra; se cobra después.
+  need(user,'ventas','mesas','cobrar'); amount=d.get('amount')
+  if type(amount) is not int or amount<=0: raise Stop('Escribe un valor mayor que cero.')
+  number(amount,'Valor',1); mesa=place(c,d.get('place')); sid=table_account(c,user,mesa); name=words(d.get('concept'),60) or FREE
+  c.execute('INSERT INTO pos_items(sale,product,name,qty,price,cost,actor,created) VALUES(?,0,?,1,?,0,?,?)',(sid,name,amount,user['name'],now))
+  c.execute('UPDATE pos_sales SET asked=0 WHERE id=?',(sid,)); log(c,user,'Cargó consumo','%s · %s · $%d'%(label(mesa),name,amount))
+  return {'ok':True,'sale':sid,'place':label(mesa),'balance':pending_total(c,mesa)}
+ if action=='fix':
+  need(user,'ventas','mesas','cobrar'); item=one(c,'SELECT * FROM pos_items WHERE id=? AND qty>0',ident(d.get('item')))
+  if not item: raise Stop('Consumo no encontrado.',404)
+  s=account(c,item['sale'])
+  if item['product']: raise Stop('El precio de un producto se cambia en PRODUCTOS. Aquí puedes eliminarlo de la cuenta.',409)
+  amount=number(d.get('amount'),'Valor',1); reason=words(d.get('reason'),100)
+  if len(reason)<3: raise Stop('Escribe el motivo.')
+  boss=allowed(c,user,d,admin_password); name=words(d.get('concept'),60) or FREE
+  c.execute('UPDATE pos_items SET price=?,name=? WHERE id=?',(amount,name,item['id'])); not_below_paid(c,s['id'])
+  log(c,user,'Corrigió consumo','%s · %s $%d → %s $%d · %s · autorizó %s'%(label(s['mesa']),item['name'],item['price'],name,amount,reason,boss)); close_if_paid(c,user,s['id']); return ok
+ if action=='bill_ask':
+  need(user,'ventas','mesas','cobrar'); s=account(c,d.get('sale')); on=1 if d.get('on') is True else 0
+  c.execute('UPDATE pos_sales SET asked=? WHERE id=?',(on,s['id'])); log(c,user,'Marcó por cobrar' if on else 'Quitó por cobrar',label(s['mesa'])); return ok
+ if action=='move':
+  # Traslada la cuenta completa. Si el destino tiene cuenta, solo se une cuando se confirma.
+  need(user,'mesas','cobrar'); s=account(c,d.get('sale')); to=place(c,d.get('to'))
+  if to==s['mesa']: raise Stop('Elige un lugar distinto.')
+  if not items_of(c,s['id']): raise Stop('Esa cuenta no tiene consumos.')
+  other=[r for r in rows(c,"SELECT * FROM pos_sales WHERE mesa=? AND status='open' ORDER BY id",to)]; full=[r for r in other if items_of(c,r['id']) or totals(c,r['id'])['paid']]
+  if full:
+   if d.get('merge') is not True: raise Stop('%s ya tiene una cuenta abierta.'%label(to),409)
+   merge(c,user,s,full[0]); return {'ok':True,'sale':full[0]['id'],'mesa':to,'place':label(to)}
+  for r in other: c.execute('DELETE FROM pos_sales WHERE id=?',(r['id'],))   # aperturas vacías
+  c.execute('UPDATE pos_sales SET mesa=? WHERE id=?',(to,s['id'])); settle(c,s['mesa'])
+  log(c,user,'Trasladó cuenta','%s → %s'%(label(s['mesa']),label(to))); return {'ok':True,'sale':s['id'],'mesa':to,'place':label(to)}
+ if action=='merge':
+  need(user,'mesas','cobrar'); source=account(c,d.get('sale')); into=account(c,d.get('into')); merge(c,user,source,into); return {'ok':True,'sale':into['id']}
  if action=='add':
   need(user,'ventas','mesas')
   if d.get('sale'): sid=account(c,d.get('sale'))['id']
@@ -447,7 +534,7 @@ def write(c,user,action,d,admin_password):
    mesa=mesa_name(d.get('mesa',''))
    if not mesa: raise Stop('Escribe el número de mesa.')
    sid=table_account(c,user,mesa)
-  add_items(c,user,sid,d.get('items'),force); log(c,user,'Agregó consumo','Cuenta %d'%sid); return {'ok':True,'sale':sid}
+  c.execute('UPDATE pos_sales SET asked=0 WHERE id=?',(sid,)); add_items(c,user,sid,d.get('items'),force); log(c,user,'Agregó consumo','Cuenta %d'%sid); return {'ok':True,'sale':sid}
  if action=='open_table':
   need(user,'mesas'); mesa=mesa_name(d.get('mesa',''))
   if not mesa: raise Stop('Escribe el número de mesa.')
@@ -458,28 +545,32 @@ def write(c,user,action,d,admin_password):
   need(user,'cobrar'); s=account(c,d.get('sale'))
   return {'ok':True,'closed':pay(c,user,s['id'],d.get('method'),d.get('amount')),'sale':s['id']}
  if action=='remove':
-  need(user,'anular'); item=one(c,'SELECT * FROM pos_items WHERE id=? AND qty>0',ident(d.get('item')))
+  need(user,'ventas','mesas','cobrar','anular'); item=one(c,'SELECT * FROM pos_items WHERE id=? AND qty>0',ident(d.get('item')))
   if not item: raise Stop('Producto no encontrado.',404)
   s=account(c,item['sale']); qty=number(d.get('qty',item['qty']),'Cantidad',1,item['qty']); reason=words(d.get('reason'),100)
   if len(reason)<3: raise Stop('Escribe el motivo.')
+  boss=allowed(c,user,d,admin_password)
   c.execute('UPDATE pos_items SET qty=qty-? WHERE id=?',(qty,item['id'])); stock(c,user,item['product'],qty,'retirado de la cuenta','cuenta %d'%s['id'])
-  not_below_paid(c,s['id']); log(c,user,'Retiró consumo','%d × %s · %s'%(qty,item['name'],reason)); close_if_paid(c,user,s['id']); return ok
+  not_below_paid(c,s['id']); log(c,user,'Retiró consumo','%s · %d × %s $%d · %s · autorizó %s'%(label(s['mesa']),qty,item['name'],qty*item['price'],reason,boss)); close_if_paid(c,user,s['id']); return ok
  if action=='split':
   need(user,'mesas','cobrar'); s=account(c,d.get('sale')); picks=d.get('items')
   if not isinstance(picks,list) or not picks: raise Stop('Elige qué productos pasan a la otra cuenta.')
-  new=new_account(c,user,s['mesa'])
+  to=place(c,d.get('to')) if d.get('to') else ''   # con destino, los consumos pasan a la cuenta de ese lugar
+  if to==s['mesa']: raise Stop('Elige un lugar distinto.')
+  new=table_account(c,user,to) if to else new_account(c,user,s['mesa'])
+  if to: c.execute('UPDATE pos_sales SET asked=0 WHERE id=?',(new,))
   for x in picks:
    item=one(c,'SELECT * FROM pos_items WHERE id=? AND sale=? AND qty>0',ident(x.get('item') if isinstance(x,dict) else 0),s['id'])
    if not item: raise Stop('Producto no encontrado.',404)
    qty=number(x.get('qty'),'Cantidad',1,item['qty'])
    c.execute('UPDATE pos_items SET qty=qty-? WHERE id=?',(qty,item['id']))
    c.execute('INSERT INTO pos_items(sale,product,name,qty,price,cost,order_id,actor,created) VALUES(?,?,?,?,?,?,?,?,?)',(new,item['product'],item['name'],qty,item['price'],item['cost'],item['order_id'],item['actor'],item['created']))
-  if not val(c,'SELECT COALESCE(SUM(qty),0) FROM pos_items WHERE sale=?',s['id']): raise Stop('Deja al menos un producto en la cuenta original.')
-  not_below_paid(c,s['id']); log(c,user,'Dividió cuenta','Cuenta %d → %d'%(s['id'],new)); close_if_paid(c,user,s['id']); return {'ok':True,'sale':new}
+  if not to and not items_of(c,s['id']): raise Stop('Deja al menos un producto en la cuenta original.')
+  not_below_paid(c,s['id']); log(c,user,'Trasladó consumos' if to else 'Dividió cuenta','%s (cuenta %d) → %s (cuenta %d)'%(label(s['mesa']),s['id'],label(to or s['mesa']),new)); close_if_paid(c,user,s['id']); settle(c,s['mesa']); return {'ok':True,'sale':new}
  if action=='close_table':
   need(user,'mesas'); mesa=mesa_name(d.get('mesa',''))
   if not mesa: raise Stop('Mesa no válida.')
-  if busy(c,mesa): raise Stop('La mesa %s tiene saldo pendiente de $%d.'%(mesa,pending_total(c,mesa)),409)
+  if busy(c,mesa): raise Stop('%s tiene saldo pendiente de $%d.'%(label(mesa),pending_total(c,mesa)),409)
   c.execute("DELETE FROM pos_sales WHERE mesa=? AND status='open' AND id NOT IN (SELECT sale FROM pos_payments)",(mesa,))
   c.execute("UPDATE customers SET mesa='' WHERE mesa=?",(mesa,))
   c.execute('INSERT OR REPLACE INTO party_tables VALUES(?,(SELECT COALESCE(MAX(id),0) FROM party_plays))',(mesa,))
@@ -487,13 +578,15 @@ def write(c,user,action,d,admin_password):
   log(c,user,'Cerró mesa',mesa); return ok
  if action=='void':
   s=account(c,d.get('sale'),None); reason=words(d.get('reason'),100); mine=only_mine(user)
-  if s['status']=='open': need(user,'anular')
+  if s['status']=='open': need(user,'anular','ventas','mesas','cobrar')
   elif mine is not None and s['seller']!=mine: raise Stop('Esa venta no es tuya.',403)
   if s['status']=='void': raise Stop('Esa venta ya está anulada.',409)
+  if s['status']=='merged': raise Stop('Esa cuenta se unió con otra.',409)
   if len(reason)<3: raise Stop('Escribe el motivo de la anulación.')
-  boss=authorize(c,user,d,admin_password) if s['status']=='paid' else user['name']
+  boss=authorize(c,user,d,admin_password) if s['status']=='paid' else allowed(c,user,d,admin_password)
   for x in rows(c,'SELECT * FROM pos_items WHERE sale=? AND qty>returned',s['id']): stock(c,user,x['product'],x['qty']-x['returned'],'anulación','cuenta %d'%s['id'])
   refund_all(c,user,s['id']); c.execute("UPDATE pos_sales SET status='void',void_reason=?,closed_by=COALESCE(closed_by,?),voided_by=?,voided_at=? WHERE id=?",(reason,user['name'],boss,now,s['id']))
+  settle(c,s['mesa'])
   log(c,user,'Anuló venta','Comprobante %s · %s · autorizó %s'%(s['number'] or '(sin número)',reason,boss)); return ok
  if action=='return':
   need(user,'anular'); item=one(c,'SELECT * FROM pos_items WHERE id=?',ident(d.get('item')))

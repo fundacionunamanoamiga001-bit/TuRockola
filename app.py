@@ -143,11 +143,7 @@ def youtube_error(e):
  if reason in ('keyInvalid','badRequest','forbidden','accessNotConfigured'): return 'YouTube rechazó la clave del servidor. Avisa al administrador.'
  return 'No se pudo conectar con YouTube. Intenta de nuevo.'
 def rows(c,sql,*a): return [dict(r) for r in c.execute(sql,a)]
-def table(v):
- # "Mesa 05", "05" y "5" son la misma mesa.
- n=' '.join(str(v).split()).lower()
- n=re.sub(r'^mesa\s*','',n)
- return (n.lstrip('0') or n)[:24]
+def table(v): return pos.mesa_name(v)   # "Mesa 05", "05" y "5" son la misma mesa
 def order_items(v):
  if not isinstance(v,list) or not 1<=len(v)<=30: return None
  out=[]
@@ -493,7 +489,7 @@ class Handler(BaseHTTPRequestHandler):
     bar=(args.get('bar') or [''])[0]; period=(args.get('period') or ['dia'])[0]
     bar=multibar.get(int(bar)) if re.fullmatch(r'\d{1,6}',bar) else None
     if not bar or period not in pos.PERIODS: return self.send(404,{'error':'Bar o período no válido.'})
-    with multibar.use(bar['id']), db() as c: return self.send(200,{'bar':bar['name'],**pos.sales_of(c,period)})
+    with multibar.use(bar['id']), db() as c: return self.send(200,{'bar':bar['name'],**pos.sales_of(c,period),'open':[p for p in pos.board(c) if p['state']!='libre']})
    if p=='/api/super/clients':
     bar=(args.get('bar') or [''])[0]
     bar=multibar.get(int(bar)) if re.fullmatch(r'\d{1,6}',bar) else None
