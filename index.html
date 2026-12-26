@@ -357,7 +357,7 @@ function ownerMenu(){if(!state.owner||ownerSeen)return;ownerSeen=true;
  $('adminMenu').prepend(tile('🏪','MI PORTAL DE PROPIETARIO','c5 wideTile',()=>openModule('/propietarios')))}
 // Accesos directos desde el portal: /admin#clientes, /admin#musica…
 const SHORTCUT={clientes:()=>openPanel(),musica:async()=>{await open('control');$('logCard').hidden=true;liveKey='';await loadLive()},juegos:async()=>{await open('partyAdmin');await loadParty()},solos:async()=>{await open('chatAdmin');await loadChatAdmin()},mensajes:()=>adminList('services'),estadisticas:()=>stats(),configuracion:()=>openConfig()};
-/*S*/$('adminMenu').prepend(tile('🏢','CREAR Y ADMINISTRAR BARES','c5 wideTile',()=>openModule('/super')));/*/S*/
+/*S*/$('adminMenu').prepend(tile('🏢','CREAR Y ADMINISTRAR BARES','c5 wideTile',()=>openModule('/super')),tile('🤝','REGISTRAR Y HABILITAR VENDEDORES','c2 wideTile',()=>openModule('/super#vendedores')));/*/S*/
 $('loginForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('login',{username:$('adminUser').value.trim(),password:$('pass').value});$('pass').value='';await refresh();show('admin');msg('')})};
 let panel=[],panelFilter='todos',panelKey='',card='',cardKey='';
 const stateText=x=>x.blocked?'⛔ Bloqueado':x.online?'🟢 Conectado':'⚪ Desconectado';

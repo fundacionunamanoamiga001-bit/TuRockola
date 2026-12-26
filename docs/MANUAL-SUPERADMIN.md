@@ -54,7 +54,7 @@ Si alguien pide borrar sus datos: las solicitudes comerciales se borran en **Sol
 
 ## Vendedores comerciales
 
-1. En **Vendedores** toca **Crear vendedor**. Entrégale su usuario y la contraseña temporal; al entrar crea la suya.
+1. En tu panel toca **Registrar y habilitar vendedores** (o la pestaña **Vendedores**) y luego **Registrar vendedor**. Con **Suspender** y **Habilitar** cortas o devuelves su acceso al instante. Entrégale su usuario y la contraseña temporal; al entrar crea la suya.
 2. El vendedor entra por **Vendedores**, al pie de la pantalla principal. Solo ve sus propios bares, afiliaciones y comisiones.
 3. Cuando registra una afiliación, crea el bar en NEBULA. Después elígelo en **Afiliaciones por aprobar** y aprueba.
 4. La afiliación cuenta cuando ese bar tiene un pago aprobado. Las primeras 20 de cada vendedor no generan comisión.
