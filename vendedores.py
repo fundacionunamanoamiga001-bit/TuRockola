@@ -226,7 +226,7 @@ def manage(action,d):
  now=int(time.time())
  if action in ('seller_create','seller_update'):
   v=(text(d.get('name'),'el nombre completo',3,60),str(d.get('username') or '').strip().lower(),phone_of(d.get('phone'),False),clean(d.get('city'),40))
-  if not re.fullmatch(r'[a-z0-9._-]{3,30}',v[1]) or v[1]==multibar.SUPER_USER: raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios ni tildes.')
+  if not re.fullmatch(r'[a-z0-9._-]{3,30}',v[1]) or v[1]==multibar.super_user(): raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios ni tildes.')
  hashed=multibar.hash_password(new_password(d.get('password'),v[1])) if action=='seller_create' else ''
  with multibar.platform() as c:
   c.execute('BEGIN IMMEDIATE')

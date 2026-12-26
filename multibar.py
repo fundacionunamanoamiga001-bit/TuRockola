@@ -15,6 +15,7 @@ def init(main_db):
  with platform() as c:
   c.executescript('''CREATE TABLE IF NOT EXISTS bars(id INTEGER PRIMARY KEY AUTOINCREMENT,slug TEXT UNIQUE NOT NULL,name TEXT NOT NULL,address TEXT NOT NULL DEFAULT '',city TEXT NOT NULL DEFAULT '',phone TEXT NOT NULL DEFAULT '',email TEXT NOT NULL DEFAULT '',welcome TEXT NOT NULL DEFAULT '',color1 TEXT NOT NULL DEFAULT '',color2 TEXT NOT NULL DEFAULT '',logo BLOB,off TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'active',created INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS bar_admins(id INTEGER PRIMARY KEY AUTOINCREMENT,bar_id INTEGER NOT NULL REFERENCES bars(id),name TEXT NOT NULL,username TEXT NOT NULL,password TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,UNIQUE(bar_id,username));
+  CREATE TABLE IF NOT EXISTS main_accounts(kind TEXT PRIMARY KEY,name TEXT NOT NULL DEFAULT '',username TEXT NOT NULL DEFAULT '',phone TEXT NOT NULL DEFAULT '',email TEXT NOT NULL DEFAULT '',password TEXT NOT NULL DEFAULT '',env TEXT NOT NULL DEFAULT '');
   CREATE TABLE IF NOT EXISTS super_sessions(token TEXT PRIMARY KEY,expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,bar_id INTEGER,action TEXT NOT NULL,detail TEXT NOT NULL,created INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS security_log(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,detail TEXT NOT NULL,ip TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL);''')
@@ -99,9 +100,38 @@ def check_admin(username,password):
  stored=r['password'] if r else '00'*16+':'+'0'*64
  return hmac.compare_digest(hash_password(password,bytes.fromhex(stored.split(':')[0])),stored) and bool(r)
 
+def admin_id(username):
+ with platform() as c: r=c.execute('SELECT id FROM bar_admins WHERE bar_id=? AND username=?',(current_id(),username.strip().lower())).fetchone()
+ return r['id'] if r else 0
+
 # ---------- superadministrador ----------
 SUPER_USER=os.environ.get('SUPERADMIN_USER','superadmin').strip().lower()
 SUPER_PASSWORD=os.environ.get('SUPERADMIN_PASSWORD','')
+ADMIN_PASSWORD=os.environ.get('ADMIN_PASSWORD','')
+# Las dos cuentas principales nacen en las variables de Railway. Si su dueño cambia el usuario o la contraseña desde EDITAR PERFIL, manda lo guardado (solo su huella);
+# y si después se cambia la variable en Railway, vuelve a mandar Railway: así nunca se pierde el acceso.
+_env={}
+def _same(password,stored): return hmac.compare_digest(hash_password(password,bytes.fromhex(stored.split(':')[0])),stored)
+def _env_secret(kind): return SUPER_USER+'\n'+SUPER_PASSWORD if kind=='super' else ADMIN_PASSWORD
+def main_account(kind):
+ with platform() as c: r=c.execute('SELECT * FROM main_accounts WHERE kind=?',(kind,)).fetchone()
+ out=dict(r) if r else {'kind':kind,'name':'','username':'','phone':'','email':'','password':'','env':''}
+ if out['env']:
+  if out['env'] not in _env: _env[out['env']]=_same(_env_secret(kind),out['env'])
+  if not _env[out['env']]: out['password']=out['env']=''; out['username']=''
+ if kind=='super': out['username']=out['username'] or SUPER_USER
+ out['name']=out['name'] or ('Súper administrador' if kind=='super' else 'Administrador'); return out
+def super_user(): return main_account('super')['username']
+def check_main(kind,password):
+ r=main_account(kind)
+ if r['password']: return _same(password,r['password'])
+ real=SUPER_PASSWORD if kind=='super' else ADMIN_PASSWORD
+ return bool(real) and hmac.compare_digest(password.encode(),real.encode())
+def save_main(c,kind,data,secret):
+ r=main_account(kind); r.update(data)
+ if secret: r['password']=hash_password(secret)
+ if secret or 'username' in data: r['env']=r['env'] or hash_password(_env_secret(kind))
+ c.execute('INSERT OR REPLACE INTO main_accounts(kind,name,username,phone,email,password,env) VALUES(?,?,?,?,?,?,?)',tuple(r[k] for k in ('kind','name','username','phone','email','password','env')))
 def configured(admin_password): return len(SUPER_PASSWORD)>=10 and SUPER_PASSWORD!=admin_password
 def digest(t): return hashlib.sha256(t.encode()).hexdigest()
 def is_super(token,admin_password):
@@ -124,7 +154,7 @@ def slugify(name):
  s=unicodedata.normalize('NFKD',name).encode('ascii','ignore').decode().lower()
  return re.sub(r'[^a-z0-9]+','-',s).strip('-')[:30]
 def fields(d,old=None):
- out={k:clean(d[k],n) if k in d else (old or {}).get(k,'') for k,n in (('name',40),('address',80),('city',40),('phone',20),('email',80),('welcome',140))}
+ out={k:clean(d[k],n) if k in d else (old or {}).get(k,'') for k,n in (('name',40),('address',80),('city',40),('phone',20),('email',80),('welcome',140),('phone2',20),('hours',120),('about',300))}
  if len(out['name'])<3: raise Stop('Escribe el nombre del bar (mínimo 3 letras).')
  if out['email'] and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+',out['email']): raise Stop('El correo no es válido.')
  for k in ('color1','color2'):
@@ -140,7 +170,7 @@ def fields(d,old=None):
 def credentials(d):
  name=clean(d.get('admin_name'),50); user=str(d.get('username','')).strip().lower(); password=str(d.get('password',''))
  if len(name)<3: raise Stop('Escribe el nombre del administrador.')
- if not re.fullmatch(r'[a-z0-9._-]{3,30}',user) or user==SUPER_USER: raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios, y no puede ser el del superadministrador.')
+ if not re.fullmatch(r'[a-z0-9._-]{3,30}',user) or user==super_user(): raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios, y no puede ser el del superadministrador.')
  check_password(password)
  return name,user,password
 def check_password(p):
@@ -224,7 +254,7 @@ def action(name,d,init_bar):
    if not a: raise Stop('Administrador no encontrado.',404)
    if name=='admin_reset':
     password=str(d.get('password','')); check_password(password)
-    c.execute('UPDATE bar_admins SET password=? WHERE id=?',(hash_password(password),a['id'])); audit(c,bar['id'],'Restableció contraseña','%s · por %s'%(a['username'],SUPER_USER))
+    c.execute('UPDATE bar_admins SET password=? WHERE id=?',(hash_password(password),a['id'])); audit(c,bar['id'],'Restableció contraseña','%s · por %s'%(a['username'],super_user()))
    else:
     c.execute('UPDATE bar_admins SET active=1-active WHERE id=?',(a['id'],)); audit(c,bar['id'],'Desactivó administrador' if a['active'] else 'Activó administrador',a['username'])
   end_sessions(bar['id'])

@@ -1,5 +1,6 @@
 """Panel de clientes del administrador y restricciones por cliente (se validan aquí, no en la pantalla)."""
 import time
+import perfiles
 
 FUNCTIONS={'songs':'Solicitar canciones','games':'Juegos y ruleta','solos':'Solos y solas','messages':'Enviar mensajes y dedicatorias',
  'services':'Pedir atención (servicio, cuenta, limpieza)','orders':'Pedir de la carta y repetir tanda'}
@@ -37,7 +38,7 @@ def denied(c,device,path,d):
   if u and f in off(u['off']): return 'El administrador deshabilitó esta función para tu cuenta: %s.'%FUNCTIONS[f].lower()
  return None
 
-LIST='''SELECT u.phone,u.name,u.email,u.created,u.mesa,u.blocked,u.off,u.seen,
+LIST='''SELECT u.phone,u.name,u.email,u.created,u.mesa,u.blocked,u.off,u.seen,u.clave!='' AS locked,
  (SELECT COALESCE(SUM(delta),0) FROM credits m WHERE m.phone=u.phone) AS credits,
  (SELECT COUNT(*) FROM requests r WHERE r.phone=u.phone AND r.status!='rejected') AS songs,
  (SELECT COUNT(*) FROM requests r WHERE r.phone=u.phone AND r.status IN ('pending','queued')) AS pending,
@@ -50,7 +51,8 @@ def listing(c): return {'items':[public(r) for r in c.execute(LIST+' ORDER BY u.
 def detail(c,phone):
  r=c.execute(LIST+' WHERE u.phone=?',(phone,)).fetchone()
  if not r: return None
- return {'client':public(r),'functions':FUNCTIONS,
+ pic=c.execute("SELECT data FROM profile_photos WHERE kind='cliente' AND ref=?",(phone,)).fetchone()
+ return {'client':public(r),'photo':perfiles.url(bytes(pic[0])) if pic else '','functions':FUNCTIONS,
   'songs':rows(c,'SELECT title,status,created FROM requests WHERE phone=? ORDER BY id DESC LIMIT 30',phone),
   'movements':rows(c,'SELECT m.delta,m.reason,m.created,r.title FROM credits m LEFT JOIN requests r ON r.id=m.request WHERE m.phone=? ORDER BY m.id DESC LIMIT 100',phone),
   'log':rows(c,'SELECT actor,action,detail,created FROM admin_log WHERE phone=? ORDER BY id DESC LIMIT 50',phone)}

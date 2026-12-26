@@ -1,7 +1,7 @@
 """TuRockola POS. Dinero en pesos enteros. Todo permiso, precio, existencia y saldo se valida aquí.
 Los créditos musicales son aparte: nunca mueven la caja."""
 import base64, datetime, hashlib, hmac, json, os, re, secrets, sqlite3, time
-import multibar, music, productos
+import multibar, music, perfiles, productos
 
 PERMS={'ventas':'Registrar consumos y ventas','cobrar':'Cobrar','pedidos':'Gestionar pedidos','mesas':'Mesas y cuentas',
  'productos':'Productos y precios','inventario':'Inventario','caja':'Abrir y cerrar caja','retiros':'Retiros de caja',
@@ -411,7 +411,7 @@ def authorize(c,user,d,admin_password):
  if not secret: raise Stop('Pide la clave del administrador para autorizar.',403)
  for boss in rows(c,"SELECT name,password,pin FROM pos_users WHERE role='administrador' AND active=1"):
   if right(c,boss,secret): return boss['name']
- if admin_password and hmac.compare_digest(secret.encode(),admin_password.encode()): return 'Administrador'
+ if admin_password and admin_password(secret): return 'Administrador'
  with multibar.platform() as p:
   found=p.execute('SELECT name,password FROM bar_admins WHERE bar_id=? AND active=1',(who[0],)).fetchall()
   found+=[r for r in p.execute('SELECT name,password,perms FROM owners WHERE bar_id=? AND active=1 AND must_change=0',(who[0],)).fetchall() if 'pos' in r['perms'].split(',')]
@@ -559,8 +559,8 @@ def read(c,user,what,q):
  if what in ('users','log'):
   if user['role']!='administrador': raise Stop('Solo el administrador.',403)
   if what=='log': return {'items':rows(c,'SELECT actor,action,detail,created FROM pos_log ORDER BY id DESC LIMIT 200')}
-  items=rows(c,"SELECT id,name,username,role,perms,active,last_login,password='' AS old FROM pos_users ORDER BY active DESC,name")
-  for x in items: x['perms']=json.loads(x['perms'])
+  items=rows(c,"SELECT id,name,username,role,perms,active,last_login,password='' AS old,full_name,phone,email FROM pos_users ORDER BY active DESC,name")
+  for x in items: x['perms']=json.loads(x['perms']); x['photo']=perfiles.photo(c,'empleado',x['id'])
   return {'items':items}
  raise Stop('No encontrado',404)
 
@@ -868,14 +868,20 @@ def write(c,user,action,d,admin_password):
   if one(c,'SELECT 1 FROM pos_users WHERE username=? AND id!=?',login,me): raise Stop('Ese usuario ya existe en este bar.',409)
   # El nombre firma cada venta: no puede haber dos iguales.
   if name.lower() in ('administrador','sistema') or any(x['name'].lower()==name.lower() for x in rows(c,'SELECT name FROM pos_users WHERE id!=?',me)): raise Stop('Ya hay alguien con ese nombre. Agrega un apellido.',409)
+  # Ficha personal: solo cambia lo que llega, para no borrar lo que el empleado escribió en su perfil.
+  try: extra={k:f(d[k]) for k,f in (('full_name',lambda v:multibar.clean(v,60)),('phone',perfiles.phone_of),('email',perfiles.owners.email_of)) if k in d}; image=perfiles.picture(d.get('photo'))
+  except multibar.Stop as e: raise Stop(str(e),e.status)
   if u:
    c.execute('UPDATE pos_users SET name=?,username=?,role=?,perms=? WHERE id=?',(name,login,role,json.dumps(perms),me))
    log(c,user,'Editó empleado','%s%s · %s · %s'%(name,' (antes %s)'%u['name'] if u['name']!=name else '',role,', '.join(perms)))
   else:
    secret=new_password(d,login)
-   if admin_password and secret==admin_password: raise Stop('Elige una contraseña distinta.',409)
+   if admin_password and admin_password(secret): raise Stop('Elige una contraseña distinta.',409)
    c.execute('INSERT INTO pos_users(name,username,role,perms,pin,password,created) VALUES(?,?,?,?,?,?,?)',(name,login,role,json.dumps(perms),'-'+secrets.token_hex(16),multibar.hash_password(secret),now))
+   me=one(c,'SELECT id FROM pos_users WHERE username=?',login)['id']
    log(c,user,'Creó empleado','%s · %s · %s'%(name,role,', '.join(perms)))
+  if extra: c.execute('UPDATE pos_users SET %s WHERE id=?'%','.join(k+'=?' for k in extra),list(extra.values())+[me])
+  perfiles.set_photo(c,'empleado',me,image)
   return ok
  if action=='config':
   name=words(d.get('name'),60); extra=[words(x,30) for x in d.get('methods',[]) if words(x,30)] if isinstance(d.get('methods'),list) else []

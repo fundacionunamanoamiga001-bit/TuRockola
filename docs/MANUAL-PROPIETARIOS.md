@@ -95,3 +95,10 @@ En el punto de venta, **Productos** termina con el **CATÁLOGO NEBULA**: product
 - Desde ese momento, cada lectura lo suma a la venta, o al inventario si estás en **Productos** o **Inventario**.
 - Si dice **Pendiente de verificación**, mira el empaque antes de marcar la casilla. Varias cervezas tienen un código para el six pack y otro para la unidad: si es el six pack, escríbelo en el nombre y pon ese precio.
 - Un empleado sin permiso de productos ve qué producto es, pero no puede ponerle precio.
+
+## Editar perfil
+El botón **EDITAR PERFIL** está arriba en tu portal y en el panel del bar. Cambia tu foto, nombre, teléfono, correo, usuario y contraseña. Para cambiar el correo, el usuario o la contraseña debes escribir la contraseña actual. **Cancelar** no guarda nada.
+
+- **Datos del bar** es la segunda pestaña: nombre, logo, foto, dirección, teléfonos, horario e información comercial. Tus clientes ven esos datos en su perfil.
+- **Empleados:** cada uno edita su foto, nombre completo, teléfono, correo, usuario y contraseña. El nombre con el que firma las ventas, su rol y sus permisos solo los cambias tú, en **POS → Empleados → EDITAR PERFIL**.
+- **Clientes:** editan su foto, nombre, celular y correo. Al cambiar el celular conservan sus créditos e historial. Pueden ponerse una contraseña para que nadie más entre con su número; si la olvidan, comprueba que sea la persona y toca **Quitar la contraseña que olvidó** en su ficha.

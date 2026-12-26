@@ -82,3 +82,10 @@ En **Catálogo** están las fichas que consultan todos los bares: nombre, presen
 - **Pendiente de verificación**: no se encontró el código o las fuentes dicen otra cosa, por ejemplo que es de un six pack. La ficha explica el motivo.
 - Para resolver un pendiente, mira el empaque, abre **Revisar**, corrige el nombre o la presentación si hace falta, cambia el estado a **Verificado** y escribe con qué lo comprobaste. El código no se edita.
 - Cuando un bar confirma un código pendiente mirando el empaque, vale solo para ese bar. Aquí ves cuál fue y con qué nombre lo registró.
+
+## Editar perfiles
+**EDITAR PERFIL**, arriba en el Control Central, cambia tu foto, nombre, teléfono, correo, usuario y contraseña. Se guarda solo la huella de la contraseña y se cierran tus otras sesiones.
+
+- **Si la olvidas:** cambia `SUPERADMIN_PASSWORD` en Railway. Al cambiar la variable vuelve a mandar Railway, y el usuario vuelve a ser `superadmin` o el de `SUPERADMIN_USER`. Con la cuenta principal del primer bar pasa lo mismo con `ADMIN_PASSWORD`.
+- **Otras cuentas:** el mismo botón está en cada bar, administrador, propietario y vendedor. No cambia contraseñas ni permisos: eso sigue en sus propios botones.
+- **Empleados y clientes de un bar:** entra a su panel con **Entrar a su panel**.

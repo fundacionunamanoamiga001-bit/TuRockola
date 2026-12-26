@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -18,7 +18,7 @@ def backup_saas():
   source=sqlite3.connect(path); copy=sqlite3.connect(target+'.tmp'); source.backup(copy); copy.close(); source.close(); os.replace(target+'.tmp',target)
   print('Copia previa a suscripciones creada:',target,flush=True)
 backup_saas()
-multibar.init(DB); owners.setup(); billing.setup(); sitio.setup(); vendedores.setup(); productos.setup()
+multibar.init(DB); owners.setup(); billing.setup(); sitio.setup(); vendedores.setup(); productos.setup(); perfiles.setup()
 def db():
  c=sqlite3.connect(multibar.path(),timeout=15); c.row_factory=sqlite3.Row; return c
 def backup_multibar():
@@ -235,7 +235,7 @@ def init_bar(bar_id):
   setup_schema()
   with db() as c:
    c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
-  with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); parques.setup(c); radio.setup(c)
+  with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); parques.setup(c); radio.setup(c); perfiles.setup_bar(c)
   with db() as c:
    if bar_id>1:
     name=multibar.get(bar_id)['name']
@@ -383,8 +383,15 @@ class Handler(BaseHTTPRequestHandler):
   with lock: signups.setdefault(ip,[]).append(time.time())
   with db() as c:
    c.execute('BEGIN IMMEDIATE')
-   user=c.execute('SELECT blocked FROM customers WHERE phone=?',(phone,)).fetchone()
+   user=c.execute('SELECT blocked,clave FROM customers WHERE phone=?',(phone,)).fetchone()
    if user and user['blocked']: return self.send(403,{'error':BLOCKED})
+   if user and user['clave']:
+    # Solo quien puso contraseña en su perfil la necesita para entrar.
+    given=str(d.get('clave') or '')[:100]; key='cliente:%d:%s'%(multibar.current_id(),phone)
+    if not given: return self.send(403,{'error':'Este número tiene contraseña. Escríbela para entrar.','clave':True})
+    if owners.hit(key,8,900): return self.send(429,{'error':'Demasiados intentos. Espera quince minutos.','clave':True})
+    if not owners.matches(given,user['clave']): return self.send(403,{'error':'La contraseña no es correcta. Si la olvidaste, pide en la barra que te la quiten.','clave':True})
+    owners.forgive(key)
    if not user:
     c.execute('INSERT INTO customers(phone,created,name,mesa) VALUES(?,?,?,?)',(phone,int(time.time()),name,mesa)); welcome_credits(c,phone)
    else: c.execute("UPDATE customers SET name=CASE WHEN name='' THEN ? ELSE name END,mesa=? WHERE phone=?",(name,mesa,phone))
@@ -488,17 +495,22 @@ class Handler(BaseHTTPRequestHandler):
     owner=owners.find(token)
     return self.receipt(owner['bar_id']) if owner and not owner['must_change'] else self.send_error_page(401,'Entra primero a tu portal.',p,'/propietarios','Entrar')
    if not p.startswith('/api/'): return self.send(200,page_owners(),'text/html; charset=utf-8')
-   if action!='state': return self.send(404,{'error':'No encontrado'})
    owner=owners.find(token)
+   if action in ('perfil','perfil_bar'): return self.owner_profile(owner,action,None) if owner and not owner['must_change'] else self.send(401,{'error':'Ingresa con tu cuenta.'})
+   if action!='state': return self.send(404,{'error':'No encontrado'})
    if not owner: return self.send(401,{'error':'Ingresa con tu cuenta.','mail':owners.mail_ready()})
    return self.send(200,owners.state(owner,owner_summary))
   if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
   try:
    n=int(self.headers.get('Content-Length','0'))
    # Solo el cambio de logo, con sesión válida, admite un envío grande.
-   if n>(600000 if action=='brand' and owners.find(token) else 2000) or n<0: raise ValueError()
+   if n>(700000 if action in ('brand','perfil','perfil_bar') and owners.find(token) else 2000) or n<0: raise ValueError()
    d=json.loads(self.rfile.read(n)); assert isinstance(d,dict)
   except Exception: return self.send(400,{'error':'Solicitud inválida'})
+  if action in ('perfil','perfil_bar'):
+   owner=owners.find(token)
+   if not owner or owner['must_change']: return self.send(401,{'error':'Ingresa con tu cuenta.'})
+   return self.owner_profile(owner,action,d)
   try: data,fresh,bar_id=owners.post(action,d,token,self.ip())
   except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
   if fresh is None: return self.send(200,data)
@@ -519,25 +531,134 @@ class Handler(BaseHTTPRequestHandler):
   if method=='GET':
    if not p.startswith('/api/'): return self.send(200,page_sellers(),'text/html; charset=utf-8')
    me=vendedores.find(token)
+   if action=='perfil': return self.seller_profile(me,None) if me and not me['must_change'] else self.send(401,{'error':'Ingresa con tu usuario y contraseña.'})
    if action!='state': return self.send(404,{'error':'No encontrado'})
    return self.send(200,vendedores.state(me)) if me else self.send(401,{'error':'Ingresa con tu usuario y contraseña.'})
   if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
-  d=self.body_json(4000)
+  me=vendedores.find(token) if action=='perfil' else None
+  d=self.body_json(200000 if me else 4000)
   if d is None: return self.send(400,{'error':'Solicitud inválida'})
+  if action=='perfil': return self.seller_profile(me,d) if me and not me['must_change'] else self.send(401,{'error':'Tu sesión terminó. Vuelve a ingresar.'})
   try: data,fresh=vendedores.post(action,d,token,self.ip())
   except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
   if fresh is None: return self.send(200,data)
   return self.send(200,data,cookie=['vendedor=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s'%(fresh,vendedores.SESSION if fresh else 0,'; Secure' if SECURE else '')])
  def prove_super(self,d):
   """Cambiar credenciales ajenas exige escribir otra vez la clave del superadministrador: no basta la sesión abierta."""
-  key='super:'+self.ip(); now=time.time(); given=str(d.pop('auth','')).encode()
+  key='super:'+self.ip(); now=time.time(); given=str(d.pop('auth',''))[:100]
   with lock:
    a=[t for t in attempts.get(key,[]) if now-t<900]; attempts[key]=a
    if len(a)>=5: raise multibar.Stop('Demasiados intentos. Espera quince minutos.',429)
-   good=hmac.compare_digest(given,multibar.SUPER_PASSWORD.encode())
+   good=multibar.check_main('super',given)
    if good: attempts.pop(key,None)
    else: a.append(now)
   if not good: multibar.security_event('clave de superadministrador incorrecta','al restablecer accesos',self.ip()); raise multibar.Stop('Tu contraseña de superadministrador no es correcta.',403)
+ # ---------- EDITAR PERFIL: cada ruta saca la cuenta de su propia sesión ----------
+ def profile_of(self,p):
+  """(tipo, referencia) de quien tiene la sesión que pide esa ruta, o None."""
+  who=p.rsplit('/',1)[1]
+  if who=='bar': who='admin'; bar=True
+  else: bar=False
+  if who=='cliente':
+   with db() as c:
+    dev=self.device(c)
+    if not dev or not dev['active'] or dev['status']!='ok': return None
+    if c.execute('SELECT blocked FROM customers WHERE phone=?',(dev['phone'],)).fetchone()[0]: return None
+    return 'cliente',dev['phone']
+  if who=='empleado':
+   token=self.cookie('pos')
+   if not token: return None
+   with db() as c: r=c.execute('SELECT u.id FROM pos_sessions s JOIN pos_users u ON u.id=s.user WHERE s.token=? AND s.expires>? AND u.active=1',(digest(token),int(time.time()))).fetchone()
+   return ('empleado',r['id']) if r else None
+  if who!='admin': return None
+  if self.admin_session():
+   if bar: return 'bar',multibar.current_id()
+   with db() as c: r=c.execute('SELECT who FROM session_who WHERE token=?',(digest(self.cookie('session')),)).fetchone()
+   n=r['who'] if r else None
+   if n is None: return 'vieja',0
+   if n==-1: return 'invitado',0
+   return ('administrador',n) if n else ('admin',0)
+  o=self.owner()
+  if not o: return None
+  if bar: return ('bar',o['bar_id']) if 'configuracion' in o['perms'] else None
+  return 'propietario',o['id']
+ PROFILE_NOTE={'vieja':'Sal y vuelve a entrar con tu usuario para editar tu perfil.','invitado':'Entraste desde el Control Central. Tu perfil se edita allá.'}
+ def profile_get(self,p):
+  found=self.profile_of(p)
+  if not found: return self.send(401,{'error':'Entra con tu cuenta para ver tu perfil.'})
+  kind,ref=found
+  if kind in self.PROFILE_NOTE: return self.send(409,{'error':self.PROFILE_NOTE[kind]})
+  if kind=='bar': return self.send(200,perfiles.bar_view(ref))
+  try:
+   with (db() if kind in ('cliente','empleado') else multibar.platform()) as c: data=perfiles.view(c,kind,ref)
+  except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+  if kind=='cliente': data['bar']=perfiles.bar_card()
+  return self.send(200,data)
+ def profile_post(self,p,d):
+  found=self.profile_of(p)
+  if not found: return self.send(401,{'error':'Entra con tu cuenta para editar tu perfil.'})
+  kind,ref=found
+  if kind in self.PROFILE_NOTE: return self.send(409,{'error':self.PROFILE_NOTE[kind]})
+  try:
+   if kind=='propietario': return self.owner_profile(self.owner(),'perfil',d)
+   if kind=='bar':
+    o=None if self.admin_session() else self.owner(); changed=perfiles.bar_save(ref,d,o['name'] if o else 'Administrador')
+    if o and changed: owners.log(o,'Editó los datos del bar',', '.join(changed))
+    return self.send(200,{'ok':True})
+   if kind in ('cliente','empleado'):
+    with db() as c:
+     c.execute('BEGIN IMMEDIATE'); now,changed=perfiles.save(c,kind,ref,d,number=phone_number)
+     if 'contraseña' in changed:
+      if kind=='cliente': c.execute('UPDATE devices SET active=0 WHERE phone=? AND token!=?',(now,digest(self.cookie('device'))))
+      else: c.execute('DELETE FROM pos_sessions WHERE user=? AND token!=?',(ref,digest(self.cookie('pos'))))
+     if changed and kind=='cliente': c.execute('INSERT INTO admin_log(actor,action,phone,detail,created) VALUES(?,?,?,?,?)',('Cliente','Editó su perfil',now,', '.join({'phone':'número (antes %s)'%ref,'name':'nombre','email':'correo'}.get(x,x) for x in changed),int(time.time())))
+     if changed and kind=='empleado': pos.log(c,{'name':c.execute('SELECT name FROM pos_users WHERE id=?',(ref,)).fetchone()[0]},'Editó su perfil',', '.join(changed))
+    return self.send(200,{'ok':True})
+   with multibar.platform() as c:
+    _,changed=perfiles.save(c,kind,ref,d)
+    if changed: multibar.audit(c,multibar.current_id(),'Un administrador editó su perfil',', '.join(changed))
+   if 'contraseña' in changed:
+    # Se cierran sus otras sesiones; las de los demás administradores siguen abiertas.
+    with db() as c: c.execute('DELETE FROM sessions WHERE token!=? AND (token IN (SELECT token FROM session_who WHERE who=?) OR token NOT IN (SELECT token FROM session_who))',(digest(self.cookie('session')),ref))
+   return self.send(200,{'ok':True})
+  except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+ def owner_profile(self,owner,action,d):
+  try:
+   if action=='perfil_bar':
+    if 'configuracion' not in owner['perms']: raise multibar.Stop('Tu cuenta no tiene permiso para cambiar los datos del bar.',403)
+    if d is None: return self.send(200,perfiles.bar_view(owner['bar_id']))
+    changed=perfiles.bar_save(owner['bar_id'],d,owner['name'])
+    if changed: owners.log(owner,'Editó los datos del bar',', '.join(changed))
+    return self.send(200,{'ok':True})
+   with multibar.platform() as c:
+    if d is None: return self.send(200,perfiles.view(c,'propietario',owner['id']))
+    _,changed=perfiles.save(c,'propietario',owner['id'],d); fresh=owners.open_session(c,owner['id'],owner['bar_id']) if 'contraseña' in changed else None
+   if changed: owners.log(owner,'Editó su perfil',', '.join(changed))
+   return self.send(200,{'ok':True},cookie=['propietario=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s'%(fresh,owners.SESSION,'; Secure' if SECURE else '')] if fresh else None)
+  except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+ def seller_profile(self,me,d):
+  try:
+   with multibar.platform() as c:
+    if d is None: return self.send(200,perfiles.view(c,'vendedor',me['id']))
+    _,changed=perfiles.save(c,'vendedor',me['id'],d); fresh=None
+    if 'contraseña' in changed: c.execute('DELETE FROM seller_sessions WHERE seller=?',(me['id'],)); fresh=vendedores.open_session(c,me['id'])
+    if changed: vendedores.log(c,me['id'],me['name'],'Editó su perfil',', '.join(changed))
+   return self.send(200,{'ok':True},cookie=['vendedor=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s'%(fresh,vendedores.SESSION,'; Secure' if SECURE else '')] if fresh else None)
+  except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+ def super_profile(self,kind,ref,d):
+  """El superadministrador edita la ficha de otra cuenta. Las contraseñas ajenas se restablecen aparte, con su clave."""
+  if kind not in ('propietario','administrador','vendedor','bar') or not re.fullmatch(r'\d{1,9}',str(ref)): raise multibar.Stop('Cuenta no encontrada.',404)
+  ref=int(ref)
+  if kind=='bar':
+   if not multibar.get(ref): raise multibar.Stop('Bar no encontrado.',404)
+   if d is None: return perfiles.bar_view(ref)
+   perfiles.bar_save(ref,d,'Superadministrador'); return {'ok':True}
+  with multibar.platform() as c:
+   if d is None: return perfiles.view(c,kind,ref,own=False)
+   r=perfiles.row(c,kind,ref); _,changed=perfiles.save(c,kind,ref,d,own=False)
+   if changed: multibar.audit(c,r.get('bar_id') or 0,'Editó el perfil de un '+kind,'%s · %s'%(r['username'],', '.join(changed)))
+   if changed and kind=='vendedor': vendedores.log(c,ref,vendedores.BOSS,'Editó el perfil',', '.join(changed))
+  return {'ok':True}
  def super_area(self,method,p):
   self.raw_page=True
   token=self.cookie('superadmin'); ok=multibar.is_super(token,PASSWORD); secure='; Secure' if SECURE else ''
@@ -550,6 +671,11 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),**vendedores.panel(),'leads':sitio.leads(),'security':multibar.security_items(),'public_host':sitio.HOST})
    if p=='/api/super/catalog': return self.send(200,productos.panel())
    args=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+   if p=='/api/super/perfil':
+    with multibar.platform() as c: return self.send(200,perfiles.view(c,'super',0))
+   if p=='/api/super/perfil_de':
+    try: return self.send(200,self.super_profile((args.get('tipo') or [''])[0],(args.get('id') or [''])[0],None))
+    except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
    if p=='/api/super/owner_log':
     who=(args.get('owner') or [''])[0]
     return self.send(200,{'items':owners.history(int(who)) if re.fullmatch(r'\d{1,9}',who) else []})
@@ -572,7 +698,7 @@ class Handler(BaseHTTPRequestHandler):
   if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
   try:
    n=int(self.headers.get('Content-Length','0'))
-   if n>(600000 if ok else 2000) or n<0: raise ValueError()
+   if n>(700000 if ok else 2000) or n<0: raise ValueError()
    d=json.loads(self.rfile.read(n)); assert isinstance(d,dict)
   except Exception: return self.send(400,{'error':'Solicitud inválida o imagen demasiado grande.'})
   if p=='/api/super/login':
@@ -581,7 +707,7 @@ class Handler(BaseHTTPRequestHandler):
    with lock:
     a=[t for t in attempts.get(key,[]) if now-t<900]; attempts[key]=a
     if len(a)>=5: return self.send(429,{'error':'Espera quince minutos.'})
-    good=hmac.compare_digest(str(d.get('username','')).strip().lower().encode(),multibar.SUPER_USER.encode())&hmac.compare_digest(str(d.get('password','')).encode(),multibar.SUPER_PASSWORD.encode())
+    good=multibar.check_main('super',str(d.get('password',''))[:100])&hmac.compare_digest(str(d.get('username','')).strip().lower().encode(),multibar.super_user().encode())
     if not good: a.append(now); multibar.security_event('ingreso fallido al control central','',self.ip()); return self.send(403,{'error':'Usuario o contraseña incorrectos.'})
     attempts.pop(key,None)
    multibar.security_event('ingreso al control central','',self.ip())
@@ -602,7 +728,7 @@ class Handler(BaseHTTPRequestHandler):
      if bar['status']!='active': raise multibar.Stop('Activa el bar antes de entrar a su panel.',409)
      session=secrets.token_urlsafe(32)
      with multibar.use(bar['id']):
-      with db() as c: c.execute('INSERT INTO sessions VALUES(?,?)',(digest(session),int(time.time())+14400))
+      with db() as c: c.execute('INSERT INTO sessions VALUES(?,?)',(digest(session),int(time.time())+14400)); c.execute('INSERT OR REPLACE INTO session_who VALUES(?,-1)',(digest(session),))
       name=multibar.cookie_name('session')
      with multibar.platform() as c: multibar.audit(c,bar['id'],'Entró al panel del bar')
      self.send_response(200); body=json.dumps({'url':'/bar/%s/admin'%bar['slug']}).encode()
@@ -618,6 +744,13 @@ class Handler(BaseHTTPRequestHandler):
      c.execute('INSERT INTO admin_log(actor,action,phone,detail,created) VALUES(?,?,?,?,?)',('Superadministrador','Agregó créditos' if amount>0 else 'Descontó créditos',phone,'%+d · saldo %d'%(amount,balance(c,phone)),int(time.time())))
     with multibar.platform() as c: multibar.audit(c,bar['id'],'Ajustó créditos','%+d'%amount)
     return self.send(200,{'ok':True})
+   if action=='perfil':
+    with multibar.platform() as c:
+     _,changed=perfiles.save(c,'super',0,d)
+     if 'contraseña' in changed or 'username' in changed: c.execute('DELETE FROM super_sessions WHERE token!=?',(multibar.digest(token),)); multibar.security(c,'cambió el acceso del superadministrador',', '.join(x for x in changed if x in ('contraseña','username')),self.ip())
+     if changed: multibar.audit(c,0,'Editó su perfil',', '.join(changed))
+    return self.send(200,{'ok':True})
+   if action=='perfil_de': return self.send(200,self.super_profile(d.get('tipo'),d.get('id'),d))
    if action in ('owner_password','owner_temp','owner_invite','admin_reset'): self.prove_super(d)
    if action.startswith('owner_'): return self.send(200,owners.manage(action,d,self.ip()))
    if action.startswith('seller_'): return self.send(200,vendedores.manage(action,d))
@@ -643,6 +776,7 @@ class Handler(BaseHTTPRequestHandler):
   except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
  def get_bar(self):
   u=urllib.parse.urlparse(self.path); p=u.path; args=urllib.parse.parse_qs(u.query)
+  if p.startswith('/api/perfil/'): return self.profile_get(p)
   if p=='/pos': return self.send(200,(ROOT/'pos.html').read_bytes(),'text/html; charset=utf-8')
   if p=='/api/pos/backup':
    if not self.auth(): return self.send(401,{'error':'Solo el administrador.'})
@@ -802,19 +936,20 @@ class Handler(BaseHTTPRequestHandler):
   try:
    n=int(self.headers.get('Content-Length','0'))
    # Solo el personal con sesión puede enviar la foto de un producto.
-   if n>(160000 if p=='/api/pos/product' and (self.cookie('pos') or self.auth()) else 8192) or n<0: raise ValueError()
+   if n>(160000 if p in ('/api/pos/product','/api/pos/user') and (self.cookie('pos') or self.auth()) else 700000 if p.startswith('/api/perfil/') and self.profile_of(p) else 8192) or n<0: raise ValueError()
    d=json.loads(self.rfile.read(n)); assert isinstance(d,dict); self.body=d
   except Exception: return self.send(400,{'error':'Solicitud inválida'})
   if p.startswith('/api/') and clientes.needed(p,d):
    with db() as c: reason=clientes.denied(c,self.device(c),p,d)
    if reason: return self.send(403,{'error':reason})
+  if p.startswith('/api/perfil/'): return self.profile_post(p,d)
   if p=='/api/pos/login':
    ip=self.ip(); now=time.time()
    with lock:
     a=[t for t in attempts.get(ip,[]) if now-t<300]; attempts[ip]=a
     if len(a)>=10: return self.send(429,{'error':'Espera cinco minutos.'})
   if p.startswith('/api/pos/'):
-   with db() as c: result=pos.post(self,c,p,d,PASSWORD if multibar.current_id()==1 else None)
+   with db() as c: result=pos.post(self,c,p,d,(lambda secret:multibar.check_main('admin',secret)) if multibar.current_id()==1 else None)
    if p=='/api/pos/login' and result[0]==403:
     with lock: attempts.setdefault(self.ip(),[]).append(time.time())
     multibar.security_event('ingreso fallido de empleado','bar %d'%multibar.current_id(),self.ip())
@@ -938,13 +1073,16 @@ class Handler(BaseHTTPRequestHandler):
     if len(a)>=10: return self.send(429,{'error':'Espera cinco minutos.'})
     username=str(d.get('username','')).strip(); password=str(d.get('password',''))[:100]
     # La clave de Railway solo abre el primer bar; los demás entran con su usuario.
-    good=multibar.check_admin(username,password) if username else multibar.current_id()==1 and hmac.compare_digest(password.encode(),PASSWORD.encode())
+    # La cuenta principal también puede tener usuario, si su dueño se lo puso en EDITAR PERFIL.
+    first=multibar.current_id()==1; main=first and (not username or username.lower()==multibar.main_account('admin')['username'])
+    good=main and multibar.check_main('admin',password) or bool(username) and multibar.check_admin(username,password)
     if not good:
      a.append(now); multibar.security_event('ingreso fallido de administrador','bar %d'%multibar.current_id(),self.ip()); return self.send(403,{'error':'Usuario o contraseña incorrectos' if username else 'Contraseña incorrecta'})
     attempts.pop(ip,None)
    token=secrets.token_urlsafe(32)
    with db() as c:
     c.execute('DELETE FROM sessions WHERE expires<?',(int(now),)); c.execute('INSERT INTO sessions VALUES(?,?)',(digest(token),int(now)+43200))
+    c.execute('DELETE FROM session_who WHERE token NOT IN (SELECT token FROM sessions)'); c.execute('INSERT OR REPLACE INTO session_who VALUES(?,?)',(digest(token),0 if main and multibar.check_main('admin',password) else multibar.admin_id(username)))
    return self.send(200,{'ok':True},cookie='session='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200'+('; Secure' if SECURE else ''))
   if p=='/api/request':
    video=str(d.get('video',''))
@@ -1031,6 +1169,10 @@ class Handler(BaseHTTPRequestHandler):
     if c.execute('SELECT 1 FROM customers WHERE phone=?',(phone,)).fetchone(): return self.send(409,{'error':'Ese número ya está registrado.'})
     c.execute('INSERT INTO customers(phone,created,name,mesa) VALUES(?,?,?,?)',(phone,int(time.time()),name,table(d.get('mesa',''))))
     welcome_credits(c,phone); clientes.log(c,phone,'Registró al cliente',name)
+   elif p=='/api/admin/unlock':
+    phone=phone_number(d.get('phone',''))
+    if not c.execute("UPDATE customers SET clave='' WHERE phone=?",(phone,)).rowcount: return self.send(404,{'error':'Cliente no encontrado.'})
+    clientes.log(c,phone,'Quitó la contraseña')
    elif p=='/api/admin/functions':
     if not isinstance(d.get('off'),list): return self.send(400,{'error':'Solicitud no válida.'})
     if not clientes.set_functions(c,phone_number(d.get('phone','')),d['off']): return self.send(404,{'error':'Cliente no encontrado.'})

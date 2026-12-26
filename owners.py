@@ -16,7 +16,7 @@ RULES=(('/api/pos/','pos','productos'),('/api/parques/admin','parques'),('/api/c
  ('/api/admin/promo','tv','musica'),('/api/admin/orders','mensajes'),('/api/admin/order','mensajes'),('/api/admin/attend','mensajes'),
  ('/api/admin/stats','estadisticas'),('/api/settings','configuracion'),
  ('/api/admin/clients','clientes'),('/api/admin/client_detail','clientes'),('/api/admin/client','clientes'),('/api/admin/history','clientes'),
- ('/api/admin/functions','clientes'),('/api/admin/enable','clientes'),('/api/admin/credits_set','clientes'),('/api/admin/mesa','clientes'),
+ ('/api/admin/functions','clientes'),('/api/admin/unlock','clientes'),('/api/admin/enable','clientes'),('/api/admin/credits_set','clientes'),('/api/admin/mesa','clientes'),
  ('/api/admin/free','clientes'),('/api/admin/block','clientes'),('/api/credits','clientes'))
 OPEN=('/api/state','/api/logout')
 SESSION=43200; RESET=3600; VERIFY=86400; INVITE=604800
@@ -77,7 +77,7 @@ def allowed(owner,path):
  return any(p in owner['perms'] for p in need)
 def log(owner,action,detail=''):
  with multibar.platform() as c: c.execute('INSERT INTO owner_log(owner_id,bar_id,action,detail,created) VALUES(?,?,?,?,?)',(owner['id'],owner['bar_id'],action[:80],str(detail)[:200],int(time.time())))
-USES={'credits':'ajustó créditos','credits_set':'fijó créditos','client':'registró un cliente','block':'bloqueó o desbloqueó un cliente','enable':'habilitó un cliente','functions':'cambió funciones de un cliente','mesa':'cambió una mesa','free':'liberó una mesa',
+USES={'credits':'ajustó créditos','credits_set':'fijó créditos','client':'registró un cliente','block':'bloqueó o desbloqueó un cliente','enable':'habilitó un cliente','functions':'cambió funciones de un cliente','unlock':'quitó la contraseña de un cliente','mesa':'cambió una mesa','free':'liberó una mesa',
  'control':'manejó la cola','play':'puso una canción','genre':'cambió la música automática','playlist':'cambió la lista del DJ','catalog':'cambió las populares','promo':'cambió promociones','attend':'atendió una solicitud','order':'anotó un pedido','settings':'cambió la configuración','logout':'salió','product':'guardó un producto','pay':'cobró una cuenta'}
 def log_use(owner,path,body):
  """Actividad del propietario en su panel. Sin datos personales ni claves."""
@@ -110,7 +110,7 @@ def use_token(c,token,kind):
  c.execute('DELETE FROM owner_tokens WHERE owner_id=? AND kind=?',(r['id'],kind)); return r
 def username_for(slug):
  base=(re.sub(r'[^a-z0-9]','',slug) or 'bar')[:24]; base=base if len(base)>=3 else base+'bar'
- with multibar.platform() as c: used={r['username'] for r in c.execute('SELECT username FROM owners')}|{multibar.SUPER_USER}
+ with multibar.platform() as c: used={r['username'] for r in c.execute('SELECT username FROM owners')}|{multibar.super_user()}
  return next(u for u in [base]+[base+str(i) for i in range(2,9999)] if u not in used)
 def invite(owner_id):
  """Credenciales iniciales: un enlace de un solo uso (7 días) para que el propietario cree su propia clave.
@@ -273,14 +273,14 @@ def data_of(d):
  if not bar: raise Stop('Elige el establecimiento.',404)
  name=multibar.clean(d.get('name'),50); user=login_of(d.get('username'))
  if len(name)<3: raise Stop('Escribe el nombre del propietario.')
- if not re.fullmatch(r'[a-z0-9._-]{3,30}',user) or user==multibar.SUPER_USER: raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios, y no puede ser el del superadministrador.')
+ if not re.fullmatch(r'[a-z0-9._-]{3,30}',user) or user==multibar.super_user(): raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios, y no puede ser el del superadministrador.')
  if not isinstance(d.get('perms'),list): raise Stop('Elige los permisos.')
  return bar,{'bar_id':bar['id'],'name':name,'username':user,'email':email_of(d.get('email')),'perms':','.join(p for p in PERMS if p in d['perms'])}
 def onboard(d,init_bar):
  """Alta completa de un establecimiento: bar, plan, propietario e invitación. Todo se valida antes de crear."""
  name=multibar.clean(d.get('owner_name'),50); mail=email_of(d.get('owner_email')); user=login_of(d.get('owner_username')); info=multibar.fields(d)
  if len(name)<3: raise Stop('Escribe el nombre del propietario.')
- if user and (not re.fullmatch(r'[a-z0-9._-]{3,30}',user) or user==multibar.SUPER_USER): raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios.')
+ if user and (not re.fullmatch(r'[a-z0-9._-]{3,30}',user) or user==multibar.super_user()): raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios.')
  if d.get('cycle','mensual') not in billing.CYCLES: raise Stop('Elige mensual o anual.')
  with multibar.platform() as c:
   billing.plan_row(c,d.get('plan'))
@@ -316,8 +316,8 @@ def manage(name,d,ip=''):
    fresh=temporary() if name=='owner_temp' else new_password(d); hashed=multibar.hash_password(fresh)
    with multibar.platform() as c:
     c.execute('UPDATE owners SET password=?,must_change=1 WHERE id=?',(hashed,r['id']))
-    multibar.audit(c,r['bar_id'],'Generó contraseña temporal' if name=='owner_temp' else 'Restableció contraseña de propietario','%s · por %s%s'%(r['username'],multibar.SUPER_USER,' · IP '+ip if ip else ''))
-   log(r,'Contraseña restablecida','por '+multibar.SUPER_USER); forgive('who:'+r['username'],'who:'+r['email'])
+    multibar.audit(c,r['bar_id'],'Generó contraseña temporal' if name=='owner_temp' else 'Restableció contraseña de propietario','%s · por %s%s'%(r['username'],multibar.super_user(),' · IP '+ip if ip else ''))
+   log(r,'Contraseña restablecida','por '+multibar.super_user()); forgive('who:'+r['username'],'who:'+r['email'])
    if name=='owner_temp': return {'ok':True,'password':fresh}
   elif name=='owner_invite': return {'ok':True,**invite(r['id'])}
   elif name=='owner_active':
