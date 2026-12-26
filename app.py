@@ -161,9 +161,33 @@ def yt(q):
  p=urllib.parse.urlencode({'part':'snippet','type':'video','videoEmbeddable':'true','videoSyndicated':'true','maxResults':15,'q':q,'key':KEY})
  with urllib.request.urlopen('https://www.googleapis.com/youtube/v3/search?'+p,timeout=12) as r: data=json.load(r)
  return [{'video':x['id']['videoId'],'title':x['snippet']['title'],'thumb':x['snippet']['thumbnails'].get('medium',{}).get('url','')} for x in data.get('items',[]) if 'videoId' in x.get('id',{})]
+# Equipos que están dando sonido en cada bar: {bar: {equipo: última señal}}. Solo en memoria.
+sound_on={}
+def sound_mark(name,on=True):
+ seen=sound_on.setdefault(multibar.current_id(),{})
+ if on and (name in seen or len(seen)<50): seen[name]=time.time()
+ elif not on: seen.pop(name,None)
+def sound_where(me=''):
+ # Dónde suena, sin contar el equipo que pregunta: 'tv', 'equipo' o ''.
+ now=time.time(); seen=sound_on.get(multibar.current_id(),{})
+ for name in [n for n,t in list(seen.items()) if now-t>8]: seen.pop(name,None)
+ return 'tv' if 'tv' in seen else 'equipo' if any(n!=me for n in list(seen)) else ''
+def play_now(c,rid):
+ # Suena de una vez. La solicitud de un cliente que se corta no se pierde: vuelve a ser la primera de los clientes.
+ cur=c.execute('SELECT * FROM requests WHERE id=?',(setting(c,'current') or 0,)).fetchone()
+ if cur:
+  if cur['phone']:
+   c.execute("UPDATE requests SET status='queued',started=0 WHERE id=?",(cur['id'],)); music.first(c,cur['id'])
+   music.log(c,cur['id'],'devuelta a la cola','Administrador')
+  else:
+   c.execute("UPDATE requests SET status='skipped' WHERE id=?",(cur['id'],)); music.log(c,cur['id'],'saltada','Administrador')
+ play(c,rid)
 def admin_song(c,video,info,mode):
  c.execute('BEGIN IMMEDIATE')
  cur=c.execute('SELECT * FROM requests WHERE id=?',(setting(c,'current') or 0,)).fetchone()
+ if cur and cur['video']==video and mode=='replace':
+  if not sound_where('?'): c.execute('UPDATE requests SET started=? WHERE id=?',(int(time.time()),cur['id']))
+  setval(c,'paused','0'); return 200,{'ok':True,'playing':True}
  if cur and cur['video']==video: return 409,{'error':'Esa canción ya está sonando.'}
  # Si un cliente ya la pidió, se adelanta su solicitud en lugar de duplicarla.
  row=c.execute("SELECT id,priority FROM requests WHERE video=? AND status='queued' AND mesa!='DJ' ORDER BY "+music.ORDER,(video,)).fetchone()
@@ -175,14 +199,7 @@ def admin_song(c,video,info,mode):
  edge='MAX(COALESCE(pos,id)),0)+1' if mode=='priority' else 'MIN(COALESCE(pos,id)),0)-1'
  c.execute("UPDATE requests SET pos=(SELECT COALESCE("+edge+" FROM requests WHERE status='queued' AND priority=1 AND id!=?) WHERE id=?",(rid,rid))
  music.log(c,rid,{'next':'elegida para sonar','priority':'agregada a prioridad','replace':'reemplazó la actual'}[mode],'Administrador')
- if mode=='replace' and cur:
-  if cur['phone']:
-   # La solicitud de un cliente no se pierde: vuelve a ser la primera de los clientes.
-   c.execute("UPDATE requests SET status='queued',started=0 WHERE id=?",(cur['id'],)); music.first(c,cur['id'])
-   music.log(c,cur['id'],'devuelta a la cola','Administrador')
-  else:
-   c.execute("UPDATE requests SET status='skipped' WHERE id=?",(cur['id'],)); music.log(c,cur['id'],'saltada','Administrador')
-  play(c,rid)
+ if mode=='replace': play_now(c,rid)
  elif not cur: nextsong(c)
  return 200,{'ok':True,'playing':setting(c,'current')==str(rid)}
 tv_slots=threading.Semaphore(100)
@@ -601,6 +618,7 @@ class Handler(BaseHTTPRequestHandler):
   if p=='/logo.jpg': return self.send(200,(ROOT/'logo.jpg').read_bytes(),'image/jpeg')
   if p=='/tv': return self.send(200,(ROOT/'tv.html').read_bytes(),'text/html; charset=utf-8')
   if p=='/api/tv/state': return self.send(200,tv_state())
+  if p=='/api/tv/alive': sound_mark('tv'); return self.send(200,{'ok':True})
   if p=='/api/tv/events': return self.tv_events()
   if p in ('/','/cliente','/admin','/player'):
    return self.send(200,page(p),'text/html; charset=utf-8')
@@ -615,6 +633,9 @@ class Handler(BaseHTTPRequestHandler):
     queue=rows(c,"SELECT id,video,title,artist,thumb,mesa,genre,status,priority FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER)
     data={'parques':parques.enabled(c),'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
+     me=args.get('equipo',[''])[0]
+     if re.fullmatch(r'e[a-z0-9]{6,20}',me): sound_mark(me,args.get('suena')==['1'])
+     data['sound']=sound_where(me)
      one=lambda sql:c.execute(sql).fetchone()[0]
      data['pendingOrders']=one("SELECT COUNT(*) FROM orders WHERE status='pending'")
      data['pendingServices']=one("SELECT COUNT(*) FROM services WHERE status='pending'")
@@ -1004,8 +1025,7 @@ class Handler(BaseHTTPRequestHandler):
     elif action=='undedicate' and r: c.execute("UPDATE requests SET dedication='' WHERE id=?",(rid,)); music.log(c,rid,'sin dedicatoria','Administrador')
     elif action=='pause': setval(c,'paused','0' if setting(c,'paused')=='1' else '1'); music.log(c,cur or 0,'pausada' if setting(c,'paused')=='1' else 'reanudada','Administrador')
     elif action=='play' and r and r['status']=='queued':
-     music.first(c,rid); music.log(c,rid,'adelantada','Administrador')
-     if not cur: nextsong(c)
+     music.log(c,rid,'adelantada','Administrador'); play_now(c,rid)
     elif action in ('up','down') and r and r['status']=='queued':
      if music.move(c,rid,-1 if action=='up' else 1): music.log(c,rid,'subida un puesto' if action=='up' else 'bajada un puesto','Administrador')
     elif action=='start' and not cur: nextsong(c)

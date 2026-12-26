@@ -405,13 +405,13 @@ async function loadGenre(){let g=await api('admin/genre'),key=JSON.stringify(g),
  $('gListCard').hidden=!g.songs.length;$('gListTitle').textContent='Canciones de '+g.name;
  fill('gList',g.songs.map(s=>{let d=item(s.title,s.artist,s.thumb);d.append(btn('Quitar',async()=>{await api('admin/genre',{action:'remove',genre:s.genre,video:s.video});await loadGenre()},'red'));return d}),'')}
 $('genreForm').onsubmit=e=>{e.preventDefault();run(async()=>{let s=$('genreSel');await api('admin/genre',{action:'save',genre:s.value});s.dataset.saved=s.value;await loadGenre();msg('✅ Configuración guardada. El género entra en el próximo cambio de canción.')})};
-$('gStart').onclick=()=>run(async()=>{await api('admin/genre',{action:'toggle',on:true});await refresh();msg('✅ Música automática activada.')});
+$('gStart').onclick=()=>run(async()=>{await api('admin/genre',{action:'toggle',on:true});await hear('✅ Música automática activada.')});
 $('gPause').onclick=()=>run(async()=>{await api('admin/genre',{action:'toggle',on:false});await refresh();msg('⏸ Música automática en pausa. Los pedidos siguen sonando.')});
 async function openConfig(){$('roomName').value=state.room;$('autodj').checked=state.autodj;$('showNext').checked=state.show_next;await open('config')}
 $('configForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('settings',{room:$('roomName').value,autodj:$('autodj').checked,show_next:$('showNext').checked});await refresh();msg('✅ Configuración guardada.')})};
 async function stats(){await open('stats');let s=await api('admin/stats');$('statItems').replaceChildren(...[['Clientes','clients'],['Bloqueados','blocked'],['Canciones pedidas','songs'],['Pedidas hoy','today'],['Créditos entregados','given'],['Créditos retirados','taken'],['Créditos consumidos','used'],['Saldo en clientes','balance']].map(([t,k])=>{let d=el('div','',t);d.prepend(el('b','',s[k]));return d}));fill('topItems',s.top.map(x=>item(x.name||'+'+x.phone,x.times+' canciones')),'Todavía no hay datos.')}
 async function control(action,id){await api('control',{action,id});await refresh();if(view==='control')await loadLive()}
-$('start').onclick=()=>run(()=>control('start'));$('next').onclick=$('skip').onclick=()=>run(()=>control('next'));
+$('start').onclick=()=>run(async()=>{await control('start');await hear()});$('next').onclick=$('skip').onclick=()=>run(()=>control('next'));
 $('pause').onclick=$('hold').onclick=()=>run(()=>control('pause'));
 $('djForm').onsubmit=e=>{e.preventDefault();run(async()=>{msg('Buscando…');let r=await api('search?q='+encodeURIComponent($('djQ').value));msg('');fill('djResults',r.items.map(x=>{let d=item(x.title,'',x.thumb);d.append(btn('🤖 Al DJ',async()=>{await api('admin/playlist',{video:x.video});await loadLive();msg('✅ Agregada al DJ automático.')}));return d}),'No se encontraron videos.')})};/*/A*/
 const SONG={playing:'🔊 Sonando',queued:'⏳ En cola',done:'✔️ Reproducida',skipped:'⏭ Saltada',rejected:'🗑️ Eliminada'};
@@ -426,18 +426,18 @@ function paintQueue(){let list=state.requests,key=JSON.stringify([list,state.pau
  $('queueTitle').textContent='🎵 PRÓXIMAS CANCIONES'+(next.length?' ('+next.length+')':'');
  if(!next.length)return $('queue').replaceChildren(el('p','empty','¡Pide tu canción y pon el ambiente!'));
  $('queue').replaceChildren(...next.map((x,n)=>{let d=item(x.title,[x.artist,where(x),!staff&&state.me&&state.me.mesa&&x.mesa===state.me.mesa&&'⭐ Tu mesa'].filter(Boolean).join(' · '),x.thumb);if(x.priority)d.className+=' vip';d.prepend(el('div','num',n+1));
-  /*A*/if(staff&&state.admin){let a=el('div','acts');a.append(btn('▶ Ahora',()=>control('play',x.id),''),...moves(x,list),btn('Eliminar',()=>control('reject',x.id),'red'),btn('Bloquear video',async()=>{if(confirm('¿Bloquear este video para siempre?'))await control('block',x.id)},'red'));d.append(a)}/*/A*/return d}))}
+  /*A*/if(staff&&state.admin){let a=el('div','acts');a.append(btn('▶ Ahora',()=>playNow(x.id),''),...moves(x,list),btn('Eliminar',()=>control('reject',x.id),'red'),btn('Bloquear video',async()=>{if(confirm('¿Bloquear este video para siempre?'))await control('block',x.id)},'red'));d.append(a)}/*/A*/return d}))}
 /*C*/async function loadRequests(){let r=await api('my/requests');fill('mineItems',r.items.map(x=>item(x.title,[x.artist,x.dedication&&'💌 '+x.dedication,SONG[x.status]+(x.position?' · puesto '+x.position:''),when(x.created)].filter(Boolean).join(' · '),x.thumb)),'Aún no has pedido canciones.')}/*/C*/
 /*A*/let liveKey='';
 async function loadLive(){let r=await api('admin/music'),key=JSON.stringify(r);if(key===liveKey)return;liveKey=key;
  fill('liveItems',r.queue.map(x=>{let d=item((x.position?x.position+'. ':'')+x.title,[x.artist,x.mesa==='DJ'?'':x.name||(x.phone?'+'+x.phone:''),x.dedication&&'💌 '+x.dedication,where(x),when(x.created),SONG[x.status]].filter(Boolean).join(' · '));
-  if(x.dedication)d.append(btn('Quitar dedicatoria',()=>control('undedicate',x.id)));if(x.status==='queued')d.append(btn('REPRODUCIR AHORA',()=>control('play',x.id),''),...moves(x,r.queue));d.append(btn('ELIMINAR',()=>control('reject',x.id),'red'),btn('Bloquear video',async()=>{if(confirm('¿Bloquear este video para siempre?'))await control('block',x.id)}));return d}),'No hay canciones sonando ni en cola.');
+  if(x.dedication)d.append(btn('Quitar dedicatoria',()=>control('undedicate',x.id)));if(x.status==='queued')d.append(btn('▶ REPRODUCIR AHORA',()=>playNow(x.id),''),...moves(x,r.queue));d.append(btn('ELIMINAR',()=>control('reject',x.id),'red'),btn('Bloquear video',async()=>{if(confirm('¿Bloquear este video para siempre?'))await control('block',x.id)}));return d}),'No hay canciones sonando ni en cola.');
  fill('logItems',r.history.map(x=>item(x.action.toUpperCase()+' · '+x.title,[where(x),x.actor,when(x.created)].join(' · '))),'Todavía no hay historial.');
  fill('playlistItems',r.playlist.map(x=>{let d=item(x.title,x.artist);d.append(btn('Quitar',async()=>{await api('admin/playlist',{video:x.video,action:'remove'});await loadLive()},'red'));return d}),'La lista está vacía.');
  fill('promoItems',r.promos.map(x=>{let d=item(x.text);d.append(btn('Quitar',async()=>{await api('admin/promo',{id:x.id,action:'remove'});await loadLive()},'red'));return d}),'Sin promociones.')}
-async function vipPlay(video,mode){let r=await api('admin/play',{video,mode});await loadVip();msg(r.playing?'✅ Ya está sonando.':mode==='priority'?'✅ Agregada a prioridad.':'✅ Sonará apenas termine la actual.')}
+async function vipPlay(video,mode){let r=await api('admin/play',{video,mode});if(mode==='replace')return hear();await refresh();msg(r.playing?'✅ Ya está sonando.':mode==='priority'?'✅ Agregada a prioridad.':'✅ Sonará apenas termine la actual.')}
 async function loadVip(){let r=await api('admin/music');fill('vipItems',r.queue.filter(x=>x.status==='playing'||x.priority).map(x=>item((x.position?x.position+'. ':'')+x.title,[SONG[x.status],where(x)].join(' · '))),'No hay nada sonando ni en prioridad.')}
-$('vipForm').onsubmit=e=>{e.preventDefault();run(async()=>{msg('Buscando…');let r=await api('search?q='+encodeURIComponent($('vipQ').value));msg('');fill('vipResults',r.items.map(x=>{let d=item(x.title,'',x.thumb);d.append(btn('▶ REPRODUCIR AHORA',()=>vipPlay(x.video,'next'),''),btn('⭐ AGREGAR A PRIORIDAD',()=>vipPlay(x.video,'priority')),btn('🔁 REEMPLAZAR CANCIÓN ACTUAL',async()=>{if(confirm('¿Cortar la canción que suena y poner esta?'))await vipPlay(x.video,'replace')},'red'));return d}),'No se encontraron videos.')})};
+$('vipForm').onsubmit=e=>{e.preventDefault();run(async()=>{msg('Buscando…');let r=await api('search?q='+encodeURIComponent($('vipQ').value));msg('');fill('vipResults',r.items.map(x=>{let d=item(x.title,'',x.thumb);d.append(btn('▶ REPRODUCIR AHORA',()=>vipPlay(x.video,'replace'),''),btn('⏭ PONER DE SIGUIENTE',()=>vipPlay(x.video,'next')),btn('⭐ AGREGAR A PRIORIDAD',()=>vipPlay(x.video,'priority')));return d}),'No se encontraron videos.')})};
 $('historyBtn').onclick=()=>{$('logCard').hidden=false;$('logCard').scrollIntoView()};
 $('promoForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('admin/promo',{text:$('promoText').value});e.target.reset();await loadLive()})};
 /*/A*/
@@ -464,11 +464,20 @@ function render(){let m=state.me;/*A*/$('hold').textContent=$('pause').textConte
  if(staff&&state.admin)for(let [t,n] of [[ordersTile,state.pendingServices],[ordersBadge,state.pendingOrders]]){t.querySelector('.badge')?.remove();if(n)t.append(el('span','badge',n))}
  /*/A*/
  paintQueue()}
-async function refresh(){if(refreshing)return;refreshing=true;try{state=await api('state');render();
+async function refresh(){if(refreshing)return;refreshing=true;try{state=await api('state'/*A*/+(staff?'?equipo='+unit+(active?'&suena=1':''):'')/*/A*/);render();
  if(staff){/*A*/if(!state.admin&&view!=='login')show('login');else if(state.admin&&view==='login')show(location.pathname==='/player'?'play':'admin')/*/A*/}
  else{/*C*/let out=['welcome','register'];if(!state.me&&!out.includes(view))show('welcome');else if(state.me&&out.includes(view))show(main_view())/*/C*/}
  if(!state.key_configured)msg('El servidor aún no tiene configurada la clave de YouTube.');/*A*/if((view==='orders'||view==='services')&&state.admin)await loadOrders();if(view==='control'&&state.admin)await loadLive();if(view==='adminMusic'&&state.admin)await loadVip();if(view==='partyAdmin'&&state.admin)await loadParty();if(view==='wheelAdmin'&&state.admin)await loadWheelAdmin();if(view==='genreAdmin'&&state.admin)await loadGenre();if(view==='chatAdmin'&&state.admin)await loadChatAdmin();if(view==='tables'&&state.admin)await loadTables();if(view==='clientPanel'&&state.admin)await loadPanel();if(view==='clientCard'&&state.admin)await loadCard();if(active&&!state.current&&state.requests.length)await api('control',{action:'start'});syncPlayer();/*/A*//*C*/if(view==='attention'&&state.me)await loadMine();if(view==='solos'&&state.me)await loadChat();if(view==='mine'&&state.me)await loadRequests();if(view==='party'&&state.me){paintParty();await loadRank();await loadContest()}/*/C*/}finally{refreshing=false}}
-/*A*/// La música sigue en una franja abajo; el video queda a la vista, como pide YouTube.
+/*A*/// "Ahora" suena de una vez: si ningún equipo está dando sonido, lo da este.
+const unit='e'+Math.random().toString(36).slice(2,12).padEnd(8,'0');
+async function hear(text='✅ Sonando ahora.'){while(refreshing)await new Promise(r=>setTimeout(r,60));await refresh();if(active){syncPlayer();return msg(text)}
+ if(state.sound)return msg(text+(state.sound==='tv'?' Se oye en el televisor.':' Se oye en el equipo que tiene el reproductor.')+' Si la quieres oír aquí, abre Reproductor y actívalo.');
+ turnOn();msg(text)}
+async function playNow(id){await api('control',{action:'play',id});await hear();if(view==='control')await loadLive()}
+function turnOn(){active=true;dock();stayAwake();if(!window.YT){let s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.append(s)}else if(ready){last='';syncPlayer()}
+ // Algunos celulares exigen tocar el video la primera vez.
+ setTimeout(()=>{if(active&&!state.paused&&state.current&&!(ready&&[1,3].includes(player.getPlayerState())))msg('Si no suena, toca el video una vez.')},6000)}
+// La música sigue en una franja abajo; el video queda a la vista, como pide YouTube.
 function dock(){let small=active&&view!=='play';$('play').hidden=view!=='play'&&!active;$('play').classList.toggle('dock',small);document.body.classList.toggle('withMusic',small);$('activate').hidden=active;$('off').hidden=!active;$('big').hidden=!small||module}
 function stopMusic(){if(!active)return;active=false;last='';if(player&&ready)player.stopVideo();$('playing').textContent='';if(awake){awake.release().catch(()=>{});awake=null}}
 // Mientras suena, la pantalla no se apaga sola: con la pantalla apagada YouTube se detiene.
@@ -479,6 +488,6 @@ function openModule(url){if(!active){location.href=url;return}let f=document.cre
 window.Modulo={cerrar:(go,steps)=>{module=false;Atras.sobrar(steps);$('module').replaceChildren();$('module').hidden=true;document.body.classList.remove('withModule');dock();return run(async()=>{await refresh();if(state.admin&&SHORTCUT[go])await SHORTCUT[go]()})}};
 function syncPlayer(){if(!active||!ready)return;let x=state.requests.find(x=>x.status==='playing');if(!x){if(last){player.stopVideo();last=''}$('playing').textContent='Sin canción en reproducción';return}if(last!==String(x.id)){last=String(x.id);$('playing').textContent=x.title;player.loadVideoById(x.video)}if(state.paused)player.pauseVideo();else if(player.getPlayerState&&player.getPlayerState()===2)player.playVideo()}
 window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('player',{width:'100%',height:'100%',playerVars:{playsinline:1},events:{onReady:()=>{ready=true;syncPlayer()},onStateChange:e=>{if(active&&e.data===YT.PlayerState.ENDED&&last)run(()=>control('finish',Number(last)))},onError:()=>{let x=state.requests.find(x=>String(x.id)===last);if(active&&x&&x.mesa==='DJ')return setTimeout(()=>run(async()=>{if(last===String(x.id)){await api('tv/ended',{id:x.id,error:true});await refresh()}}),4000);if(active)msg('YouTube no permite reproducir este video. Pulsa Siguiente.')}}})};
-$('activate').onclick=()=>run(async()=>{active=true;dock();stayAwake();if(!window.YT){let s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.append(s)}else if(ready){last='';syncPlayer()}await control('start');msg('Si el navegador bloquea el audio, pulsa reproducir en el video.')});/*/A*/
+$('activate').onclick=()=>run(async()=>{turnOn();await control('start').catch(()=>refresh())});/*/A*/
 if(staff)document.title='NEBULA CLUB BAR · Administrador';show(staff?'login':'welcome');run(async()=>{await refresh();/*A*/let go=SHORTCUT[location.hash.slice(1)];if(staff&&state.admin&&go)await go()/*/A*/});setInterval(()=>run(refresh),3000);
 </script></body></html>

@@ -353,6 +353,20 @@ class T(unittest.TestCase):
  def test_20e_secciones_dentro_del_panel(self):
   for page,own in (('/pos',1),('/parques',1),('/propietarios',1),('/super',1),('/bar/nebula/pos',1),('/admin',0),('/',0),('/tv',0),('/nebula-club',0),('/api/state',0)):
    p=Person(); self.ok(p(page)); self.assertEqual(p.headers['X-Frame-Options'],'SAMEORIGIN' if own else 'DENY',page); self.assertIn("frame-ancestors 'self'" if own else "frame-ancestors 'none'",p.headers['Content-Security-Policy'],page)
+ def test_20f_reproducir_ahora(self):
+  A=Person(); self.ok(A('/api/login',{'password':'admin-prueba-1'})); c=sqlite3.connect(DATA+'/rockola.db',timeout=10)
+  def put(video,phone,status): return c.execute("INSERT INTO requests(video,title,thumb,mesa,status,created,seconds,started,artist,phone) VALUES(?,?,'','4',?,1,200,1,'',?)",(video,video,status,phone)).lastrowid
+  with c: a=put('aaaaaaaaaaa','3001112233','playing'); b=put('bbbbbbbbbbb','3001112244','queued'); d=put('ddddddddddd',None,'queued'); c.execute("UPDATE settings SET value=? WHERE key='current'",(str(a),)); c.execute("UPDATE settings SET value='1' WHERE key='paused'")
+  st=lambda i:c.execute('SELECT status FROM requests WHERE id=?',(i,)).fetchone()[0]
+  self.ok(A('/api/control',{'action':'play','id':d})); s=self.ok(A('/api/state')); self.assertEqual((s['current'],s['paused']),(str(d),False)); self.assertEqual((st(a),st(b),st(d)),('queued','queued','playing'))
+  self.assertEqual([x['id'] for x in s['requests']][:3],[d,a,b])   # la del cliente que se cortó sigue de primera
+  self.assertIn(Person()('/api/control',{'action':'play','id':b})[0],(401,403)); self.assertEqual(st(b),'queued')
+  # Quién está dando sonido
+  self.assertEqual(s['sound'],''); self.ok(A('/api/state?equipo=eaaaaaaa&suena=1')); self.assertEqual(self.ok(A('/api/state?equipo=eaaaaaaa&suena=1'))['sound'],''); self.assertEqual(self.ok(A('/api/state?equipo=ebbbbbbb'))['sound'],'equipo')
+  self.ok(A('/api/state?equipo=eaaaaaaa')); self.assertEqual(self.ok(A('/api/state?equipo=ebbbbbbb'))['sound'],''); self.ok(Person()('/api/state?equipo=eccccccc&suena=1')); self.assertEqual(self.ok(A('/api/state?equipo=ebbbbbbb'))['sound'],''); self.assertNotIn('sound',self.ok(Person()('/api/state')))
+  self.ok(Person()('/api/tv/state')); self.assertEqual(self.ok(A('/api/state'))['sound'],''); self.ok(Person()('/api/tv/alive')); self.assertEqual(self.ok(A('/api/state'))['sound'],'tv')
+  with c: c.execute('DELETE FROM requests WHERE id IN (?,?,?)',(a,b,d)); c.execute("UPDATE settings SET value='' WHERE key='current'")
+  c.close()
  def test_21_solicitudes(self):
   lead={'kind':'contratar','name':'Ana <b>Ruiz</b>','bar':'La Esquina','phone':'300 123 4567','plan':'PREMIUM','consent':True}; url='/api/sitio/solicitud'
   self.ok(Person()(url,lead),503)   # sin responsable identificado no se reciben datos
