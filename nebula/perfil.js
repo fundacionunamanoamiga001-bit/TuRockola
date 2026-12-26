@@ -6,6 +6,7 @@ var css='.pfFondo{position:fixed;inset:0;z-index:60;background:#0b0420e6;overflo
 +'.pf button,.pf .pfSube{font:inherit;font-weight:700;color:#fff;min-height:50px;padding:12px 16px;border:0;border-radius:14px;cursor:pointer;background:#4b2f95;display:inline-flex;align-items:center;justify-content:center}.pf .pfSube{margin:0;font-size:15px;min-height:46px}.pf button.pfOk{background:linear-gradient(135deg,#8b3df0,#d62f92);flex:2}.pf button:disabled{opacity:.6}.pf :focus-visible,.pf input[type=file]:focus-visible+span{outline:3px solid #ffd166;outline-offset:2px}'
 +'.pfFoto{display:flex;align-items:center;gap:14px;margin:14px 0 4px;flex-wrap:wrap}.pfFoto>div:last-child{display:flex;gap:8px;flex-wrap:wrap}.pfCara{width:92px;height:92px;border-radius:50%;object-fit:cover;background:#4b2f95;display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:800;color:#ffd166;flex:none}.pfCara.pfLogo{border-radius:18px}.pfFin{display:flex;gap:10px;position:sticky;bottom:-14px;background:#1f1047;padding:14px 0 6px;margin-top:10px}.pfFin button{flex:1}.pfError{color:#1b1300;background:#ffd166;border-radius:12px;padding:10px 12px;font-weight:600}.pfError:empty{display:none}'
 +'.pfPestanas{display:flex;gap:8px;margin:0 0 14px}.pfPestanas button{flex:1;padding:10px}.pfPestanas button[aria-selected=true]{background:#f4edff;color:#22104f}.pfBar{border-top:1px solid #5b3fa8;margin-top:18px;padding-top:6px}.pfBar img{width:100%;max-height:190px;object-fit:cover;border-radius:16px;margin-top:8px}'
++'.pfLogoBar{border:2px solid #ffd166;border-radius:18px;padding:4px 14px 12px;margin-top:14px}.pfLogoBar h3{margin-top:10px}.pfCara.pfLogo{object-fit:contain;background:#fff;color:#4b2f95}.pfMini{width:34px;height:34px;border-radius:50%;object-fit:cover;margin:-4px 0}'
 +'.pfBoton{display:inline-flex;align-items:center;gap:8px;font:inherit;font-weight:700;font-size:14px;color:#fff;background:#4b2f95;border:1px solid #8f73e0;border-radius:14px;min-height:46px;padding:8px 14px;cursor:pointer;line-height:1.15}';
 var fondo=null,previo=null,sucio=false,enviando=false;
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}
@@ -32,16 +33,17 @@ async function abrir(o){
  // o: {pestanas:[{t,url,extra}],alGuardar(kind)}
  if(fondo)return;previo=document.activeElement;var caja=el('div','pf');caja.setAttribute('role','dialog');caja.setAttribute('aria-modal','true');caja.setAttribute('aria-label','Editar perfil');
  fondo=el('div','pfFondo');fondo.append(caja);document.body.append(fondo);document.documentElement.style.overflow='hidden';atras();
- var ver=async function(n){var p=o.pestanas[n];sucio=false;caja.replaceChildren();
+ var pasada=false,ver=async function(n){var p=o.pestanas[n];sucio=false;caja.replaceChildren();
   if(o.pestanas.length>1){var b=el('div','pfPestanas');b.setAttribute('role','tablist');o.pestanas.forEach(function(q,i){var t=el('button','',q.t);t.type='button';t.setAttribute('role','tab');t.setAttribute('aria-selected',i===n);t.onclick=function(){if(i===n||enviando||sucio&&!confirm('¿Cambiar sin guardar?'))return;ver(i)};b.append(t)});caja.append(b)}
   var espera=el('p','pfNota','Cargando…');caja.append(espera);var d;
-  try{d=await pedir(p.url)}catch(e){if(!fondo)return;espera.textContent=e.message;var c=el('button','','Cerrar');c.type='button';c.onclick=quitar;caja.append(c);c.focus();return}
+  try{d=await pedir(p.url)}catch(e){if(!fondo)return;if(n===0&&o.pestanas.length>1&&!pasada){pasada=true;return ver(1)}espera.textContent=e.message;var c=el('button','','Cerrar');c.type='button';c.onclick=quitar;caja.append(c);c.focus();return}
   if(!fondo)return;espera.remove();pintar(caja,d,p,o)};
  await ver(0)}
 function pintar(caja,d,p,o){
  var f=el('form'),cambios={},bar=d.kind==='bar',nombre=(d.fields[0].value||d.title).trim();
  f.append(el('h2','',bar?'Datos del bar':'Editar perfil'),el('p','pfNota',bar?nombre:d.title));
- if(bar)f.append(elegirFoto('Logo',d.logo,nombre[0]||'N',true,function(v){cambios.logo=v}));
+ if('logo' in d){var L=el('div','pfLogoBar');L.append(el('h3','','🖼️ LOGO DEL BAR'),el('p','pfNota','Es el que ven todos en las pantallas de '+(d.bar_name||nombre)+'. Cámbialo cuando quieras.'),elegirFoto('Logo',d.logo,(d.bar_name||nombre)[0]||'N',true,function(v){cambios.logo=v}));f.append(L)}
+ if(!bar)f.append(el('h3','','👤 '+(d.kind==='super'||d.password?'MI FOTO':'FOTO DE PERFIL')));
  f.append(elegirFoto(bar?'Foto del bar':'Foto de perfil',d.photo,(nombre[0]||'N').toUpperCase(),false,function(v){cambios.photo=v}));
  d.fields.forEach(function(x){f.append(campo(x))});
  if(d.password){var h=el('h3','',d.password.current?'Cambiar contraseña':'Poner una contraseña');f.append(h,el('p','pfNota',d.password.current?'Déjala en blanco si no la vas a cambiar.':'Es opcional.'),clave('password','Contraseña nueva (mínimo '+d.password.min+')',d.password.min,'new-password'),clave('again','Repite la contraseña nueva',0,'new-password'));
@@ -57,12 +59,19 @@ function pintar(caja,d,p,o){
   if(!Object.keys(v).length){sucio=false;return quitar()}
   if(d.password&&d.password.current)v.current=E.current.value;
   enviando=true;ok.disabled=no.disabled=true;ok.textContent='Guardando…';
-  try{var datos={};for(var a in p.extra||{})datos[a]=p.extra[a];for(a in v)datos[a]=v[a];await pedir(p.url.split('?')[0],datos);enviando=false;quitar();if(o.alGuardar)await o.alGuardar(d.kind,v)}
+  try{var datos={};for(var a in p.extra||{})datos[a]=p.extra[a];for(a in v)datos[a]=v[a];await pedir(p.url.split('?')[0],datos);enviando=false;quitar();if(v.logo)nuevoLogo();caras.forEach(function(g){g()});if(o.alGuardar)await o.alGuardar(d.kind,v)}
   catch(x){enviando=false;if(fondo){ok.disabled=no.disabled=false;ok.textContent='Guardar cambios';error(x.message)}else throw x}};
  caja.append(f)}
 addEventListener('keydown',function(e){if(e.key==='Escape'&&fondo)cerrar()});
 document.head.append(Object.assign(el('style'),{textContent:css}));
 // El botón atrás del celular cierra primero esta ventana.
 if(window.Atras&&Atras.iniciar){var ini=Atras.iniciar;Atras.iniciar=function(nivel,volver){return ini(function(){return nivel()+(fondo?1:0)},function(){return fondo?cerrar():volver()})}}
-window.Perfil={abrir:abrir,boton:function(texto,fn){var b=el('button','pfBoton',texto);b.type='button';b.onclick=fn;return b}};
+var caras=[];
+// Todos los logos que están a la vista se cambian al momento, sin recargar.
+function nuevoLogo(){document.querySelectorAll('img[src*="logo.jpg"]').forEach(function(i){i.src=i.getAttribute('src').split('?')[0]+'?v='+Date.now()})}
+// El botón muestra la foto de perfil guardada, cuando ya hay sesión y se ve en pantalla.
+function boton(texto,fn,url){var b=el('button','pfBoton'),t=el('span','',texto),cara=null,lista=false;b.type='button';b.onclick=fn;b.append(t);
+ if(url&&window.IntersectionObserver){var leer=function(){pedir(url).then(function(d){lista=true;if(cara)cara.remove();cara=null;if(d.photo){cara=el('img','pfMini');cara.src=d.photo;cara.alt='';b.prepend(cara)}},function(){lista=false})};
+  caras.push(leer);new IntersectionObserver(function(x){if(x[x.length-1].isIntersecting){if(!lista)leer()}else lista=false}).observe(b)}return b}
+window.Perfil={abrir:abrir,boton:boton};
 })();

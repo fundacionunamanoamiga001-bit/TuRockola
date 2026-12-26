@@ -758,6 +758,21 @@ class T(unittest.TestCase):
   self.assertEqual(row(3),keep); self.ok(other['owner']('/api/owner/state'))   # el otro bar no cambia
   a=[x for x in state()['audit'] if x['action']=='Generó contraseña temporal'][0]; self.assertIn('por superadmin',a['detail']); self.assertIn('IP',a['detail'])
   codes=[SU(X+'owner_temp',{**body,'auth':'mala'})[0] for _ in range(6)]; self.assertEqual((codes[0],codes[-1]),(403,429)); self.ok(SU(X+'owner_temp',{**body,'auth':me}),429); self.ok(p('/api/owner/state')); stop(); start()
+ def test_22c_logo_desde_cada_perfil(self):
+  import base64
+  img=lambda n:'data:image/png;base64,'+base64.b64encode(b'\x89PNG\r\n\x1a\n'+bytes([n])*60).decode()
+  row=lambda i:sql('SELECT * FROM bars WHERE id=?',i)[0]; same=lambda i,n:self.assertEqual(bytes(row(i)['logo']),base64.b64decode(img(n).split(',')[1]))
+  b,other=T.bars[2],T.bars[3]; i=b['id']; o=b['owner']; X='/api/super/'; oid=sql('SELECT id FROM owners WHERE bar_id=?',i)[0]['id']; keep=row(other['id'])['logo']
+  self.ok(o('/api/owner/perfil',{'logo':img(1)})); same(i,1); self.assertEqual(self.ok(o('/api/owner/perfil'))['logo'],img(1))
+  self.ok(o('/api/owner/perfil',{'photo':'data:image/jpeg;base64,'+base64.b64encode(b'\xff\xd8\xff'+b'x'*40).decode()})); same(i,1)   # la foto personal no toca el logo
+  self.ok(SU(X+'perfil_de',{'tipo':'propietario','id':oid,'logo':img(2)})); same(i,2)
+  self.ok(SU(X+'perfil_de',{'tipo':'bar','id':i,'logo':img(3)})); same(i,3); self.assertEqual(row(other['id'])['logo'],keep)
+  first=row(1)['logo']; self.assertTrue(self.ok(SU(X+'perfil'))['logo']); self.ok(SU(X+'perfil',{'logo':img(4)})); same(1,4); same(i,3)
+  self.assertGreaterEqual(o('/api/owner/perfil',{'logo':'data:image/png;base64,aG9sYQ==','phone':'3000000000'})[0],400); same(i,3); self.assertNotEqual(self.ok(o('/api/owner/perfil'))['fields'][1]['value'],'3000000000')
+  perms=sql('SELECT perms FROM owners WHERE id=?',oid)[0]['perms']
+  with platform() as c: c.execute('UPDATE owners SET perms=? WHERE id=?',(perms.replace('configuracion','nada'),oid))
+  self.assertNotIn('logo',self.ok(o('/api/owner/perfil'))); o('/api/owner/perfil',{'logo':img(5)}); same(i,3)   # sin permiso no se cambia
+  with platform() as c: c.execute('UPDATE owners SET perms=? WHERE id=?',(perms,oid)); c.execute('UPDATE bars SET logo=? WHERE id=1',(first,))
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

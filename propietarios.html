@@ -34,7 +34,7 @@ ol{margin:12px 0 0;padding:12px 0 0 22px;border-top:1px solid #3d3159}li{padding
 .notice{border-color:#ffd166}.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
 details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}summary::after{content:'›';margin-left:8px;color:#ffd166;font-size:22px}details[open] summary::after{transform:rotate(90deg)}details form{margin:8px 0 14px;max-width:420px}
 .paynow{width:100%;min-height:64px;font-size:19px;font-weight:800;margin-top:14px;letter-spacing:.2px}.bill{margin:0}.bill div{display:flex;justify-content:space-between;gap:16px;border-top:1px solid #3d3159;padding:10px 0}.bill dt{color:#c3b8dc;flex:none}.bill dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere;min-width:0}.bill .big{font-size:26px;line-height:1.2;color:#ffd166}
-</style><link rel="stylesheet" href="/nebula/imagen.css?v=5"><script src="/nebula/iconos.js?v=1"></script><script src="/nebula/atras.js?v=2"></script><script src="/nebula/perfil.js?v=1"></script></head><body><main><p id="msg" role="status"></p>
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=8"><script src="/nebula/iconos.js?v=1"></script><script src="/nebula/atras.js?v=2"></script><script src="/nebula/perfil.js?v=2"></script></head><body><main><p id="msg" role="status"></p>
 
 <div class="gate" id="gate" hidden>
  <div class="brand"><a href="/nebula-club"><img src="/nebula/logo-claro.svg" alt="NEBULA CLUB" class="mark"></a><span></span><h1 id="gateTitle">Portal para propietarios</h1></div>
@@ -79,7 +79,7 @@ function askFresh(first){mustChange=first;$('freshForm').reset();$('seeFresh').o
 function group(title,pairs,...more){let d=el('section','card'),n=el('div','nums');n.append(...pairs.map(([v,t])=>{let x=el('div','',t);x.prepend(el('b','',v));return x}));d.append(el('h2','',title),n,...more.filter(Boolean));return d}
 const TILES={clientes:['👥','admin#clientes'],musica:['🎵','admin#musica'],juegos:['🎮','admin#juegos'],parques:['🎲','parques?admin'],solos:['💞','admin#solos'],mensajes:['💬','admin#mensajes'],pos:['💼','pos'],productos:['🍺','pos#productos'],tv:['📺','tv'],estadisticas:['📊','admin#estadisticas'],configuracion:['⚙️','admin#configuracion']};
 function paint(){let b=data.bar,s=data.summary,base='/bar/'+b.slug;
- document.title=b.name+' · Portal para propietarios';$('barName').textContent=b.name;$('logo').hidden=!b.active;if(b.active){let src=base+'/logo.jpg';if($('logo').getAttribute('src')!==src)$('logo').src=src}
+ document.title=b.name+' · Portal para propietarios';$('barName').textContent=b.name;$('logo').hidden=!b.active;if(b.active){let src=base+'/logo.jpg';if(($('logo').getAttribute('src')||'').split('?')[0]!==src)$('logo').src=src}
  $('barState').textContent=b.active?'Activo':'Suspendido';$('barState').className='state'+(b.active?'':' off');$('paused').hidden=b.active;
  $('hello').textContent='Te damos la bienvenida, '+data.owner.name+'.';
  let m=data.owner.email;$('verify').hidden=data.verified;$('verifyTitle').textContent=m?'Confirma tu correo':'Registra tu correo';$('verifyText').textContent=!m?'Lo necesitas para recuperar tu contraseña. Agrégalo abajo, en Mi cuenta.':data.mail?'Confirma '+m+' para poder recuperar tu contraseña si la olvidas.':'El envío de correos todavía no está activado. Si olvidas tu contraseña, pide al administrador de NEBULA CLUB que la restablezca.';$('verifyBtn').hidden=!m||!data.mail;
@@ -135,8 +135,8 @@ $('verifyBtn').onclick=()=>run(async()=>{await api('verify_send',{});msg('Te env
 $('toForgot').onclick=()=>{msg('');$('forgotUser').value=$('user').value;$('forgotForm').hidden=false;$('forgotDone').hidden=true;gate('forgot')};
 for(let b of document.querySelectorAll('.toLogin'))b.onclick=()=>{msg('');gate('login')};
 const leave=async()=>{await api('logout',{});watching='';billOpen=false;data=null;gate('login')};
-const editProfile=()=>Perfil.abrir({pestanas:[{t:'Mi perfil',url:'/api/owner/perfil'},...(data.brand?[{t:'Datos del bar',url:'/api/owner/perfil_bar'}]:[])],alGuardar:async(kind,v)=>{if(v.logo)$('logo').src='/bar/'+data.bar.slug+'/logo.jpg?'+Date.now();await load();msg(kind==='bar'?'Datos del bar actualizados.':'Perfil actualizado.')}});
-$('profileActs').append(Perfil.boton('EDITAR PERFIL',()=>run(editProfile)));
+const editProfile=()=>Perfil.abrir({pestanas:[{t:'Mi perfil',url:'/api/owner/perfil'},...(data.brand?[{t:'Logo y datos del bar',url:'/api/owner/perfil_bar'}]:[])],alGuardar:async(kind,v)=>{await load();msg(kind==='bar'?'Datos del bar actualizados.':'Perfil actualizado.')}});
+$('profileActs').append(Perfil.boton('EDITAR PERFIL',()=>run(editProfile),'/api/owner/perfil'));
 $('out').onclick=()=>run(leave);$('freshOut').onclick=()=>run(async()=>{if(mustChange)await leave();else{resetToken='';gate('login')}});
 $('logo').onerror=()=>$('logo').hidden=true;
 async function boot(){let [kind,token]=location.hash.slice(1).split('=');if(token)history.replaceState(null,'',location.pathname);   // el enlace secreto no queda en el historial

@@ -14,7 +14,7 @@ input,select,textarea{font:inherit;width:100%;padding:12px;border-radius:12px;bo
 .badge{display:inline-block;border-radius:20px;padding:2px 10px;font-size:13px;color:#fff!important;background:#14532d!important}.badge.off{background:#7f1d1d!important}.badge.wait{background:#854d0e!important}.badge.soft{background:#4b3a96!important}
 #login,#fresh{max-width:440px;margin:24px auto}
 #msg{position:fixed;left:12px;right:12px;bottom:14px;border-radius:12px;padding:12px;font-weight:700;z-index:9;max-width:600px;margin:auto}
-</style><link rel="stylesheet" href="/nebula/imagen.css?v=7"><script src="/nebula/atras.js?v=2"></script><script src="/nebula/perfil.js?v=1"></script></head><body class="vend"><main>
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=8"><script src="/nebula/atras.js?v=2"></script><script src="/nebula/perfil.js?v=2"></script></head><body class="vend"><main>
 <header><div><a href="/"><img class="logo" src="/nebula/logo-claro.svg" alt="NEBULA CLUB, volver al inicio"></a><h1 id="who">Vendedores</h1></div><button class="alt" id="out" hidden>Salir</button></header>
 <section id="login" class="card" hidden><h2>🔒 Vendedores</h2><form id="loginForm"><input id="user" placeholder="Usuario" autocapitalize="none" autocomplete="username" required><input id="pass" type="password" placeholder="Contraseña" autocomplete="current-password" required><button class="big">Entrar</button></form></section>
 <section id="fresh" class="card" hidden><h2>Crea tu contraseña</h2><p class="muted">Entraste con una contraseña temporal. Crea una que solo tú conozcas.</p><form id="freshForm"><label>Contraseña temporal<input name="current" type="password" autocomplete="current-password" required></label><label>Contraseña nueva (mínimo 10)<input name="password" type="password" minlength="10" maxlength="100" autocomplete="new-password" required></label><label>Repítela<input name="again" type="password" minlength="10" maxlength="100" autocomplete="new-password" required></label><button class="big">Guardar y entrar</button></form></section>
@@ -74,7 +74,7 @@ submit('affForm',async(f,v)=>{await api('affiliate',{...v,prospect:now});$('affF
 const change=(id,text)=>submit(id,async(f,v)=>{if(v.password!==v.again)throw Error('Las dos contraseñas nuevas no coinciden.');await api('password',{current:v.current,password:v.password});$(id).reset();if(await load())show('home');msg(text)});change('freshForm','✅ Tu cuenta está lista.');change('passForm','✅ Contraseña cambiada.');
 submit('loginForm',async()=>{await api('login',{username:$('user').value,password:$('pass').value});$('loginForm').reset();if(await load())show('home')});
 const editProfile=()=>Perfil.abrir({pestanas:[{t:'Mi perfil',url:'/api/vendedor/perfil'}],alGuardar:async()=>{await load();msg('✅ Perfil actualizado.')}});
-for(let id of ['profileActs','myProfile'])$(id).append(Perfil.boton('EDITAR PERFIL',()=>run(editProfile)));
+for(let id of ['profileActs','myProfile'])$(id).append(Perfil.boton('EDITAR PERFIL',()=>run(editProfile),'/api/vendedor/perfil'));
 $('out').onclick=()=>run(async()=>{await api('logout',{});data=null;show('login')});
 // Botón atrás del celular: del formulario al bar, del bar a la lista y de una pestaña a Resumen.
 Atras.iniciar(()=>!data||!$('login').hidden||!$('fresh').hidden?0:(tab==='resumen'?0:1)+(!$('edit').hidden?(editing?2:1):!$('bar').hidden?1:0),()=>$('home').hidden?goBack():go('resumen'));

@@ -75,6 +75,11 @@ Si alguien pide borrar sus datos: las solicitudes comerciales se borran en **Sol
 5. En **Tabla de comisiones** escribes los tramos desde la 21. El último queda sin límite. Mientras no haya tabla, no se genera ninguna comisión.
 6. Para pagar, abre al vendedor, marca las comisiones y registra el pago con su referencia. Un pago registrado no se cambia ni se borra.
 
+## Cambiar el logo de un bar
+- El de NEBULA CLUB BAR: **EDITAR PERFIL** en el Control Central, recuadro **Logo del bar**.
+- El de otro bar: abre el bar y usa su **EDITAR PERFIL**, o el de su propietario o administrador.
+- **Mi foto** o **Foto de perfil** es de la persona y no cambia el logo.
+
 ## Catálogo de productos
 En **Catálogo** están las fichas que consultan todos los bares: nombre, presentación, categoría, marca y código de barras. Ahí no hay precios ni existencias: eso lo pone cada bar.
 

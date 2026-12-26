@@ -16,7 +16,7 @@ label{font-size:14px;color:#c4bfe0}label input[type=checkbox]{width:22px;height:
 #msg{position:fixed;left:12px;right:12px;bottom:14px;background:#ffd166;color:#221;border-radius:12px;padding:12px;font-weight:700;z-index:9;max-width:600px;margin:auto}
 .modal{position:fixed;inset:0;z-index:8;background:#0b0618d9;display:grid;place-items:center;padding:12px;overflow:auto}.modal>.card{width:100%;max-width:480px;margin:0;box-shadow:0 20px 60px #000a}.modal .top{display:flex;justify-content:space-between;align-items:center;gap:10px}#ask{z-index:9}
 .facts{margin:6px 0 0}.facts div{display:flex;justify-content:space-between;gap:14px;border-top:1px solid #48407a;padding:9px 0}.facts dt{color:#bdb7d9;flex:none}.facts dd{margin:0;text-align:right;overflow-wrap:anywhere;min-width:0;font-weight:600}.once{border:2px solid #ffd166;border-radius:14px;padding:12px;margin:12px 0}.once b{display:block;font:700 23px/1.4 ui-monospace,Menlo,Consolas,monospace;user-select:all;overflow-wrap:anywhere}button.small{min-height:44px;padding:8px 12px;font-size:14px}
-</style><link rel="stylesheet" href="/nebula/imagen.css?v=7"></head><body class="super"><main>
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=8"></head><body class="super"><main>
 <header><div><img class="logo" src="/nebula/logo-claro.svg" alt="NEBULA CLUB"><h1>CONTROL CENTRAL</h1></div><span><a class="btn" href="/nebula-club">Página comercial</a> <a class="btn" id="manual" href="/super/manual" hidden>Manual</a> <a class="btn" href="/admin">← Mi bar</a> <button class="alt" id="out" hidden>Salir</button></span></header>
 <section id="login" class="card" hidden><h2>Acceso del propietario de la plataforma</h2><p class="muted" id="setup" hidden>Todavía no está activado. En Railway, abre el servicio de la plataforma → Variables y agrega SUPERADMIN_PASSWORD (mínimo 10 caracteres, distinta de ADMIN_PASSWORD).</p>
 <form id="loginForm"><input id="user" placeholder="Usuario" value="superadmin" autocapitalize="none" autocomplete="username" required><input id="pass" type="password" placeholder="Contraseña" autocomplete="current-password" required><button class="big">Entrar</button></form></section>
@@ -66,7 +66,7 @@ label{font-size:14px;color:#c4bfe0}label input[type=checkbox]{width:22px;height:
 <div class="modal" id="access" role="dialog" aria-modal="true" aria-labelledby="accessTitle" hidden><div class="card"><div class="top"><h2 id="accessTitle">DATOS DE ACCESO</h2><button type="button" class="alt small" id="accessClose">Cerrar</button></div><div id="accessList"></div></div></div>
 <div class="modal" id="ask" role="dialog" aria-modal="true" aria-labelledby="askTitle" hidden><form class="card" id="askForm"><h2 id="askTitle"></h2><p class="muted" id="askText"></p><label id="askNewBox">Contraseña temporal nueva (mínimo 10)<input id="askNew" type="text" minlength="10" maxlength="100" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></label><label>Tu contraseña de superadministrador<input id="askPass" type="password" maxlength="100" autocomplete="current-password" required></label><div class="acts"><button>Confirmar</button><button type="button" class="alt" id="askNo">Cancelar</button></div></form></div>
 <div id="msg" role="status" hidden></div>
-<script src="/nebula/atras.js?v=2"></script><script src="/nebula/perfil.js?v=1"></script><script>
+<script src="/nebula/atras.js?v=2"></script><script src="/nebula/perfil.js?v=2"></script><script>
 const $=id=>document.getElementById(id),el=(t,c,x)=>{let e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
 const btn=(t,f,c)=>{let b=el('button',c,t);b.type='button';b.onclick=()=>run(f);return b};
 let data=null,current=0,editing=0,clients=[],timer;
@@ -253,7 +253,7 @@ $('new').onclick=()=>openEdit(null);
 for(let b of document.querySelectorAll('.back'))b.onclick=()=>run(async()=>{await load();show('home')});
 $('loginForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('login',{username:$('user').value,password:$('pass').value});$('pass').value='';await load();show('home');direct()})};
 const saved=async()=>{await load();msg('✅ Perfil actualizado.')};
-$('profileActs').append(Perfil.boton('EDITAR PERFIL',()=>run(()=>Perfil.abrir({pestanas:[{t:'Mi perfil',url:'/api/super/perfil'}],alGuardar:saved}))));
+$('profileActs').append(Perfil.boton('EDITAR PERFIL',()=>run(()=>Perfil.abrir({pestanas:[{t:'Mi perfil',url:'/api/super/perfil'}],alGuardar:saved})),'/api/super/perfil'));
 // Ficha de otra cuenta: foto, nombre, teléfono, correo y usuario. La contraseña se restablece aparte.
 function editOf(tipo,id,after){return btn('EDITAR PERFIL',()=>Perfil.abrir({pestanas:[{t:'Perfil',url:'/api/super/perfil_de?tipo='+tipo+'&id='+id,extra:{tipo,id}}],alGuardar:async()=>{await load();if(after)await after();msg('✅ Perfil actualizado.')}}),'alt')}
 $('out').onclick=()=>run(async()=>{await api('logout',{});data=null;show('login')});

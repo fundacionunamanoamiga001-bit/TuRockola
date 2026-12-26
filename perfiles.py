@@ -169,10 +169,19 @@ def move(c,old,new):
  c.execute("UPDATE profile_photos SET ref=? WHERE kind='cliente' AND ref=?",(new,old))
 
 # ---------- datos del bar ----------
+def logo_of(b): return url(bytes(b['logo'])) if b['logo'] else '/logo.jpg' if b['id']==1 else ''
+def with_logo(data,bar_id):
+ """Quien puede cambiar el bar ve el logo en su propio perfil, separado de su foto."""
+ b=multibar.get(bar_id); return {**data,'logo':logo_of(b),'bar_name':b['name']}
+def take_logo(d):
+ """Saca el logo del envío y lo revisa antes de guardar nada."""
+ v=d.pop('logo',None)
+ if v: picture(v,300000)
+ return v or None
 def bar_view(bar_id):
  b=multibar.get(bar_id)
  with multibar.platform() as c: pic=photo(c,'bar',bar_id)
- return {'kind':'bar','title':TITLE['bar'],'fields':[{'k':k,'label':label,'type':t,'max':m,'value':b[k],'required':k=='name'} for k,label,t,m in BAR],'photo':pic,'logo':url(bytes(b['logo'])) if b['logo'] else '','password':None,'guard':[],'notes':['El logo sale en todas las pantallas del bar. La foto, la dirección, los teléfonos y el horario los ven tus clientes en su perfil.']}
+ return {'kind':'bar','title':TITLE['bar'],'fields':[{'k':k,'label':label,'type':t,'max':m,'value':b[k],'required':k=='name'} for k,label,t,m in BAR],'photo':pic,'logo':logo_of(b),'password':None,'guard':[],'notes':['El logo sale en todas las pantallas del bar. La foto, la dirección, los teléfonos y el horario los ven tus clientes en su perfil.']}
 def bar_save(bar_id,d,who):
  b=multibar.get(bar_id); data=multibar.fields({k:d[k] for k,*_ in BAR if k in d}|({'logo':d['logo']} if d.get('logo') else {}),b)
  for k in ('phone','phone2'):
