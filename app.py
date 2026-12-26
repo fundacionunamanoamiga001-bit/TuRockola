@@ -574,7 +574,7 @@ class Handler(BaseHTTPRequestHandler):
     bar=(args.get('bar') or [''])[0]; period=(args.get('period') or ['dia'])[0]
     bar=multibar.get(int(bar)) if re.fullmatch(r'\d{1,6}',bar) else None
     if not bar or period not in pos.PERIODS: return self.send(404,{'error':'Bar o período no válido.'})
-    with multibar.use(bar['id']), db() as c: return self.send(200,{'bar':bar['name'],**pos.sales_of(c,period),'open':[p for p in pos.board(c) if p['state']!='libre']})
+    with multibar.use(bar['id']), db() as c: return self.send(200,{'bar':bar['name'],**pos.sales_of(c,period),'open':[p for p in pos.board(c)+pos.pending(c) if p['state']!='libre']})
    if p=='/api/super/clients':
     bar=(args.get('bar') or [''])[0]
     bar=multibar.get(int(bar)) if re.fullmatch(r'\d{1,6}',bar) else None

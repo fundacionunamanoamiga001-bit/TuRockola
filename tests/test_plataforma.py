@@ -258,7 +258,7 @@ class T(unittest.TestCase):
   self.assertTrue(self.ok(c(pa+'pay',{'sale':q['sale'],'method':'Efectivo','amount':7000}))['closed']); self.assertEqual(left(pid),1)   # cobrar no vuelve a descontar
   # Anular devuelve existencias, una sola vez.
   self.ok(a(pa+'void',{'sale':r['sale'],'reason':'prueba terminada'})); self.assertEqual(a(pa+'void',{'sale':r['sale'],'reason':'prueba terminada'})[0],409); self.assertEqual(left(pid),31); self.ok(a(pa+'void',{'sale':w['sale'],'reason':'prueba terminada'})); self.assertEqual(left(pid),33)
-  moves=[(x['delta'],x['reason']) for x in self.ok(a(pa+'inventory?product=%d'%pid))['moves']][::-1]; self.assertEqual(moves,[(10,'inventario inicial'),(24,'entrada de mercancía'),(-30,'venta'),(-1,'venta'),(-2,'venta'),(30,'anulación'),(2,'anulación')]); self.assertEqual(sum(x[0] for x in moves),33)
+  moves=[(x['delta'],x['reason']) for x in self.ok(a(pa+'inventory?product=%d'%pid))['moves']][::-1]; self.assertEqual(moves,[(10,'inventario inicial'),(24,'entrada de mercancía'),(-30,'venta'),(-1,'cuenta abierta'),(-2,'cuenta abierta'),(30,'anulación'),(2,'anulación')]); self.assertEqual(sum(x[0] for x in moves),33)
   # Dos cajas venden a la vez las últimas unidades: nunca queda en negativo.
   self.ok(a(pa+'stock',{'product':pid,'delta':-30,'reason':'conteo'})); got=[]; ts=[threading.Thread(target=lambda:got.append(c(pa+'sale',{'items':[{'product':pid,'qty':1}],'method':'Efectivo'})[0])) for _ in range(8)]; [x.start() for x in ts]; [x.join() for x in ts]; self.assertEqual((sorted(got),left(pid)),([200]*3+[409]*5,0))
   # El otro bar: mismo código, producto, precio y existencias propios.
@@ -299,6 +299,31 @@ class T(unittest.TestCase):
   self.assertNotEqual(b(pa+'order_edit',e)[0],200); self.assertEqual(c(pb+'over',{'products':[1],'admin_password':'mando-2026'})[0],401); self.assertEqual(b(pb+'order_edit',{'order':oid,'was':[],'items':[]})[0],404)
   for key in ('17','18','barra 8'): self.ok(a(pa+'void',{'sale':acc(key)['id'],'reason':'prueba terminada'}))
   self.assertEqual((left(agua),left(ron)),(5+3+1+3+5,7))
+ def test_05f_cuentas_pendientes_y_cobro(self):
+  A,B=T.bars[2],T.bars[3]; a,b=A['owner'],B['owner']; pa,pb=A['base']+'/api/pos/',B['base']+'/api/pos/'; c=Person(); m=Person(); k=Person()
+  for who,u,p in ((c,'tina','turno-2026'),(m,'memo','mesero-2026'),(k,'pepa','pedidos-2026')): self.ok(who(pa+'login',{'username':u,'password':p}))
+  new=lambda n,price,stock:self.ok(a(pa+'product',{'name':n,'price':price,'stock':stock,'auto_code':True}))['id']; pk,cc=new('Poker lata',4000,20),new('Coca vidrio',5000,10); get=lambda p:next(x for x in self.ok(a(pa+'products'))['items'] if x['id']==p); it=lambda *v:[{'product':p,'qty':q} for p,q in v]
+  day=lambda:(lambda r:(r['count'],r['total']))(self.ok(a(pa+'sales?period=dia'))); n0,t0=day(); pend=lambda who=c,p=pa:self.ok(who(p+'accounts'))['pending']; free={'product':0,'qty':1,'price':7000,'name':'Cóctel <b>especial'}
+  # Guardar no vende: aparta unidades. La misma clave no crea dos cuentas.
+  h={'title':'Pedro','items':it((pk,3),(cc,2))+[free],'expected':29000,'key':'h1'}; r=self.ok(m(pa+'hold',h)); self.assertEqual(self.ok(m(pa+'hold',h))['sale'],r['sale']); sid=r['sale']; self.assertEqual([(x['key'],x['name'],x['balance'],x['items']) for x in pend()],[('#%d'%sid,'Pedro',29000,6)]); self.assertEqual((get(pk)['stock'],get(pk)['held'],day()),(17,3,(n0,t0)))
+  self.assertEqual(m(pa+'hold',{**h,'key':'h2','expected':1})[0],409); self.assertEqual(m(pa+'hold',{'items':[]})[0],400); self.assertEqual(k(pa+'hold',h)[0],403); self.assertEqual(m(pa+'hold',{'items':it((pk,18))})[0],409); self.assertEqual(len(pend()),1)
+  for bad in ({**free,'price':0},{**free,'price':'7000'},{**free,'qty':0},{'product':False,'qty':1,'price':5}): self.assertIn(m(pa+'hold',{'items':[bad]})[0],(400,404),bad)
+  # Precio distinto: solo quien maneja precios.
+  self.assertEqual(c(pa+'sale',{'items':[{'product':pk,'qty':1,'price':1}],'method':'Efectivo'})[0],403); r=self.ok(a(pa+'sale',{'items':[{'product':pk,'qty':1,'price':3500}],'method':'Efectivo','expected':3500})); self.ok(a(pa+'void',{'sale':r['sale'],'reason':'prueba precio'}))
+  # Continuar desde otro equipo y cobrar todo junto, una sola vez aunque se toque muchas veces a la vez.
+  self.assertEqual(self.ok(c(pa+'add',{'sale':sid,'items':it((pk,1)),'expected':4000}))['balance'],33000); pay={'sale':sid,'items':it((cc,1)),'method':'Tarjeta','expected':38000}
+  self.assertEqual(m(pa+'checkout',pay)[0],403); self.assertEqual(c(pa+'checkout',{**pay,'expected':33000})[0],409); self.assertEqual(c(pa+'checkout',{**pay,'method':'Trueque'})[0],400); self.assertEqual(c(pa+'checkout',{**pay,'items':it((cc,99)),'expected':33000+99*5000})[0],409); self.assertEqual((get(cc)['stock'],day()),(8,(n0,t0)))
+  got=[]; ts=[threading.Thread(target=lambda i=i:got.append(c(pa+'checkout',{**pay,'key':'p%d'%(i%2)})[0])) for i in range(6)]; [x.start() for x in ts]; [x.join() for x in ts]; self.assertEqual((sorted(got),day()),([200]*3+[409]*3,(n0+1,t0+38000)))
+  s=self.ok(a(pa+'sale?id=%d'%sid)); self.assertEqual((s['status'],s['place'],s['balance'],[p['method'] for p in s['payments']]),('paid','Pedro',0,['Tarjeta'])); self.assertEqual((get(pk)['stock'],get(pk)['held'],get(cc)['stock'],pend()),(16,0,7,[]))
+  # Mesa: cobra lo guardado y lo nuevo; una mesa sin cuenta también sirve.
+  self.ok(m(pa+'add',{'mesa':'19','items':it((pk,2))})); self.ok(c(pa+'checkout',{'mesa':'19','items':it((cc,1)),'method':'Efectivo','expected':13000})); self.ok(c(pa+'checkout',{'mesa':'barra 10','items':it((cc,1)),'method':'Efectivo','expected':5000})); self.assertEqual(c(pa+'checkout',{'mesa':'20','items':[],'method':'Efectivo','expected':0})[0],400); self.assertEqual(c(pa+'checkout',{'mesa':'999','items':it((cc,1)),'method':'Efectivo','expected':5000})[0],404); self.assertEqual(day(),(n0+3,t0+56000))
+  # Cancelar exige motivo y administrador; lo apartado vuelve y queda en el registro.
+  sid=self.ok(m(pa+'hold',{'items':it((pk,4))}))['sale']; self.assertEqual(pend()[0]['name'],'Cuenta %d'%sid); v={'sale':sid,'reason':'se fueron sin pagar'}; self.assertEqual(m(pa+'void',v)[0],403); self.assertEqual(m(pa+'void',{**v,'reason':'','admin_password':'mando-2026'})[0],400); self.assertEqual(get(pk)['stock'],10); self.ok(m(pa+'void',{**v,'admin_password':'clave-dueno-2'}))
+  self.assertEqual((get(pk)['stock'],pend(),day()),(14,[],(n0+3,t0+56000))); self.assertTrue(any(x['action']=='Canceló cuenta' and 'se fueron sin pagar' in x['detail'] for x in self.ok(a(pa+'log'))['items']))
+  # Pasar una pendiente a una mesa; dos pendientes cuentan como dos cuentas abiertas en la central; el otro bar no ve nada.
+  one,two=[self.ok(m(pa+'hold',{'title':x,'items':it((cc,1))}))['sale'] for x in ('Ana','Luis')]; self.assertEqual(next(q for q in state()['bars'] if q['id']==A['id'])['stats']['open'],{'count':2,'total':10000}); self.assertEqual({x['name'] for x in self.ok(SU('/api/super/sales?bar=%d&period=dia'%A['id']))['open']},{'Ana','Luis'})
+  self.assertEqual(pend(b,pb),[]); self.assertEqual(c(pb+'hold',h)[0],401); self.assertNotEqual(b(pa+'checkout',{'sale':one,'method':'Efectivo','expected':5000})[0],200); self.assertEqual(self.ok(c(pa+'move',{'sale':one,'to':'16'}))['place'],'Mesa 16'); self.assertEqual([x['name'] for x in pend()],['Luis'])
+  for x in (one,two): self.ok(a(pa+'void',{'sale':x,'reason':'prueba terminada'}))
  def test_06_mensajes_y_tiempo_real_separados(self):
   # Solo el Premium tiene Solos y Solas; se da otro bar Premium para comprobar que los mensajes no cruzan.
   r=self.ok(SU('/api/super/onboard',{'name':'Bar Cuatro','plan':T.P['premium']['id'],'owner_name':'Dueño 4'})); o=Person(); self.ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-dueno-4','invite':True})); self.ok(o('/api/owner/login',{'login':r['username'],'password':'clave-dueno-4'}))

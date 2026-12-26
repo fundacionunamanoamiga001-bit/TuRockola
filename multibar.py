@@ -173,7 +173,7 @@ def bar_stats(bar_id):
    except sqlite3.OperationalError: return 0
   return {'clients':one('SELECT COUNT(*) FROM customers'),'credits':one('SELECT SUM(delta) FROM credits'),
    'songs_today':one("SELECT COUNT(*) FROM requests WHERE created>=? AND mesa!='DJ'",day),'songs':one("SELECT COUNT(*) FROM requests WHERE mesa!='DJ'"),
-   'sold':{k:pos.sold(db,pos.span_of(k)) for k in pos.PERIODS},'open':dict(zip(('count','total'),db.execute("SELECT COUNT(DISTINCT mesa),COALESCE(SUM(t),0) FROM (SELECT s.mesa AS mesa,MAX(0,(SELECT SUM(qty*price) FROM pos_items WHERE sale=s.id)-s.discount)-(SELECT COALESCE(SUM(amount),0) FROM pos_payments WHERE sale=s.id) AS t FROM pos_sales s WHERE s.status='open' AND EXISTS(SELECT 1 FROM pos_items WHERE sale=s.id AND qty>0))").fetchone())),
+   'sold':{k:pos.sold(db,pos.span_of(k)) for k in pos.PERIODS},'open':dict(zip(('count','total'),db.execute("SELECT COUNT(DISTINCT CASE WHEN mesa='' THEN '#'||id ELSE mesa END),COALESCE(SUM(t),0) FROM (SELECT s.id AS id,s.mesa AS mesa,MAX(0,(SELECT SUM(qty*price) FROM pos_items WHERE sale=s.id)-s.discount)-(SELECT COALESCE(SUM(amount),0) FROM pos_payments WHERE sale=s.id) AS t FROM pos_sales s WHERE s.status='open' AND EXISTS(SELECT 1 FROM pos_items WHERE sale=s.id AND qty>0))").fetchone())),
    'cash_open':bool(one('SELECT COUNT(*) FROM pos_cash WHERE closed IS NULL')),
    'sales_today':one("SELECT COUNT(*) FROM pos_sales WHERE status='paid' AND paid_at>=?",day),
    'money_today':one("SELECT SUM(p.amount) FROM pos_payments p WHERE p.created>=?",day),

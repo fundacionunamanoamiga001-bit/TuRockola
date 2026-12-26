@@ -69,6 +69,14 @@ Se eligió Wompi por tener la comisión publicada más baja de las tres evaluada
 - Solo se aceptan cuerpos JSON con tope de tamaño. Hay límites de intentos en todos los ingresos, pagos y formularios.
 - El `Host` solo elige la portada; nunca se usa para armar enlaces.
 
+## Calculadora y cuentas del POS
+- `ventas()` en `pos.html` es la única pantalla de venta. `target` dice a qué cuenta se agrega: venta directa, mesa o barra, cuenta pendiente o pedido.
+- `cart` es lo que falta por guardar. Se copia en `localStorage` por bar y usuario, con su clave de operación, para que recargar no lo pierda ni lo registre dos veces.
+- Una cuenta pendiente es una fila abierta de `pos_sales` sin mesa y con `title`. Usa las mismas funciones que una mesa. `hold` la crea; `void` la cancela con motivo y autorización.
+- `checkout` agrega lo nuevo y cobra en una sola transacción. `expected` debe ser el saldo exacto: si otra persona cambió la cuenta, responde 409.
+- Lo que está en cuentas abiertas ya se restó de `stock` y se informa aparte como `held`.
+- Cambiar el precio de una línea exige el permiso `productos` y queda en el registro.
+
 ## Escáner y cantidades del POS
 - `setQty` en `pos.html` es el único lugar que cambia una cantidad. `addProduct` suma lo escrito en CANTIDAD A INGRESAR.
 - Los lectores físicos se reconocen por la velocidad de las teclas (promedio menor de 50 ms) y no dependen del campo activo.

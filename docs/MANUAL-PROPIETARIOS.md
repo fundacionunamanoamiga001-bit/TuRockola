@@ -26,9 +26,15 @@ Si el enlace venció, pide uno nuevo a NEBULA CLUB.
 
 ## Punto de venta
 1. Abre la caja con el dinero inicial.
-2. En **VENTAS** marca el valor. Si quieres, escribe el producto o concepto.
-3. Toca **ENVIAR A MESA** o **ENVIAR A BARRA** y elige el lugar: queda en su cuenta para cobrar después. Si pagan de una vez, usa **REGISTRAR VENTA**.
-4. En **MESAS Y BARRAS** están las 20 mesas y 10 barras. Verde: libre. Rojo: ocupada. Amarillo: por cobrar.
+2. En **VENTAS** arma la cuenta: toca un producto, escribe la cantidad en el teclado y toca **AGREGAR PRODUCTO**. Repite con los demás; se van sumando en la lista. También puedes escribir 12 y luego tocar o escanear el producto, o marcar un valor libre.
+3. Al terminar elige:
+- **COBRAR:** muestra el resumen, eliges el medio de pago y confirmas. Solo ahí se registra la venta y sale el comprobante.
+- **GUARDAR CUENTA:** la deja pendiente, con un nombre si quieres. La encuentras en **Pendientes** para seguir agregando, cobrarla o cancelarla.
+- **Mesa o barra:** toca el nombre de la cuenta, arriba, y elige el lugar. Todo lo que guardes queda ahí hasta cobrarlo.
+
+Si cambias de pantalla o cierras la página, lo que no guardaste sigue en ese mismo equipo y con ese mismo usuario. Para verlo desde otro equipo, usa **GUARDAR CUENTA**.
+
+4. En **MESAS Y CUENTAS** están las 20 mesas y 10 barras. Verde: libre. Rojo: ocupada. Amarillo: por cobrar.
 5. Toca una mesa o barra para ver su cuenta y **COBRAR**. Al pagar todo, queda libre.
 6. Desde la cuenta puedes trasladarla, pasar consumos a otro lugar, unir cuentas o dividirlas.
 7. Para corregir, eliminar o anular, un empleado necesita la clave del administrador.
@@ -38,16 +44,16 @@ Si el enlace venció, pide uno nuevo a NEBULA CLUB.
 
 ## Productos con código de barras
 - **INGRESAR PRODUCTOS:** apunta la cámara al código. Si el producto existe, escribe cuántas unidades entran. Si es nuevo, se abre el formulario para crearlo.
-- **ESCANEAR PARA COBRAR:** cada lectura suma una unidad al mismo renglón y la cámara sigue abierta. Toca **TERMINAR** y elige **COBRAR DIRECTAMENTE**, **ENVIAR A MESA** o **ENVIAR A BARRA**. Para repetir el mismo producto, retíralo un momento de la cámara o usa **+**.
+- **ESCANEAR PARA COBRAR:** cada lectura suma una unidad al mismo renglón y la cámara sigue abierta. Toca **TERMINAR** y elige **COBRAR** o **GUARDAR CUENTA**. Para repetir el mismo producto, retíralo un momento de la cámara o usa **+**.
 - **CANTIDAD A INGRESAR:** escribe 12, escanea una botella y entran 12. Después vuelve a 1.
 - **Cambiar cantidades:** usa **−**, **+** o escribe el número. **Eliminar** quita el producto.
-- **Lector USB o Bluetooth:** conéctalo como teclado y dispara; no tienes que tocar ningún campo. En la calculadora abre una venta; dentro de una mesa o barra agrega a esa cuenta.
+- **Lector USB o Bluetooth:** conéctalo como teclado y dispara; no tienes que tocar ningún campo. El producto entra a la cuenta que tengas abierta.
 - **Sin existencias:** la cantidad no pasa de lo que hay. Se puede vender igual con el permiso **Vender sin existencias** o con la clave del administrador en ese momento.
 - **Pedidos:** en uno recibido toca **Productos y cantidades** para corregirlo antes de confirmarlo. Si ya está en preparación, usa **Agregar a la cuenta**.
 - **Sin código:** deja ese campo vacío al crear el producto y se le asigna uno interno. En **PRODUCTOS** toca **Etiqueta** para imprimirlo.
 - **Si no lee:** usa más luz, la linterna o **Acercar**, léelo de una foto o escribe el número.
 - **Permiso de cámara:** el celular lo pide la primera vez. Si lo negaste, actívalo en los ajustes del navegador para este sitio.
-- **Existencias:** escanear no descuenta nada. Bajan al confirmar: al cobrar, al enviar a una mesa o barra, o al pasar un pedido a preparación. Vuelven al anular. En **INVENTARIO** están los movimientos y los productos por agotarse.
+- **Existencias:** escanear no descuenta nada. Al guardar una cuenta, una mesa o una barra, las unidades quedan **apartadas**: no se pueden vender dos veces, pero todavía no son venta. En **INVENTARIO** ves cuántas hay apartadas. Al cobrar salen definitivamente; al cancelar la cuenta, vuelven. En **INVENTARIO** están los movimientos y los productos por agotarse.
 
 En **Empleados y permisos** creas a cada empleado con su propio usuario y contraseña, y eliges qué puede hacer. Allí también lo editas, lo desactivas o le restableces la contraseña. Cada empleado entra por **Empleados**, al pie de la pantalla principal de tu bar. Cada venta, cobro y anulación queda con su nombre. El comprobante es interno: no reemplaza la factura electrónica.
 
