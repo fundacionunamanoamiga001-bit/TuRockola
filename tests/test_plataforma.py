@@ -203,6 +203,8 @@ class T(unittest.TestCase):
   self.ok(o('/api/owner/pay',{'plan':mine,'cycle':'mensual'})); self.ok(SU('/api/super/settings_save',{'public_prices':True}))
  def test_20b_manuales(self):
   self.assertIn('Preparar el bar',self.ok(Person()('/manual'))); code,page=Person()('/super/manual'); self.assertEqual(code,401); self.assertIn('href="/super"',page); self.assertNotIn('Incorporar un bar',page); self.assertIn('<svg',Person()('/favicon.ico')[1]); self.assertIn('Incorporar un bar',self.ok(SU('/super/manual')))
+ def test_20d_enlace_comercial(self):
+  self.assertIn('/nebula-club',self.ok(Person()('/'))); self.assertNotIn('LLEVA NEBULA CLUB',self.ok(Person()(T.bars[1]['base']))); self.assertIn('/nebula-club',self.ok(Person()('/super')))
  def test_20c_imagen(self):
   for page in ('/','/tv','/pos','/parques','/propietarios','/super'): self.assertIn('/nebula/imagen.css',self.ok(Person()(page)),page)
   for f,kind in (('imagen.css','text/css'),('iconos.js','text/javascript')):

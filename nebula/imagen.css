@@ -34,7 +34,7 @@ a{color:var(--ambar)}a.btn,a.link{color:#fff}
 .small .tile{min-height:104px}.small .tile i{width:44px;height:44px;font-size:24px}
 .wideTile{grid-column:1/-1}
 #welcomeMenu .tile{background:var(--ambar);color:var(--tinta);border-color:var(--ambar)}#welcomeMenu .tile i{background:var(--tinta);color:var(--ambar)}#welcomeMenu .tile::after{border-color:var(--tinta)}
-.ownerBtn{background:none;border:2px solid #6a4cbb;color:var(--luz);border-radius:14px}
+.ownerBtn{text-align:center;font-size:15px;padding:10px;background:none;border:2px solid #6a4cbb;color:var(--luz);border-radius:14px}
 #nowRow{border-color:transparent;background:linear-gradient(120deg,var(--a),var(--b));box-shadow:none}
 
 .huge{width:100%}.five button{background:var(--nube);border:1px solid #54329f}.five button:hover{background:#3a1c8c}

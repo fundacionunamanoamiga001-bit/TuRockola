@@ -38,7 +38,7 @@ form{display:grid;gap:10px}.card{background:#1c1630e6;border:1px solid #3d3159;b
 .clientRow{display:block;width:100%;text-align:left;background:#261e40;border-radius:14px;padding:12px;margin:8px 0;color:#fff;font:inherit;overflow-wrap:anywhere}.clientRow small{display:block;color:#bdb2d6;font-weight:400}#clientCard .acts button{min-height:52px;flex:1 1 140px}
 [hidden]{display:none!important}
 .wideTile{grid-column:1/-1}
-</style><link rel="stylesheet" href="/nebula/imagen.css?v=1"><script src="/nebula/iconos.js?v=1"></script></head><body>
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=2"><script src="/nebula/iconos.js?v=1"></script></head><body>
 <header><button class="alt" id="back" hidden>← Menú</button><img class="logo" src="/logo.jpg" alt="Logo Nebula Club Bar"><div class="brand"><h1>NEBULA CLUB BAR</h1><p id="room"></p></div></header>
 <main><p id="msg" role="status"></p>
 
@@ -141,6 +141,8 @@ $('back').onclick=()=>run(()=>['search','popularView','dedicate','mine'].include
 /*C*/// ---- Cliente ----
 const go=v=>()=>open(v);
 $('welcomeMenu').className='main-menu';
+/*S*/{let a=el('a','btn ownerBtn','✨ LLEVA NEBULA CLUB A TU BAR');a.href='/nebula-club';$('welcome').append(a)}/*/S*/
+
 $('welcomeMenu').append(tile('👤','REGISTRO / ENTRAR','c2',()=>{try{let v=JSON.parse(localStorage.getItem('cliente')||'{}');for(let k of ['Phone','Name','Mesa'])if(v[k])$('reg'+k).value=v[k]}catch(e){}return open('register')}));
 $('homeMenu').append(tile('🛎️','PEDIR SERVICIOS','c3',attention),tile('🎮','JUGAR','c4',openParty),tile('🎵','PEDIR CANCIONES','c2',go('ask')),tile('💞','SOLOS Y SOLAS','c5',openChat));
 $('accountMenu').append(tile('🔊','Reproductor','c4',go('now')),tile('🎼','Mi lista','c1',()=>songs('mine')),tile('💳','Mis créditos','c5',go('credits')),tile('🧾','Historial de consumo','c4',myHistory),tile('🚪','Salir','c6',leave));
