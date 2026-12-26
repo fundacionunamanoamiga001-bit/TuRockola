@@ -15,6 +15,7 @@ FREE='Venta por valor'   # renglón de la calculadora: producto 0, sin inventari
 TABLES=20; BARS=10   # espacios que se crean en cada bar
 PERIODS=('dia','semana','mes')
 denied={}
+grants={}   # autorizaciones del administrador para vender sin existencias: por empleado, por producto y por 15 minutos
 
 class Stop(Exception):
  def __init__(self,message,status=400): super().__init__(message); self.status=status
@@ -192,13 +193,56 @@ def table_account(c,user,mesa):
 def new_account(c,user,mesa):
  return c.execute("INSERT INTO pos_sales(mesa,status,opened,opened_by,bar) VALUES(?,'open',?,?,?)",(mesa,int(time.time()),user['name'],multibar.current_id())).lastrowid
 
-def add_items(c,user,sid,items,force=False,order_id=None,prices=None):
+def over_items(user,d):
+ """Productos que este empleado puede vender sin existencias en esta operación."""
+ ids={x for x in d.get('over') if type(x) is int} if isinstance(d.get('over'),list) else set()
+ if 'negativo' in user['perms']: return ids
+ g=grants.get(str(d.get('grant') or ''))
+ return ids&g['products'] if g and g['who']==(multibar.current_id(),user['id']) and g['until']>time.time() else set()
+def grant_over(c,user,d,admin_password):
+ ids={product(c,x)['id'] for x in d['products']} if isinstance(d.get('products'),list) and 1<=len(d['products'])<=50 else set()
+ if not ids: raise Stop('Elige el producto.')
+ boss=authorize(c,user,d,admin_password); now=time.time()
+ for k in [k for k,g in grants.items() if g['until']<now]: del grants[k]
+ token=secrets.token_urlsafe(24); grants[token]={'who':(multibar.current_id(),user['id']),'products':ids,'until':now+900}
+ log(c,user,'Autorizó vender sin existencias',', '.join(product(c,i)['name'] for i in sorted(ids))+' · autorizó '+boss); return {'ok':True,'grant':token,'boss':boss}
+def edit_order(c,user,d):
+ """Cambia productos y cantidades de un pedido que nadie ha confirmado. No toca el inventario: eso ocurre al confirmarlo."""
+ o=one(c,'SELECT * FROM orders WHERE id=?',ident(d.get('order')))
+ if not o: raise Stop('Pedido no encontrado.',404)
+ if o['status']!='pending' or o['posted']: raise Stop('Ese pedido ya se confirmó. Agrega los productos en la cuenta de la mesa.',409)
+ old=json.loads(o['items'])
+ if d.get('was')!=old: raise Stop('El pedido cambió mientras lo editabas. Ábrelo otra vez.',409)
+ if not isinstance(d.get('items'),list) or len(d['items'])>30: raise Stop('Un pedido lleva máximo 30 productos.')
+ agreed={}; out=[]
+ for x in old:
+  p=one(c,'SELECT id FROM pos_products WHERE id=? AND active=1',x.get('product') or 0) or one(c,'SELECT id FROM pos_products WHERE lower(name)=lower(?) AND active=1',x['name'])
+  if not p: out.append(x)   # escrito a mano o desactivado: se conserva
+  elif type(x.get('price')) is int: agreed[p['id']]=x['price']
+ qty={}
+ for x in d['items']:
+  if not isinstance(x,dict): raise Stop('Producto no válido.')
+  p=product(c,x.get('product')); qty[p['id']]=number(qty.get(p['id'],0)+number(x.get('qty'),'Cantidad',1,999),'Cantidad',1,999)
+ over=over_items(user,d); total=0
+ for pid,n in qty.items():
+  p=product(c,pid); price=agreed.get(pid,p['price']); total+=n*price
+  if p['track'] and n>p['stock'] and pid not in over: raise Stop('No hay existencias de %s (quedan %d).'%(p['name'],p['stock']),409)
+  out.append({'name':p['name'],'qty':n,'product':pid,**({'price':price} if o['origin']=='carta' or pid in agreed else {})})
+ if not out: raise Stop('Deja al menos un producto, o cancela el pedido.')
+ same_total(d,total); c.execute('UPDATE orders SET items=? WHERE id=?',(json.dumps(out,ensure_ascii=False),o['id']))
+ log(c,user,'Editó pedido','Pedido %d · %s'%(o['id'],', '.join('%d × %s'%(x['qty'],x['name']) for x in out))); return {'ok':True}
+
+def add_items(c,user,sid,items,force=False,order_id=None,prices=None,over=()):
+ """El mismo producto, al mismo precio y del mismo empleado, queda en una sola línea de la cuenta."""
  if not isinstance(items,list) or not 1<=len(items)<=50: raise Stop('Agrega al menos un producto.')
  for x in items:
   if not isinstance(x,dict): raise Stop('Producto no válido.')
   p=product(c,x.get('product')); qty=number(x.get('qty'),'Cantidad',1,999)
   price=(prices or {}).get(p['id'],p['price'])
-  stock(c,user,p['id'],-qty,'venta','cuenta %d'%sid,force)
+  if p['id'] in over: stock(c,{**user,'perms':[*user['perms'],'negativo']},p['id'],-qty,'venta','cuenta %d'%sid,True)
+  else: stock(c,user,p['id'],-qty,'venta','cuenta %d'%sid,force)
+  same=None if order_id else one(c,'SELECT id FROM pos_items WHERE sale=? AND product=? AND name=? AND price=? AND cost=? AND actor=? AND order_id IS NULL AND returned=0 AND qty>0 ORDER BY id LIMIT 1',sid,p['id'],p['name'],price,p['cost'],user['name'])
+  if same: c.execute('UPDATE pos_items SET qty=qty+? WHERE id=?',(qty,same['id'])); continue
   c.execute('INSERT INTO pos_items(sale,product,name,qty,price,cost,order_id,actor,created) VALUES(?,?,?,?,?,?,?,?,?)',(sid,p['id'],p['name'],qty,price,p['cost'],order_id,user['name'],int(time.time())))
 
 def close_if_paid(c,user,sid):
@@ -444,7 +488,7 @@ def read(c,user,what,q):
    items=[{k:v for k,v in x.items() if k!='cost'} for x in items if x['active']]
   return {'items':items}
  if what=='code':
-  need(user,'productos','inventario','ventas','cobrar','mesas'); code=barcode(q.get('code')); p=by_code(c,code)
+  need(user,'productos','inventario','ventas','cobrar','mesas','pedidos'); code=barcode(q.get('code')); p=by_code(c,code)
   if p and not (finance or 'productos' in user['perms']): p={k:v for k,v in dict(p).items() if k!='cost'}
   return {'code':code,'product':dict(p) if p else None}
  if what=='accounts':
@@ -562,9 +606,13 @@ def write(c,user,action,d,admin_password):
   p=product(c,d.get('product'),False); delta=number(d.get('delta'),'Cantidad',-100000,100000); reason=words(d.get('reason'),100)
   if not delta or len(reason)<3: raise Stop('Escribe la cantidad y el motivo.')
   stock(c,user,p['id'],delta,reason,'ajuste',force); log(c,user,'Ajustó inventario','%s %+d · %s'%(p['name'],delta,reason)); return ok
+ if action=='over':
+  need(user,'ventas','cobrar','mesas','pedidos'); return grant_over(c,user,d,admin_password)
+ if action=='order_edit':
+  need(user,'pedidos'); return edit_order(c,user,d)
  if action=='sale':
   # Venta de mostrador: se registra y se cobra en un solo paso.
-  need(user,'cobrar'); sid=new_account(c,user,''); add_items(c,user,sid,d.get('items'),force)
+  need(user,'cobrar'); sid=new_account(c,user,''); add_items(c,user,sid,d.get('items'),force,over=over_items(user,d))
   discount(c,user,sid,d.get('discount',0)); same_total(d,totals(c,sid)['total'])
   if totals(c,sid)['total']: pay(c,user,sid,d.get('method'),totals(c,sid)['total'])
   else: close_if_paid(c,user,sid)
@@ -619,7 +667,7 @@ def write(c,user,action,d,admin_password):
    mesa=mesa_name(d.get('mesa',''))
    if not mesa: raise Stop('Escribe el número de mesa.')
    sid=table_account(c,user,mesa)
-  c.execute('UPDATE pos_sales SET asked=0 WHERE id=?',(sid,)); before=totals(c,sid)['subtotal']; add_items(c,user,sid,d.get('items'),force); same_total(d,totals(c,sid)['subtotal']-before)
+  c.execute('UPDATE pos_sales SET asked=0 WHERE id=?',(sid,)); before=totals(c,sid)['subtotal']; add_items(c,user,sid,d.get('items'),force,over=over_items(user,d)); same_total(d,totals(c,sid)['subtotal']-before)
   mesa=one(c,'SELECT mesa FROM pos_sales WHERE id=?',sid)['mesa']; log(c,user,'Agregó consumo','%s · cuenta %d'%(label(mesa),sid)); return {'ok':True,'sale':sid,'place':label(mesa),'balance':pending_total(c,mesa),'low':low_after(c,sid)}
  if action=='open_table':
   need(user,'mesas'); mesa=mesa_name(d.get('mesa',''))

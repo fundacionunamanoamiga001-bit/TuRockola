@@ -69,6 +69,13 @@ Se eligió Wompi por tener la comisión publicada más baja de las tres evaluada
 - Solo se aceptan cuerpos JSON con tope de tamaño. Hay límites de intentos en todos los ingresos, pagos y formularios.
 - El `Host` solo elige la portada; nunca se usa para armar enlaces.
 
+## Escáner y cantidades del POS
+- `setQty` en `pos.html` es el único lugar que cambia una cantidad. `addProduct` suma lo escrito en CANTIDAD A INGRESAR.
+- Los lectores físicos se reconocen por la velocidad de las teclas (promedio menor de 50 ms) y no dependen del campo activo.
+- `over` da una autorización de 15 minutos para vender sin existencias, atada al bar, al empleado y a los productos. Vive en memoria: un reinicio la borra.
+- `order_edit` solo cambia pedidos pendientes, compara la versión que se abrió y no toca el inventario.
+- `add_items` suma en el mismo renglón si coinciden producto, precio, costo y empleado.
+
 ## Migración y reversa
 Al arrancar por primera vez se copian `plataforma.db` y la base de cada bar a archivos `.antes-saas.bak` y se **agregan** tablas; no se borra ni cambia ninguna. Los bares existentes quedan de cortesía, con todo habilitado. Para volver atrás basta desplegar el commit anterior: la versión previa abre la misma base y omite las tablas nuevas. Probado en ambos sentidos.
 

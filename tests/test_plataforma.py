@@ -269,6 +269,36 @@ class T(unittest.TestCase):
   self.assertNotEqual(b(pa+'photo?id=%d'%pid,raw=True)[0],200); self.assertEqual(self.ok(b(pb+'products'))['items'][0]['stock'],5)
   # Un envío grande solo se acepta al guardar un producto con sesión.
   self.assertEqual(Person()(pa+'product',{'name':'x','photo':img})[0],400); self.assertEqual(c(pa+'sale',{'items':[],'x':'y'*20000})[0],400)
+ def test_05e_cantidades_y_existencias(self):
+  A,B=T.bars[2],T.bars[3]; a,b=A['owner'],B['owner']; pa,pb=A['base']+'/api/pos/',B['base']+'/api/pos/'; c=Person(); m=Person(); k=Person()
+  self.ok(a(pa+'user',{'name':'Tina Turno','username':'tina','role':'cajero','password':'turno-2026'})); self.ok(c(pa+'login',{'username':'tina','password':'turno-2026'})); self.ok(m(pa+'login',{'username':'memo','password':'mesero-2026'})); self.ok(a(pa+'user',{'name':'Pepa Pedidos','username':'pepa','role':'atencion','password':'pedidos-2026'})); self.ok(k(pa+'login',{'username':'pepa','password':'pedidos-2026'}))
+  new=lambda n,price,stock:self.ok(a(pa+'product',{'name':n,'price':price,'cost':1000,'stock':stock,'auto_code':True}))['id']; ron,agua=new('Botella ron',50000,20),new('Agua fría',3000,10); left=lambda p:next(x for x in self.ok(a(pa+'products'))['items'] if x['id']==p)['stock']
+  acc=lambda key:[x for x in self.ok(a(pa+'accounts'))['accounts'] if x['mesa']==key and x['items']][0]; it=lambda *v:[{'product':p,'qty':q} for p,q in v]
+  # 12 unidades de una lectura: precio, total e inventario exactos, y un solo renglón aunque el producto venga dos veces.
+  r=self.ok(c(pa+'sale',{'items':it((ron,12),(agua,2),(ron,1)),'method':'Efectivo','expected':13*50000+6000})); s=self.ok(a(pa+'sale?id=%d'%r['sale'])); self.assertEqual([(x['name'],x['qty'],x['price']) for x in s['items']],[('Botella ron',13,50000),('Agua fría',2,3000)]); self.assertEqual((s['total'],s['balance'],left(ron),left(agua)),(656000,0,7,8))
+  # Mesa y barra: el mismo producto se suma en su renglón; el de otro empleado queda aparte.
+  for key in ('17','barra 8'):
+   self.ok(m(pa+'add',{'mesa':key,'items':it((agua,1)),'expected':3000})); self.ok(m(pa+'add',{'mesa':key,'items':it((agua,2)),'expected':6000})); x=acc(key); self.assertEqual([(i['qty'],i['actor']) for i in x['items']],[(3,'Memo Mesero')]); self.assertEqual(x['balance'],9000)
+  self.assertEqual(left(agua),2); self.ok(a(pa+'add',{'mesa':'17','items':it((agua,1))})); self.assertEqual(len(acc('17')['items']),2); self.assertEqual((acc('17')['balance'],left(agua)),(12000,1))
+  # Sin existencias: ni el cajero ni un permiso inventado; con la clave del administrador, solo ese producto.
+  sale={'items':it((agua,4)),'method':'Efectivo','expected':12000}
+  for extra in ({},{'force':True},{'over':[agua]},{'over':[agua],'grant':'inventado'}): self.assertEqual(c(pa+'sale',{**sale,**extra})[0],409,extra)
+  self.assertEqual(c(pa+'over',{'products':[agua]})[0],403); self.assertEqual(c(pa+'over',{'products':[agua],'admin_password':'mala'})[0],403); self.assertEqual(Person()(pa+'over',{'products':[agua],'admin_password':'mando-2026'})[0],401); self.assertEqual(left(agua),1)
+  g=self.ok(c(pa+'over',{'products':[agua],'admin_password':'mando-2026'}))['grant']; self.assertEqual(m(pa+'add',{'mesa':'17','items':it((agua,4)),'over':[agua],'grant':g})[0],409)   # no sirve para otro empleado
+  self.assertEqual(c(pa+'sale',{'items':it((ron,8)),'method':'Efectivo','over':[ron],'grant':g})[0],409); self.assertEqual(left(ron),7)   # ni para otro producto
+  self.ok(c(pa+'sale',{**sale,'over':[agua],'grant':g})); self.assertEqual(left(agua),-3); self.assertTrue(any(x['action']=='Autorizó vender sin existencias' and 'Jefa Barra' in x['detail'] for x in self.ok(a(pa+'log'))['items'])); self.ok(a(pa+'stock',{'product':agua,'delta':13,'reason':'conteo'}))
+  for bad in (0,-1,1.5,'3',1000,None): self.assertEqual(c(pa+'sale',{'items':it((ron,bad)),'method':'Efectivo'})[0],400,bad)
+  # Pedido pendiente: se corrige sin tocar inventario, conserva el precio acordado y descuenta una vez al confirmarlo.
+  db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%A['id'])
+  with db: oid=db.execute("INSERT INTO orders(mesa,items,status,origin,phone,created) VALUES('18',?,'pending','carta','',?)",(json.dumps([{'name':'Agua fría','qty':2,'product':agua,'price':2500},{'name':'Hielo de la casa','qty':1}]),int(time.time()))).lastrowid
+  db.close(); o=lambda:next(x for x in self.ok(k(pa+'orders'))['items'] if x['id']==oid); was=o()['items']; e={'order':oid,'was':was,'items':it((agua,5),(ron,2)),'expected':5*2500+100000}
+  self.assertEqual(k(pa+'order_edit',{**e,'expected':1})[0],409); self.assertEqual(k(pa+'order_edit',{**e,'items':it((ron,99)),'expected':99*50000})[0],409); self.ok(k(pa+'order_edit',e)); self.assertEqual((left(agua),left(ron)),(10,7))
+  self.assertEqual([(x['name'],x['qty'],x.get('price')) for x in o()['items']],[('Hielo de la casa',1,None),('Agua fría',5,2500),('Botella ron',2,50000)]); self.assertEqual(o()['total'],112500); self.assertEqual(k(pa+'order_edit',e)[0],409)   # otra persona lo cambió antes
+  self.ok(k(pa+'order',{'id':oid,'state':'preparing'})); self.assertEqual((left(agua),left(ron),acc('18')['balance']),(5,5,112500)); self.assertEqual(k(pa+'order_edit',{**e,'was':o()['items']})[0],409); self.ok(k(pa+'order',{'id':oid,'state':'delivered'})); self.assertEqual((left(agua),left(ron)),(5,5))
+  # El otro bar no ve ni toca nada.
+  self.assertNotEqual(b(pa+'order_edit',e)[0],200); self.assertEqual(c(pb+'over',{'products':[1],'admin_password':'mando-2026'})[0],401); self.assertEqual(b(pb+'order_edit',{'order':oid,'was':[],'items':[]})[0],404)
+  for key in ('17','18','barra 8'): self.ok(a(pa+'void',{'sale':acc(key)['id'],'reason':'prueba terminada'}))
+  self.assertEqual((left(agua),left(ron)),(5+3+1+3+5,7))
  def test_06_mensajes_y_tiempo_real_separados(self):
   # Solo el Premium tiene Solos y Solas; se da otro bar Premium para comprobar que los mensajes no cruzan.
   r=self.ok(SU('/api/super/onboard',{'name':'Bar Cuatro','plan':T.P['premium']['id'],'owner_name':'Dueño 4'})); o=Person(); self.ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-dueno-4','invite':True})); self.ok(o('/api/owner/login',{'login':r['username'],'password':'clave-dueno-4'}))
