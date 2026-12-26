@@ -388,6 +388,7 @@ class Handler(BaseHTTPRequestHandler):
   """Decide a qué bar pertenece la solicitud antes de tocar cualquier dato."""
   u=urllib.parse.urlparse(self.path); p=u.path; multibar.enter(1); self.raw_page=False
   if p in ('/super','/super/manual') or p.startswith('/api/super/'): return self.super_area(method,p)
+  if p=='/favicon.ico': self.path=p='/nebula/favicon.svg'
   if p=='/salud': return self.send(200,{'ok':True}) if method=='GET' else self.send(405,{'error':'Solo GET'})
   if p=='/api/pagos/wompi': return self.wompi(method)
   if sitio.owns(p,self.headers.get('Host','')): return self.site(method,p)
@@ -410,14 +411,14 @@ class Handler(BaseHTTPRequestHandler):
    logo=multibar.logo()
    if logo: return self.send(200,*logo)
   return self.get_bar() if method=='GET' else self.post_bar()
- def send_error_page(self,status,text,p):
+ def send_error_page(self,status,text,p,link='',label=''):
   if self.command=='POST':
    # Se descarta el cuerpo antes de responder para que el navegador reciba el mensaje.
    n=self.headers.get('Content-Length','0')
    if n.isdigit(): self.rfile.read(min(int(n),600000))
   if '/api/' in p: return self.send(status,{'error':text})
   self.raw_page=True
-  return self.send(status,('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#0c0818;color:#fff;font:18px system-ui;padding:40px;text-align:center"><p>%s</p>'%text).encode(),'text/html; charset=utf-8')
+  return self.send(status,('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#0c0818;color:#fff;font:18px system-ui;padding:40px;text-align:center"><p>%s</p>%s'%(text,'<p><a href="%s" style="color:#ffd166">%s</a></p>'%(link,label) if link else '')).encode(),'text/html; charset=utf-8')
  def do_GET(self): self.route('GET')
  def do_POST(self): self.route('POST')
  def body_json(self,most):
@@ -481,6 +482,7 @@ class Handler(BaseHTTPRequestHandler):
   if method=='GET':
    if p=='/super': return self.send(200,page_super(),'text/html; charset=utf-8')
    if p=='/super/manual' and ok: return self.send(200,sitio.manual('MANUAL-SUPERADMIN','/super'),'text/html; charset=utf-8')
+   if p=='/super/manual': return self.send_error_page(401,'Para ver el manual, entra primero al Control Central.',p,'/super','Entrar')
    if not ok: return self.send(401,{'error':'Solo el superadministrador.','configured':multibar.configured(PASSWORD)})
    if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),'leads':sitio.leads(),'security':multibar.security_items(),'public_host':sitio.HOST})
    args=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)

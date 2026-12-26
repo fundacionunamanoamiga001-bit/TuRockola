@@ -194,7 +194,7 @@ class T(unittest.TestCase):
   for f in ('logo-claro.svg','favicon.svg','montserrat.woff','cap-cliente.webp','cap-tv.webp','cap-portal.webp','cap-pos.webp','cap-juegos.webp'): self.assertEqual(Person()('/nebula/'+f,raw=True)[0],200,f)
   for f in ('../app.py','..%2fapp.py','app.py','x.svg'): self.assertEqual(Person()('/nebula/'+f,raw=True)[0],404,f)
  def test_20b_manuales(self):
-  self.assertIn('Preparar el bar',self.ok(Person()('/manual'))); self.assertEqual(Person()('/super/manual')[0],401); self.assertIn('Incorporar un bar',self.ok(SU('/super/manual')))
+  self.assertIn('Preparar el bar',self.ok(Person()('/manual'))); code,page=Person()('/super/manual'); self.assertEqual(code,401); self.assertIn('href="/super"',page); self.assertNotIn('Incorporar un bar',page); self.assertIn('<svg',Person()('/favicon.ico')[1]); self.assertIn('Incorporar un bar',self.ok(SU('/super/manual')))
  def test_21_solicitudes(self):
   lead={'kind':'contratar','name':'Ana <b>Ruiz</b>','bar':'La Esquina','phone':'300 123 4567','plan':'PREMIUM','consent':True}; url='/api/sitio/solicitud'
   self.ok(Person()(url,lead),503)   # sin responsable identificado no se reciben datos
