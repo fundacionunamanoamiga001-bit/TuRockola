@@ -297,6 +297,8 @@ def library():
     try:
      if radio.load(db,KEY,music.artist,youtube_error): kick(); again=True
     except Exception as e: print('Biblioteca automática:',type(e).__name__,flush=True)
+# El panel abre estas páginas dentro de sí mismo para no cortar la música. Ningún otro sitio puede hacerlo.
+FRAMED=('/pos','/parques','/propietarios','/super')
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a): pass
  def send(self,status,data,ctype='application/json; charset=utf-8',cookie=None,cache='no-store'):
@@ -307,7 +309,8 @@ class Handler(BaseHTTPRequestHandler):
    self.owner_used=None; owners.log_use(used,urllib.parse.urlparse(self.path).path,getattr(self,'body',{}))
   cookies=cookie if isinstance(cookie,list) else [cookie] if cookie else []   # una lista ya trae los nombres definitivos
   if isinstance(cookie,str) and not cookie.startswith('superadmin='): cookies=[multibar.cookie_header(cookie)]
-  self.send_response(status); self.send_header('Content-Type',ctype); self.send_header('Content-Length',str(len(raw))); self.send_header('Cache-Control',cache); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Referrer-Policy','strict-origin-when-cross-origin'); self.send_header('X-Frame-Options','DENY'); self.send_header('Content-Security-Policy',"frame-ancestors 'none'; base-uri 'self'; object-src 'none'")
+  self.send_response(status); self.send_header('Content-Type',ctype); self.send_header('Content-Length',str(len(raw))); self.send_header('Cache-Control',cache); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Referrer-Policy','strict-origin-when-cross-origin'); own=status==200 and ctype.startswith('text/html') and self.command=='GET' and urllib.parse.urlparse(self.path).path.rstrip('/') in FRAMED
+  self.send_header('X-Frame-Options','SAMEORIGIN' if own else 'DENY'); self.send_header('Content-Security-Policy',"frame-ancestors %s; base-uri 'self'; object-src 'none'"%("'self'" if own else "'none'"))
   if SECURE: self.send_header('Strict-Transport-Security','max-age=31536000')
   for value in cookies: self.send_header('Set-Cookie',value)
   self.end_headers(); self.wfile.write(raw)

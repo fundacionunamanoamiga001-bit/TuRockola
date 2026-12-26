@@ -91,3 +91,12 @@ body.tv #nowBox{background:#8b3df0;background:linear-gradient(120deg,var(--a),va
 body.tv #nowBox small{color:#fff}body.tv #side h2,body.tv .row .n,body.tv .empty,body.tv #promo,body.tv #wait .promo{color:#ffc857}
 body.tv #side h2{font-weight:800}body.tv .row{background:none;border-color:#3a2080}body.tv .row span,body.tv #next{color:#c9bbeb}
 body.tv .eq i,body.tv .eq i:nth-child(n){background:#fff}
+
+/* Música en una franja mientras se usan las demás secciones */
+.deck{margin-top:12px}.deck .ctl p{margin:10px 0;font-weight:700;overflow-wrap:anywhere}
+#play.dock{position:fixed;left:0;right:0;bottom:0;z-index:12;margin:0;padding:0;border-radius:0;border:0;border-top:2px solid var(--ambar);background:#120b2e}#play.dock>h2,#play.dock>p,#play.dock>button{display:none}
+#play.dock .deck{display:flex;margin:0 auto;max-width:900px}#play.dock #player{width:200px;height:200px;aspect-ratio:auto;flex:none}
+#play.dock .ctl{flex:1;min-width:0;padding:6px 8px;display:flex;flex-direction:column;gap:4px;height:200px;box-sizing:border-box;overflow:hidden}#play.dock .ctl p{margin:0;font-size:14px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;flex:none}
+#play.dock .acts{display:grid;gap:4px;margin:0}#play.dock .acts button{min-height:33px;padding:4px 8px;font-size:14px;width:100%;margin:0}
+body.withMusic{padding-bottom:210px}body.withModule{overflow:hidden}
+#module{position:fixed;inset:0;z-index:11;background:var(--noche)}body.withMusic #module{bottom:202px}#module iframe{width:100%;height:100%;border:0;display:block}

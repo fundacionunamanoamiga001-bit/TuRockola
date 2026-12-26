@@ -350,6 +350,9 @@ class T(unittest.TestCase):
   for page in ('/','/pos','/parques','/propietarios','/super'): self.assertIn('/nebula/atras.js',self.ok(Person()(page)),page)
   p=Person(); bar=next(b for b in state()['bars'] if b['color1']) if any(b.get('color1') for b in state()['bars']) else None
   if bar: self.assertIn(':root{--a:'+bar['color1'],self.ok(p('/bar/'+bar['slug'])))
+ def test_20e_secciones_dentro_del_panel(self):
+  for page,own in (('/pos',1),('/parques',1),('/propietarios',1),('/super',1),('/bar/nebula/pos',1),('/admin',0),('/',0),('/tv',0),('/nebula-club',0),('/api/state',0)):
+   p=Person(); self.ok(p(page)); self.assertEqual(p.headers['X-Frame-Options'],'SAMEORIGIN' if own else 'DENY',page); self.assertIn("frame-ancestors 'self'" if own else "frame-ancestors 'none'",p.headers['Content-Security-Policy'],page)
  def test_21_solicitudes(self):
   lead={'kind':'contratar','name':'Ana <b>Ruiz</b>','bar':'La Esquina','phone':'300 123 4567','plan':'PREMIUM','consent':True}; url='/api/sitio/solicitud'
   self.ok(Person()(url,lead),503)   # sin responsable identificado no se reciben datos
