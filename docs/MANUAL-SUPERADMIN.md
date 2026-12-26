@@ -74,3 +74,11 @@ Si alguien pide borrar sus datos: las solicitudes comerciales se borran en **Sol
 4. La afiliación cuenta cuando ese bar tiene un pago aprobado. Las primeras 20 de cada vendedor no generan comisión.
 5. En **Tabla de comisiones** escribes los tramos desde la 21. El último queda sin límite. Mientras no haya tabla, no se genera ninguna comisión.
 6. Para pagar, abre al vendedor, marca las comisiones y registra el pago con su referencia. Un pago registrado no se cambia ni se borra.
+
+## Catálogo de productos
+En **Catálogo** están las fichas que consultan todos los bares: nombre, presentación, categoría, marca y código de barras. Ahí no hay precios ni existencias: eso lo pone cada bar.
+
+- **Verificado**: el nombre y el tamaño coincidieron con una fuente publicada. La ficha dice cuál.
+- **Pendiente de verificación**: no se encontró el código o las fuentes dicen otra cosa, por ejemplo que es de un six pack. La ficha explica el motivo.
+- Para resolver un pendiente, mira el empaque, abre **Revisar**, corrige el nombre o la presentación si hace falta, cambia el estado a **Verificado** y escribe con qué lo comprobaste. El código no se edita.
+- Cuando un bar confirma un código pendiente mirando el empaque, vale solo para ese bar. Aquí ves cuál fue y con qué nombre lo registró.

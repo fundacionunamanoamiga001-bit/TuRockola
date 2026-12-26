@@ -21,6 +21,7 @@ Se usa **una base de datos por establecimiento**, no una base compartida con col
 | `nequi.py` | Conector con la API oficial de Nequi. Solo habla con Nequi; no decide renovaciones |
 | `sitio.py`, `comercial.html`, `nebula/` | Página comercial, política de datos, manuales y solicitudes |
 | `qr.py` | Código QR en SVG |
+| `productos.py` | Catálogo central de productos (`catalog_products` y `catalog_checks` en `plataforma.db`). La carga inicial es repetible: `INSERT OR IGNORE`, no pisa cambios. Agregar un código pendiente a un bar exige `validated: true` |
 | `pos.py`, `party.py`, `ruleta.py`, `parques.py`, `chat.py`, `radio.py`, `music.py`, `catalog.py`, `clientes.py` | Módulos del bar |
 | `tests/` | Pruebas automáticas |
 

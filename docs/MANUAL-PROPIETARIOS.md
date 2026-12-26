@@ -87,3 +87,11 @@ Si cambias de plan antes de vencer, los días que te quedan se convierten según
 - **Un módulo dice "No habilitado en tu bar":** tu plan no lo incluye.
 - **Demasiados intentos:** espera 15 minutos.
 - **Un cliente pide borrar sus datos:** escríbele a NEBULA CLUB con el celular del cliente.
+
+## Catálogo NEBULA
+En el punto de venta, **Productos** termina con el **CATÁLOGO NEBULA**: productos con su código de barras listos para agregar. También aparecen solos al escanear uno que tu bar todavía no tiene.
+
+- Escribe tu precio y cuántas unidades tienes, y toca **Agregar**. El precio y las existencias son solo de tu bar.
+- Desde ese momento, cada lectura lo suma a la venta, o al inventario si estás en **Productos** o **Inventario**.
+- Si dice **Pendiente de verificación**, mira el empaque antes de marcar la casilla. Varias cervezas tienen un código para el six pack y otro para la unidad: si es el six pack, escríbelo en el nombre y pon ese precio.
+- Un empleado sin permiso de productos ve qué producto es, pero no puede ponerle precio.

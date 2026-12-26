@@ -1,7 +1,7 @@
 """TuRockola POS. Dinero en pesos enteros. Todo permiso, precio, existencia y saldo se valida aquí.
 Los créditos musicales son aparte: nunca mueven la caja."""
 import base64, datetime, hashlib, hmac, json, os, re, secrets, sqlite3, time
-import multibar
+import multibar, productos
 
 PERMS={'ventas':'Registrar consumos y ventas','cobrar':'Cobrar','pedidos':'Gestionar pedidos','mesas':'Mesas y cuentas',
  'productos':'Productos y precios','inventario':'Inventario','caja':'Abrir y cerrar caja','retiros':'Retiros de caja',
@@ -510,7 +510,11 @@ def read(c,user,what,q):
  if what=='code':
   need(user,'productos','inventario','ventas','cobrar','mesas','pedidos'); code=barcode(q.get('code')); p=by_code(c,code)
   if p and not (finance or 'productos' in user['perms']): p={k:v for k,v in dict(p).items() if k!='cost'}
-  return {'code':code,'product':dict(p) if p else None}
+  found=None if p else productos.find(code)   # si el bar no lo tiene, se busca en el catálogo central
+  return {'code':code,'product':dict(p) if p else None,**({'catalog':found} if found else {})}
+ if what=='catalog':
+  need(user,'productos','inventario','ventas','cobrar','mesas','pedidos'); mine={r['code']:r['id'] for r in c.execute("SELECT id,code FROM pos_products WHERE code!=''")}
+  return {'items':[{**p,'mine':p['code'] in mine} for p in productos.listing()]}
  if what=='accounts':
   need(user,'mesas','ventas','cobrar')
   mesas=[r['mesa'] for r in c.execute("SELECT DISTINCT mesa FROM customers WHERE mesa!='' UNION SELECT DISTINCT mesa FROM pos_sales WHERE status='open' AND mesa!=''")]
@@ -602,6 +606,10 @@ def write(c,user,action,d,admin_password):
   price=number(d.get('price'),'Precio de venta',0); cost=number(d.get('cost',0),'Precio de compra',0)
   minimum=number(d.get('minimum',0),'Alerta mínima',0,100000); track=1 if d.get('track',True) else 0
   if one(c,'SELECT 1 FROM pos_products WHERE lower(name)=lower(?) AND id!=?',name,ident(d.get('id'))): raise Stop('Ya existe un producto con ese nombre.',409)
+  # Un código pendiente del catálogo central solo entra al bar si alguien confirma que miró el empaque. Los que el bar ya usaba siguen igual.
+  waiting=productos.find(barcode(d.get('code')))
+  if waiting and (waiting['status']!='pendiente' or one(c,'SELECT 1 FROM pos_products WHERE id=? AND code=?',ident(d.get('id')),waiting['code'])): waiting=None
+  if waiting and d.get('validated') is not True: raise Stop('Código pendiente de verificación. %s Revisa el empaque y confirma que corresponde a este producto.'%waiting['note'],409)
   if d.get('id'):
    p=product(c,d.get('id'),False)
    c.execute('UPDATE pos_products SET name=?,category=?,price=?,cost=?,minimum=?,track=? WHERE id=?',(name,category,price,cost,minimum,track,p['id']))
@@ -612,6 +620,7 @@ def write(c,user,action,d,admin_password):
    stock(c,user,pid,first,'inventario inicial'); log(c,user,'Creó producto','%s · $%d'%(name,price))
   code=set_code(c,pid,barcode(d.get('code')),d.get('auto_code') is True) if 'code' in d or d.get('auto_code') is True else ''
   if isinstance(d.get('photo'),str): set_photo(c,pid,d['photo'])
+  if waiting: log(c,user,'Validó código pendiente','%s · %s'%(waiting['code'],name)); productos.checked(waiting['code'],multibar.current_id(),name,user['name'])
   return {'ok':True,'id':pid,'code':code}
  if action=='receive':
   # Entrada de unidades: suma existencias y deja el movimiento. Si el producto no llevaba control, lo empieza.

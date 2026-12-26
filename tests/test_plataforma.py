@@ -324,6 +324,34 @@ class T(unittest.TestCase):
   one,two=[self.ok(m(pa+'hold',{'title':x,'items':it((cc,1))}))['sale'] for x in ('Ana','Luis')]; self.assertEqual(next(q for q in state()['bars'] if q['id']==A['id'])['stats']['open'],{'count':2,'total':10000}); self.assertEqual({x['name'] for x in self.ok(SU('/api/super/sales?bar=%d&period=dia'%A['id']))['open']},{'Ana','Luis'})
   self.assertEqual(pend(b,pb),[]); self.assertEqual(c(pb+'hold',h)[0],401); self.assertNotEqual(b(pa+'checkout',{'sale':one,'method':'Efectivo','expected':5000})[0],200); self.assertEqual(self.ok(c(pa+'move',{'sale':one,'to':'16'}))['place'],'Mesa 16'); self.assertEqual([x['name'] for x in pend()],['Luis'])
   for x in (one,two): self.ok(a(pa+'void',{'sale':x,'reason':'prueba terminada'}))
+ def test_05g_catalogo_central(self):
+  A,B=T.bars[2],T.bars[3]; a,b=A['owner'],B['owner']; pa,pb=A['base']+'/api/pos/',B['base']+'/api/pos/'; m=Person(); self.ok(m(pa+'login',{'username':'memo','password':'mesero-2026'}))
+  cat=lambda:self.ok(SU('/api/super/catalog')); look=lambda code,who=a,p=pa:self.ok(who(p+'code?code='+code)); C=cat(); L=C['items']; codes=[x['code'] for x in L]
+  # Los 39 están en la base, sin repetidos, con dígito de control válido, y cada verificado dice con qué se comprobó.
+  self.assertEqual((C['total'],C['verified'],C['pending'],len(set(codes)),len({x['full'].lower() for x in L})),(39,32,7,39,39)); c=platform(); self.assertEqual(c.execute('SELECT COUNT(*) FROM catalog_products').fetchone()[0],39); c.close()
+  for x in L:
+   self.assertRegex(x['code'],r'^\d{13}$'); self.assertEqual(sum(int(n)*(3 if i%2 else 1) for i,n in enumerate(x['code']))%10,0,x['code']); self.assertTrue(x['name'] and x['presentation'] and x['category'] and x['brand']); self.assertTrue(x['source'] if x['status']=='verificado' else x['note'] and not x['source'],x['code'])
+  self.assertEqual({k:sum(x['category']==k for x in L) for k in {x['category'] for x in L}},{'Gaseosas, aguas y bebidas':18,'Cervezas':7,'Aguardientes y licores':14})
+  # Todos los bares lo consultan; sin sesión nadie, y solo el control central lo edita.
+  for who,p in ((a,pa),(b,pb),(m,pa)): self.assertEqual(len(self.ok(who(p+'catalog'))['items']),39)
+  for path in ('/api/super/catalog',pa+'catalog'): self.assertEqual(Person()(path)[0],401)
+  self.assertEqual(a('/api/super/catalog_save',{})[0],401)
+  # Los 39 se reconocen al escanear; en el bar no existe nada hasta que él ponga precio.
+  for x in L: r=look(x['code']); self.assertEqual((r['product'],r['catalog']['full'],r['catalog']['status']),(None,x['full'],x['status']))
+  coca='7702535001752'; self.assertEqual(look(coca,m)['catalog']['full'],'Coca-Cola 600 ml'); self.assertEqual(m(pa+'product',{'name':'Coca-Cola 600 ml','price':4000,'code':coca})[0],403)
+  x=self.ok(a(pa+'product',{'name':'Coca-Cola 600 ml','category':'Gaseosas, aguas y bebidas','price':4500,'cost':2500,'stock':24,'code':coca}))['id']; y=self.ok(b(pb+'product',{'name':'Coca-Cola 600 ml','price':7000,'stock':5,'code':coca}))['id']
+  r=look(coca); self.assertNotIn('catalog',r); self.assertEqual((r['product']['price'],r['product']['stock'],look(coca,b,pb)['product']['price'],look(coca,b,pb)['product']['stock']),(4500,24,7000,5))
+  self.ok(a(pa+'sale',{'items':[{'product':x,'qty':3}],'method':'Efectivo','expected':13500})); self.ok(a(pa+'receive',{'product':x,'qty':10})); self.assertEqual((look(coca)['product']['stock'],look(coca,b,pb)['product']['stock']),(31,5))
+  # Pendiente: no entra sin validación explícita, ni al crear ni al poner el código a un producto que ya existe.
+  corona='7702004111548'; d={'name':'Corona Extra six pack','price':30000,'stock':4,'code':corona}; r=a(pa+'product',d); self.assertEqual(r[0],409); self.assertIn('SIX PACK',r[1]['error']); self.assertEqual(a(pa+'product',{**d,'validated':'si'})[0],409); self.assertIsNone(look(corona)['product'])
+  old=self.ok(b(pb+'product',{'name':'Corona suelta','price':6000}))['id']; e={'id':old,'name':'Corona suelta','price':6000,'code':corona}; self.assertEqual(b(pb+'product',e)[0],409)
+  z=self.ok(a(pa+'product',{**d,'validated':True}))['id']; self.assertEqual(look(corona)['product']['name'],'Corona Extra six pack'); self.assertTrue(any(q['action']=='Validó código pendiente' for q in self.ok(a(pa+'log'))['items'])); self.ok(a(pa+'product',{**d,'id':z,'price':31000}))   # ya validado en este bar: editar no vuelve a preguntar
+  k=next(q for q in cat()['items'] if q['code']==corona); self.assertEqual((k['status'],[q['name'] for q in k['checks']]),('pendiente',['Corona Extra six pack'])); self.assertEqual(b(pb+'product',e)[0],409)   # la validación de un bar no vale para otro
+  # Control central: verificar exige decir con qué; el código no cambia y los bares lo ven de inmediato.
+  v={'code':corona,'name':'Corona Extra six pack','presentation':'6 × 330 ml','category':'Cervezas','brand':'Corona','status':'verificado','source':''}
+  self.assertEqual(SU('/api/super/catalog_save',v)[0],400); self.assertEqual(SU('/api/super/catalog_save',{**v,'source':'Empaque','code':'7702004111549'})[0],404); self.ok(SU('/api/super/catalog_save',{**v,'source':'Empaque'})); self.ok(b(pb+'product',e)); self.assertEqual((cat()['verified'],cat()['pending']),(33,6))
+  # Reiniciar no duplica ni pisa lo corregido, ni toca los productos de los bares.
+  before=(cat(),self.ok(a(pa+'products')),self.ok(b(pb+'products'))); stop(); start(); self.assertEqual((cat(),self.ok(a(pa+'products')),self.ok(b(pb+'products'))),before)
  def test_06_mensajes_y_tiempo_real_separados(self):
   # Solo el Premium tiene Solos y Solas; se da otro bar Premium para comprobar que los mensajes no cruzan.
   r=self.ok(SU('/api/super/onboard',{'name':'Bar Cuatro','plan':T.P['premium']['id'],'owner_name':'Dueño 4'})); o=Person(); self.ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-dueno-4','invite':True})); self.ok(o('/api/owner/login',{'login':r['username'],'password':'clave-dueno-4'}))

@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -18,7 +18,7 @@ def backup_saas():
   source=sqlite3.connect(path); copy=sqlite3.connect(target+'.tmp'); source.backup(copy); copy.close(); source.close(); os.replace(target+'.tmp',target)
   print('Copia previa a suscripciones creada:',target,flush=True)
 backup_saas()
-multibar.init(DB); owners.setup(); billing.setup(); sitio.setup(); vendedores.setup()
+multibar.init(DB); owners.setup(); billing.setup(); sitio.setup(); vendedores.setup(); productos.setup()
 def db():
  c=sqlite3.connect(multibar.path(),timeout=15); c.row_factory=sqlite3.Row; return c
 def backup_multibar():
@@ -562,6 +562,7 @@ class Handler(BaseHTTPRequestHandler):
    if p in ('/super/manual','/super/comprobante'): return self.send_error_page(401,'Entra primero al Control Central.',p,'/super','Entrar')
    if not ok: return self.send(401,{'error':'Solo el superadministrador.','configured':multibar.configured(PASSWORD)})
    if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),**vendedores.panel(),'leads':sitio.leads(),'security':multibar.security_items(),'public_host':sitio.HOST})
+   if p=='/api/super/catalog': return self.send(200,productos.panel())
    args=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
    if p=='/api/super/owner_log':
     who=(args.get('owner') or [''])[0]
@@ -637,6 +638,7 @@ class Handler(BaseHTTPRequestHandler):
    if action=='onboard': return self.send(200,owners.onboard(d,init_bar))
    if action=='plan_save': return self.send(200,billing.save_plan(d))
    if action=='settings_save': return self.send(200,billing.save_settings(d))
+   if action=='catalog_save': return self.send(200,productos.save(d))
    if action=='lead_status': return self.send(200,sitio.lead_status(d))
    if action=='pay_reconcile':
     if not billing.ready() and not billing.nequi.ready(): raise multibar.Stop('Los pagos en línea todavía no están configurados.',503)
