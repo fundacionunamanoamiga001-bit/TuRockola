@@ -88,6 +88,21 @@ Si cambias de plan antes de vencer, los días que te quedan se convierten según
 - **Demasiados intentos:** espera 15 minutos.
 - **Un cliente pide borrar sus datos:** escríbele a NEBULA CLUB con el celular del cliente.
 
+## Productos agotados
+En **POS → PRODUCTOS** toca **AGOTADO**: el cliente lo ve como agotado y no lo puede pedir. Un producto con existencias en cero se agota solo. Vuelve con **REACTIVAR** o al ingresar mercancía. El personal sí puede venderlo si aparece una unidad.
+
+## Fiados
+En **POS → FIADOS** creas al cliente y ves cuánto debe. **FIAR PRODUCTOS** descuenta el inventario; **FIAR UN VALOR** sirve para deudas anteriores. Para fiar una mesa: **MESAS Y CUENTAS → la mesa → Pasar a fiado**. **ABONAR O PAGAR TODO** entra a la caja abierta. Fiar exige el permiso **Fiar a clientes**; recibir abonos, el de cobrar. Un fiado cuenta como venta en los reportes cuando se termina de pagar. Son distintos de los créditos musicales.
+
+## Domicilios
+Vienen apagados. Actívalos en **POS → PEDIDOS → RECIBIR DOMICILIOS** o en **Configuración** del panel. El cliente marca «No estoy en el bar», pide de la carta y escribe su dirección. Estados: recibido, en preparación, en camino, entregado o cancelado; el cliente los sigue en **Mi cuenta → Mis domicilios**. Se cobra con **Ver cuenta y cobrar**.
+
+## Alertas de pedidos
+Con el POS o el panel abierto, cada pedido nuevo suena y se queda en pantalla hasta que alguien toca **Aceptar**, **Atendido** o **Ya lo vi**. Toca la pantalla una vez al entrar para permitir el sonido. No suena con el celular bloqueado ni con la página cerrada, pero el pedido no se pierde: aparece al volver. El equipo que pone la música muestra la alerta sin sonido; el botón del parlante lo cambia.
+
+## Más vendidos
+**POS → MÁS VENDIDOS**: ranking por unidades o valor, de hoy, la semana, el mes o las fechas que elijas.
+
 ## Catálogo NEBULA
 En el punto de venta, **Productos** termina con el **CATÁLOGO NEBULA**: productos con su código de barras listos para agregar. También aparecen solos al escanear uno que tu bar todavía no tiene.
 

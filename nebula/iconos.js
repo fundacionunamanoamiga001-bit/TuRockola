@@ -39,5 +39,8 @@ P['🍺']=P['🍻'];P['💵']=P['💰'];
 P['🛒']='<path d="M2.500 4h3l2.600 11.500h10.400L21 7.500H6.500"/><circle cx="9.500" cy="19.500" r="1.500"/><circle cx="17" cy="19.500" r="1.500"/>';
 P['📦']='<path d="m12 2.500 8.500 4.700v9.600L12 21.500l-8.500-4.700V7.200zM3.500 7.200 12 12l8.500-4.800M12 12v9.500"/>';
 P['🚚']='<path d="M2.500 6h12v11h-12zM14.500 10H19l2.500 3.500V17h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17.500" cy="18" r="2"/>';
+P['🤝']='<path d="M5 3h14v18l-2.300-1.700L14.300 21 12 19.300 9.700 21l-2.400-1.700L5 21z"/><path d="M14.500 8.500c-.5-1-1.400-1.400-2.500-1.400-1.400 0-2.500.6-2.500 1.900 0 2.700 5.200 1.200 5.200 4 0 1.300-1.200 2-2.700 2-1.300 0-2.300-.6-2.700-1.700M12 5.500v11.200"/>';
+P['🏆']='<path d="M7 4h10v6a5 5 0 0 1-10 0zM7 6H3.500c0 3.500 1.500 5 3.800 5.300M17 6h3.500c0 3.500-1.500 5-3.800 5.300M12 15v4M8 20.500h8"/>';
+P['🛵']='<circle cx="6" cy="17.500" r="2.800"/><circle cx="18.500" cy="17.500" r="2.800"/><path d="M8.800 17.500h6.500c0-3 1-4.500 3-5L16 5h-3M4 12.500h6.500v2M3 9h6v3.500H3z"/>';
 window.icono=function(i){var k=i.textContent.replace(/\uFE0F/g,''),d=P[k];if(d){i.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>'}else if(k)i.setAttribute('aria-hidden','true');return i};
 })();

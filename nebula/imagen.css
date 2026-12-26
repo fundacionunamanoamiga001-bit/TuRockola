@@ -108,3 +108,6 @@ body.withMusic{padding-bottom:210px}body.withModule{overflow:hidden}
 
 /* El logo se ve completo, sin estirarse, sea cual sea su forma. */
 .hero,.logo,header img,.brandlogo,.top>img#logo,#hub{object-fit:contain}
+
+/* Firma de NEBULA al pie: el logo de arriba es siempre el de cada bar. */
+.firma{text-align:center;padding:18px 12px 8px}.firma img{width:min(190px,56vw);height:auto;opacity:.92}

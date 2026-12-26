@@ -46,10 +46,10 @@ def manual(name,back):
   elif t: out.append('<p>%s</p>'%t)
  close()
  return (HEAD%'Manual'+'<p><a href="%s">Volver</a></p>'%back+''.join(out)+'</main></body></html>').encode()
-HEAD='''<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s · NEBULA CLUB</title><link rel="icon" href="/nebula/favicon.svg" type="image/svg+xml"><style>
+HEAD='''<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s · NEBULA CLUB</title><link rel="icon" href="/nebula/favicon.svg?v=2" type="image/svg+xml"><style>
 @font-face{font-family:Montserrat;src:url(/nebula/montserrat.woff) format("woff");font-weight:100 900;font-display:swap}
 body{margin:0;background:#f4edff;color:#22104f;font:17px/1.6 Montserrat,system-ui,sans-serif}main{max-width:44rem;margin:auto;padding:28px 20px 72px}img{height:44px;max-width:100%%}h1{font-size:32px;line-height:1.15;margin:28px 0 8px}h2{font-size:20px;margin:32px 0 6px}a{color:#5b21d6}li{margin:6px 0}code{overflow-wrap:anywhere;font-size:15px;background:#e2d3fb;border-radius:5px;padding:1px 5px}</style></head><body><main>
-<a href="/nebula-club"><img src="/nebula/logo-oscuro.svg" alt="NEBULA CLUB"></a>'''
+<a href="/nebula-club"><img src="/nebula/logo-oscuro.svg?v=2" alt="NEBULA CLUB"></a>'''
 def post(p,d,ip):
  if p!='/api/sitio/solicitud': raise Stop('No encontrado.',404)
  if d.get('web'): return {'ok':True}   # campo trampa: solo lo llenan los robots

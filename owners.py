@@ -13,7 +13,7 @@ MODULE={'juegos':'games','parques':'parques','solos':'solos','pos':'pos','produc
 RULES=(('/api/pos/','pos','productos'),('/api/parques/admin','parques'),('/api/chat/admin','solos'),
  ('/api/party/admin','juegos'),('/api/wheel/admin','juegos'),
  ('/api/admin/genre','musica'),('/api/admin/music','musica'),('/api/admin/catalog','musica'),('/api/admin/playlist','musica'),('/api/admin/play','musica'),('/api/control','musica'),
- ('/api/admin/promo','tv','musica'),('/api/admin/orders','mensajes'),('/api/admin/order','mensajes'),('/api/admin/attend','mensajes'),
+ ('/api/admin/promo','tv','musica'),('/api/admin/orders','mensajes'),('/api/admin/alerts','mensajes'),('/api/admin/alert','mensajes'),('/api/admin/order','mensajes'),('/api/admin/attend','mensajes'),
  ('/api/admin/stats','estadisticas'),('/api/settings','configuracion'),
  ('/api/admin/clients','clientes'),('/api/admin/client_detail','clientes'),('/api/admin/client','clientes'),('/api/admin/history','clientes'),
  ('/api/admin/functions','clientes'),('/api/admin/unlock','clientes'),('/api/admin/enable','clientes'),('/api/admin/credits_set','clientes'),('/api/admin/mesa','clientes'),
@@ -78,7 +78,7 @@ def allowed(owner,path):
 def log(owner,action,detail=''):
  with multibar.platform() as c: c.execute('INSERT INTO owner_log(owner_id,bar_id,action,detail,created) VALUES(?,?,?,?,?)',(owner['id'],owner['bar_id'],action[:80],str(detail)[:200],int(time.time())))
 USES={'credits':'ajustó créditos','credits_set':'fijó créditos','client':'registró un cliente','block':'bloqueó o desbloqueó un cliente','enable':'habilitó un cliente','functions':'cambió funciones de un cliente','unlock':'quitó la contraseña de un cliente','mesa':'cambió una mesa','free':'liberó una mesa',
- 'control':'manejó la cola','play':'puso una canción','genre':'cambió la música automática','playlist':'cambió la lista del DJ','catalog':'cambió las populares','promo':'cambió promociones','attend':'atendió una solicitud','order':'anotó un pedido','settings':'cambió la configuración','logout':'salió','product':'guardó un producto','pay':'cobró una cuenta'}
+ 'control':'manejó la cola','play':'puso una canción','genre':'cambió la música automática','playlist':'cambió la lista del DJ','catalog':'cambió las populares','promo':'cambió promociones','attend':'atendió una solicitud','alert':'revisó un pedido','order':'anotó un pedido','settings':'cambió la configuración','logout':'salió','product':'guardó un producto','pay':'cobró una cuenta'}
 def log_use(owner,path,body):
  """Actividad del propietario en su panel. Sin datos personales ni claves."""
  need=required(path) or (); name=PERMS.get(need[0],'Panel') if type(need) is list else 'Panel'

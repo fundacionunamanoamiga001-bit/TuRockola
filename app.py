@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -154,8 +154,13 @@ def order_items(v):
  return out
 def orders(c,where='',*a):
  data=rows(c,'SELECT o.*,u.name FROM (SELECT * FROM orders '+where+') o LEFT JOIN customers u ON u.phone=o.phone ORDER BY o.id DESC LIMIT 100',*a)
- for x in data: x['items']=json.loads(x['items'])
+ for x in data:
+  x['items']=json.loads(x['items'])
+  for k in servicio.SECRET: x.pop(k,None)
  return data
+def own_orders(c,where,*a):
+ """Lo que ve un cliente: sin direcciones ni teléfonos de domicilios."""
+ return [{k:v for k,v in x.items() if k not in ('address','note','contact')} for x in orders(c,where,*a)]
 def yt(q):
  p=urllib.parse.urlencode({'part':'snippet','type':'video','videoEmbeddable':'true','videoSyndicated':'true','maxResults':15,'q':q,'key':KEY})
  with urllib.request.urlopen(catalog.API+'/search?'+p,timeout=12) as r: data=json.load(r)
@@ -378,7 +383,9 @@ class Handler(BaseHTTPRequestHandler):
   phone=phone_number(d.get('phone','')); name=full_name(d.get('name','')); mesa=table(d.get('mesa',''))
   if not phone: return self.send(400,{'error':'Escribe un número de celular válido, por ejemplo 300 123 4567.'})
   if not name: return self.send(400,{'error':'Escribe tu nombre.'})
-  if not mesa: return self.send(400,{'error':'Escribe tu número de mesa.'})
+  if not mesa:
+   with db() as c: away=d.get('delivery') is True and servicio.delivers(c)   # pide desde afuera: no tiene mesa
+   if not away: return self.send(400,{'error':'Escribe tu número de mesa.'})
   if self.limited(signups,ip,60,600): return self.send(429,{'error':'Demasiados intentos. Espera unos minutos.'})
   with lock: signups.setdefault(ip,[]).append(time.time())
   with db() as c:
@@ -812,7 +819,13 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c:
     d=self.device(c)
     if not d or not d['active'] or d['status']!='ok': return self.send(401,{'error':'Ingresa con tu número.'})
-    items=pos.menu(c)
+    items=pos.menu(c); delivery=servicio.delivers(c)
+   return self.send(200,{'items':items,'delivery':delivery})
+  if p=='/api/my/deliveries':
+   with db() as c:
+    d=self.device(c)
+    if not d or not d['active'] or d['status']!='ok': return self.send(401,{'error':'Ingresa con tu número.'})
+    items=servicio.mine(c,d)
    return self.send(200,{'items':items})
   if p=='/logo.jpg': return self.send(200,(ROOT/'logo.jpg').read_bytes(),'image/jpeg')
   if p=='/tv': return self.send(200,(ROOT/'tv.html').read_bytes(),'text/html; charset=utf-8')
@@ -828,9 +841,9 @@ class Handler(BaseHTTPRequestHandler):
     if d and d['active']:
      clientes.touch(c,d['phone'])
      u=c.execute('SELECT name,blocked,mesa,off FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
-     me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'invites':c.execute("SELECT COUNT(*) FROM pq_invites i JOIN pq_rooms r ON r.id=i.room WHERE i.phone=? AND r.status='waiting'",(d['phone'],)).fetchone()[0],'off':clientes.off(u['off']),'credits':balance(c,d['phone']) if ok else None}
+     me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'invites':c.execute("SELECT COUNT(*) FROM pq_invites i JOIN pq_rooms r ON r.id=i.room WHERE i.phone=? AND r.status='waiting'",(d['phone'],)).fetchone()[0],'off':clientes.off(u['off']),'credits':balance(c,d['phone']) if ok else None,'delivery':servicio.live(c,d['phone']) if ok else None}
     queue=music.marked(rows(c,"SELECT id,video,title,artist,thumb,mesa,genre,status FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER))
-    data={'parques':parques.enabled(c),'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
+    data={'delivery':servicio.delivers(c),'parques':parques.enabled(c),'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
      me=args.get('equipo',[''])[0]
      if re.fullmatch(r'e[a-z0-9]{6,20}',me): sound_mark(me,args.get('suena')==['1'])
@@ -890,7 +903,7 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c:
     d=self.device(c)
     if not d or not d['active'] or d['status']!='ok': return self.send(401,{'error':'Ingresa con tu número.'})
-    data={'orders':orders(c,'WHERE phone=? AND created>?',d['phone'],int(time.time())-43200)[:5],'services':rows(c,'SELECT * FROM services WHERE phone=? AND created>? ORDER BY id DESC LIMIT 8',d['phone'],int(time.time())-43200)}
+    data={'orders':own_orders(c,'WHERE phone=? AND created>?',d['phone'],int(time.time())-43200)[:5],'services':rows(c,'SELECT * FROM services WHERE phone=? AND created>? ORDER BY id DESC LIMIT 8',d['phone'],int(time.time())-43200)}
    return self.send(200,data)
   if p in ('/api/my/history','/api/my/songs'):
    with db() as c:
@@ -902,7 +915,7 @@ class Handler(BaseHTTPRequestHandler):
      mesa=c.execute('SELECT mesa FROM customers WHERE phone=?',(d['phone'],)).fetchone()[0]
      last=c.execute('SELECT last_order FROM tables WHERE mesa=?',(mesa,)).fetchone()
      # Lo que pidió este cliente, más el consumo actual de su mesa.
-     consumed=orders(c,"WHERE status IN ('accepted','served') AND (phone=? OR (mesa=? AND id>? AND created>?))",d['phone'],mesa,last[0] if last else 0,int(time.time())-43200)
+     consumed=own_orders(c,"WHERE status IN ('accepted','served') AND (phone=? OR (mesa!='' AND mesa=? AND id>? AND created>?))",d['phone'],mesa,last[0] if last else 0,int(time.time())-43200)
      return self.send(200,{'items':items,'orders':consumed})
    return self.send(200,{'items':items})
   if p.startswith('/api/admin/'):
@@ -912,6 +925,7 @@ class Handler(BaseHTTPRequestHandler):
     elif p=='/api/admin/client_detail':
      data=clientes.detail(c,phone_number(args.get('phone',[''])[0]))
      if not data: return self.send(404,{'error':'Cliente no encontrado.'})
+    elif p=='/api/admin/alerts': data=servicio.alerts(c)
     elif p=='/api/admin/orders': data={'orders':orders(c),'services':rows(c,"SELECT s.*,u.name FROM services s LEFT JOIN customers u ON u.phone=s.phone ORDER BY s.id DESC LIMIT 100")}
     elif p=='/api/admin/history': data={'items':rows(c,'SELECT m.delta,m.reason,m.created,m.phone,u.name,r.title FROM credits m JOIN customers u ON u.phone=m.phone LEFT JOIN requests r ON r.id=m.request ORDER BY m.id DESC LIMIT 200')}
     elif p=='/api/admin/stats':
@@ -976,8 +990,9 @@ class Handler(BaseHTTPRequestHandler):
      if not dev or not dev['active'] or dev['status']!='ok': return self.send(401,{'error':'Ingresa con tu número.'})
      user=c.execute('SELECT blocked,mesa FROM customers WHERE phone=?',(dev['phone'],)).fetchone()
      if user['blocked']: return self.send(403,{'error':'Tu cuenta está bloqueada.'})
-     if not user['mesa']: return self.send(400,{'error':'Primero indica tu número de mesa.'})
-     total=pos.client_order(c,dev['phone'],user['mesa'],d.get('items'))
+     delivery=d.get('delivery') if isinstance(d.get('delivery'),dict) else None
+     if not user['mesa'] and delivery is None: return self.send(400,{'error':'Primero indica tu número de mesa.'})
+     total=pos.client_order(c,dev['phone'],user['mesa'],d.get('items'),delivery,dev['id'])
    except pos.Stop as e: return self.send(e.status,{'error':str(e)})
    return self.send(200,{'ok':True,'total':total})
   if p=='/api/tv/ended':
@@ -1061,6 +1076,8 @@ class Handler(BaseHTTPRequestHandler):
     # Solo pedidos confirmados desde que se abrió la mesa y de las últimas 12 horas.
     prev=c.execute("SELECT items FROM orders WHERE mesa=? AND status IN ('accepted','served') AND created>? AND id>? ORDER BY id DESC LIMIT 1",(mesa,now-43200,last[0] if last else 0)).fetchone()
     if not prev: return self.send(404,{'error':'La mesa '+mesa+' no tiene un pedido anterior. Toca Servicio para pedir al personal.'})
+    gone=servicio.missing(c,json.loads(prev['items']))
+    if gone: return self.send(409,{'error':'Agotado: '+', '.join(gone)+'. Pide lo demás desde la carta.'})
     c.execute("INSERT INTO orders(mesa,items,status,origin,phone,created) VALUES(?,?,'pending','tanda',?,?)",(mesa,prev['items'],dev['phone'],now))
    return self.send(200,{'ok':True,'items':json.loads(prev['items'])})
   if p=='/api/my/songs':
@@ -1149,6 +1166,7 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/settings':
     for key in ('autodj','show_next'):
      if key in d: setval(c,key,'1' if d[key] else '0')
+    if 'delivery' in d: setval(c,'domicilios','1' if d['delivery'] else '0')
     if 'room' in d: setval(c,'room',str(d['room']).strip()[:60] or 'NEBULA CLUB')
     if 'cost' in d:
      if type(d['cost']) is not int or not 0<=d['cost']<=100: return self.send(400,{'error':'El costo debe ser un número entre 0 y 100.'})
@@ -1164,11 +1182,14 @@ class Handler(BaseHTTPRequestHandler):
     if not mesa or not items: return self.send(400,{'error':'Escribe la mesa y al menos un producto (cantidad de 1 a 99).'})
     c.execute("INSERT INTO orders(mesa,items,status,origin,created,accepted) VALUES(?,?,'accepted','barra',?,?)",(mesa,json.dumps(items,ensure_ascii=False),int(time.time()),int(time.time())))
     pos.sync_order(c,c.execute('SELECT last_insert_rowid()').fetchone()[0])
+   elif p=='/api/admin/alert':
+    owner=None if self.admin_session() else self.owner(); servicio.attend(c,{**pos.ADMIN,'name':owner['name']} if owner else pos.ADMIN,d)
    elif p=='/api/admin/attend':
     kind=d.get('kind'); action=d.get('action'); rid=d.get('id') if type(d.get('id')) is int else 0; now=int(time.time())
     if kind=='order' and action=='accept': n=c.execute("UPDATE orders SET status='accepted',accepted=? WHERE id=? AND status='pending'",(now,rid)).rowcount
     elif kind=='order' and action=='reject': n=c.execute("UPDATE orders SET status='rejected',closed=? WHERE id=? AND status='pending'",(now,rid)).rowcount
     elif kind=='order' and action=='serve': n=c.execute("UPDATE orders SET status='served',closed=? WHERE id=? AND status='accepted'",(now,rid)).rowcount
+    elif kind=='order' and action=='onway': n=c.execute("UPDATE orders SET stage='onway' WHERE id=? AND status='accepted' AND delivery=1",(rid,)).rowcount
     elif kind=='service' and action=='serve': n=c.execute("UPDATE services SET status='served',closed=? WHERE id=? AND status='pending'",(now,rid)).rowcount
     else: n=0
     if not n: return self.send(409,{'error':'Ese pedido ya cambió de estado.'})
