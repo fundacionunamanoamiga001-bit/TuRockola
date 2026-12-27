@@ -361,6 +361,10 @@ class Handler(BaseHTTPRequestHandler):
   if not hasattr(self,'owner_row'): self.owner_row=owners.find(self.cookie('propietario'))
   o=self.owner_row
   return o if o and o['bar_id']==multibar.current_id() and not o['must_change'] else None
+ def pos_boss(self):
+  """Quien administra a los empleados de este bar, o None."""
+  with db() as c: user=pos.current(self,c)
+  return user if user and user['role']=='administrador' else None
  def auth(self):
   """Administrador del bar, o su propietario si tiene permiso para esta dirección."""
   if self.admin_session(): return True
@@ -477,6 +481,8 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/entrar/recuperar':
     if not multibar.configured(PASSWORD): raise multibar.Stop('Falta configurar SUPERADMIN_PASSWORD en Railway.',503)
     return self.send(200,cuentas.recover_super(d,self.ip()))
+   if p=='/api/entrar/crear': return self.send(200,cuentas.register(d,self.ip()))
+   if p=='/api/entrar/credenciales': return self.send(200,cuentas.renew(d,self.ip()))
    if p!='/api/entrar': return self.send(404,{'error':'No encontrado'})
    a=cuentas.login(d,self.ip())
    if 'change' in a: return self.send(200,a)
@@ -649,11 +655,15 @@ class Handler(BaseHTTPRequestHandler):
       else: c.execute('DELETE FROM pos_sessions WHERE user=? AND token!=?',(ref,digest(self.cookie('pos'))))
      if changed and kind=='cliente': c.execute('INSERT INTO admin_log(actor,action,phone,detail,created) VALUES(?,?,?,?,?)',('Cliente','Editó su perfil',now,', '.join({'phone':'número (antes %s)'%ref,'name':'nombre','email':'correo'}.get(x,x) for x in changed),int(time.time())))
      if changed and kind=='empleado': pos.log(c,{'name':c.execute('SELECT name FROM pos_users WHERE id=?',(ref,)).fetchone()[0]},'Editó su perfil',', '.join(changed))
+     if kind=='empleado': who=c.execute('SELECT email,username FROM pos_users WHERE id=?',(ref,)).fetchone()
+    if kind=='empleado': cuentas.note_change(kind,multibar.current_id(),who['email'] or who['username'],changed,self.ip())
     return self.send(200,{'ok':True})
    logo=perfiles.take_logo(d)
    with multibar.platform() as c:
     _,changed=perfiles.save(c,kind,ref,d)
     if changed: multibar.audit(c,multibar.current_id(),'Un administrador editó su perfil',', '.join(changed))
+    who=perfiles.row(c,kind,ref)
+   cuentas.note_change(kind,multibar.current_id(),who['email'] or who['username'],changed,self.ip())
    if logo: perfiles.bar_save(multibar.current_id(),{'logo':logo},'Administrador')
    if 'contraseña' in changed:
     # Se cierran sus otras sesiones; las de los demás administradores siguen abiertas.
@@ -674,6 +684,7 @@ class Handler(BaseHTTPRequestHandler):
     _,changed=perfiles.save(c,'propietario',owner['id'],d); fresh=owners.open_session(c,owner['id'],owner['bar_id']) if 'contraseña' in changed else None
    if logo: changed+=perfiles.bar_save(owner['bar_id'],{'logo':logo},owner['name'])
    if changed: owners.log(owner,'Editó su perfil',', '.join(changed))
+   cuentas.note_change('propietario',owner['bar_id'],owners.email_of(d.get('email')) or owner['email'] or owner['username'],changed,self.ip())
    return self.send(200,{'ok':True},cookie=['propietario=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s'%(fresh,owners.SESSION,'; Secure' if SECURE else '')] if fresh else None)
   except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
  def seller_profile(self,me,d):
@@ -683,6 +694,8 @@ class Handler(BaseHTTPRequestHandler):
     _,changed=perfiles.save(c,'vendedor',me['id'],d); fresh=None
     if 'contraseña' in changed: c.execute('DELETE FROM seller_sessions WHERE seller=?',(me['id'],)); fresh=vendedores.open_session(c,me['id'])
     if changed: vendedores.log(c,me['id'],me['name'],'Editó su perfil',', '.join(changed))
+    who=perfiles.row(c,'vendedor',me['id'])
+   cuentas.note_change('vendedor',0,who['email'] or who['username'],changed,self.ip())
    return self.send(200,{'ok':True},cookie=['vendedor=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s'%(fresh,vendedores.SESSION,'; Secure' if SECURE else '')] if fresh else None)
   except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
  def super_profile(self,kind,ref,d):
@@ -711,7 +724,7 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/super/comprobante' and ok: return self.receipt()
    if p in ('/super/manual','/super/comprobante'): return self.send_error_page(401,'Entra primero al Control Central.',p,'/super','Entrar')
    if not ok: return self.send(401,{'error':'Solo el superadministrador.','configured':multibar.configured(PASSWORD)})
-   if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),**vendedores.panel(),'leads':sitio.leads(),'security':multibar.security_items(),'public_host':sitio.HOST})
+   if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),**vendedores.panel(),'leads':sitio.leads(),'registros':len(cuentas.requests()),'security':multibar.security_items(),'public_host':sitio.HOST})
    if p=='/api/super/catalog': return self.send(200,productos.panel())
    if p=='/api/super/usuarios': return self.send(200,cuentas.listing())
    args=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -792,8 +805,9 @@ class Handler(BaseHTTPRequestHandler):
     logo=perfiles.take_logo(d)
     with multibar.platform() as c:
      _,changed=perfiles.save(c,'super',0,d)
-     if 'contraseña' in changed or 'username' in changed: c.execute('DELETE FROM super_sessions WHERE token!=?',(multibar.digest(token),)); multibar.security(c,'cambió el acceso del superadministrador',', '.join(x for x in changed if x in ('contraseña','username')),self.ip())
+     if {'contraseña','username','email'}&set(changed): c.execute('DELETE FROM super_sessions WHERE token!=?',(multibar.digest(token),)); multibar.security(c,'cambió el acceso del superadministrador',', '.join(x for x in changed if x in ('contraseña','username','email')),self.ip())
      if changed: multibar.audit(c,0,'Editó su perfil',', '.join(changed))
+    cuentas.sync(); cuentas.note_change('super',0,multibar.main_account('super')['email'] or multibar.super_user(),changed,self.ip())
     if logo: perfiles.bar_save(1,{'logo':logo},'Superadministrador')
     return self.send(200,{'ok':True})
    if action=='perfil_de': return self.send(200,self.super_profile(d.get('tipo'),d.get('id'),d))
@@ -841,6 +855,9 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c: data=pos.photo(self,c,int(pid) if re.fullmatch(r'\d{1,9}',pid) else 0)
    if not data: return self.send(404,{'error':'Sin imagen'})
    return self.send(200,data,'image/png' if data[:4]==b'\x89PNG' else 'image/jpeg',cache='private, max-age=86400')
+  if p=='/api/pos/registros':
+   if not self.pos_boss(): return self.send(403,{'error':'Solo el administrador.'})
+   return self.send(200,{'items':cuentas.requests(multibar.current_id())})
   if p.startswith('/api/pos/'):
    with db() as c: result=pos.get(self,c,p,args)
    return self.send(*result)
@@ -1005,6 +1022,12 @@ class Handler(BaseHTTPRequestHandler):
    with lock:
     a=[t for t in attempts.get(ip,[]) if now-t<300]; attempts[ip]=a
     if len(a)>=10: return self.send(429,{'error':'Espera cinco minutos.'})
+  if p=='/api/pos/registro':
+   # El bar sale de la sesión: aquí solo se aprueban empleados que pidieron entrar a este bar.
+   user=self.pos_boss()
+   if not user: return self.send(403,{'error':'Solo el administrador.'})
+   try: return self.send(200,cuentas.approve(d,user['name'],self.ip(),multibar.current_id(),user['admin']) if d.get('approve') is True else cuentas.reject(d.get('id'),user['name'],self.ip(),multibar.current_id()))
+   except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
   if p.startswith('/api/pos/'):
    with db() as c: result=pos.post(self,c,p,d,(lambda secret:multibar.check_main('admin',secret)) if multibar.current_id()==1 else None)
    if p=='/api/pos/login' and result[0]==403:

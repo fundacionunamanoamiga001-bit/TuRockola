@@ -120,4 +120,5 @@ El botón **EDITAR PERFIL** está arriba en tu portal y en el panel del bar. Cam
 - **Logo del bar** (recuadro amarillo) es el que ven todos en las pantallas. **Mi foto** es solo tuya: cambiarla no cambia el logo. Sube la imagen del logo, no una captura de pantalla.
 - **Logo y datos del bar** es la segunda pestaña: nombre, logo, foto, dirección, teléfonos, horario e información comercial. Tus clientes ven esos datos en su perfil.
 - **Empleados:** cada uno edita su foto, nombre completo, teléfono, correo, usuario y contraseña. El nombre con el que firma las ventas, su rol y sus permisos solo los cambias tú, en **POS → Empleados → EDITAR PERFIL**.
+- **Empleados nuevos:** pueden usar **CREAR NUEVA CUENTA** en `/entrar` con el nombre exacto de tu bar. Los apruebas o rechazas en **POS → Empleados**; antes de eso no pueden entrar.
 - **Clientes:** editan su foto, nombre, celular y correo. Al cambiar el celular conservan sus créditos e historial. Pueden ponerse una contraseña para que nadie más entre con su número; si la olvidan, comprueba que sea la persona y toca **Quitar la contraseña que olvidó** en su ficha.

@@ -1,7 +1,7 @@
 """Un solo directorio de usuarios para toda NEBULA: cada cuenta entra con su correo y su contraseña, desde cualquier página.
 No copia las cuentas: siguen donde nacieron (principales, administradores, propietarios, vendedores y empleados de cada bar).
 Aquí vive lo común: a quién pertenece cada correo, bloqueos, cambio obligatorio de contraseña y último acceso. Los clientes de los bares no están aquí."""
-import contextlib, hmac, json, os, re, secrets, sqlite3, time
+import contextlib, hmac, json, os, re, secrets, sqlite3, threading, time
 import multibar, owners, vendedores, perfiles
 from multibar import Stop
 
@@ -17,7 +17,9 @@ def setup():
  with multibar.platform() as c:
   c.executescript("""CREATE TABLE IF NOT EXISTS usuarios(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,bar_id INTEGER NOT NULL,ref INTEGER NOT NULL,email TEXT NOT NULL DEFAULT '',must_change INTEGER NOT NULL DEFAULT 0,fails INTEGER NOT NULL DEFAULT 0,fail_at INTEGER NOT NULL DEFAULT 0,locked INTEGER NOT NULL DEFAULT 0,last_login INTEGER NOT NULL DEFAULT 0,UNIQUE(kind,bar_id,ref));
   CREATE UNIQUE INDEX IF NOT EXISTS usuarios_correo ON usuarios(email) WHERE email!='';
-  CREATE TABLE IF NOT EXISTS super_recovery(id INTEGER PRIMARY KEY CHECK(id=1),code TEXT NOT NULL,created INTEGER NOT NULL);""")
+  CREATE TABLE IF NOT EXISTS super_recovery(id INTEGER PRIMARY KEY CHECK(id=1),code TEXT NOT NULL,created INTEGER NOT NULL);
+  -- Cuentas pedidas desde CREAR NUEVA CUENTA. No dan acceso a nada hasta que alguien autorizado las aprueba.
+  CREATE TABLE IF NOT EXISTS registros(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL CHECK(kind IN ('propietario','administrador','empleado','vendedor')),role TEXT NOT NULL DEFAULT '',name TEXT NOT NULL,email TEXT NOT NULL UNIQUE,phone TEXT NOT NULL DEFAULT '',bar_text TEXT NOT NULL DEFAULT '',bar_id INTEGER NOT NULL DEFAULT 0,password TEXT NOT NULL,created INTEGER NOT NULL);""")
  sync()
 def safe_copy():
  folder=os.path.join(multibar.folder(),'backups','usuarios-'+time.strftime('%Y%m%d-%H%M%S')); os.makedirs(folder,exist_ok=True)
@@ -100,17 +102,25 @@ def right(a,password):
  if a['kind']=='empleado':
   with bar_db(a['bar_id']) as c: return pos.right(c,c.execute('SELECT * FROM pos_users WHERE id=?',(a['ref'],)).fetchone(),password)
  return owners.matches(password,a['hash'])
-def login(d,ip):
- """Correo y contraseña, nada más: ni códigos ni mensajes. Devuelve la cuenta, o {'change':True} si debe crear su contraseña."""
+def prove(d,ip,names=False):
+ """Comprueba quién es, con límites de intentos. Devuelve la cuenta. Con names, una cuenta antigua sin correo se identifica con su usuario."""
  who=str(d.get('email') or '').strip().lower()[:80]; password=str(d.get('password') or '')[:100]; now=int(time.time())
  if owners.hit('cuentas-ip:'+ip,25,WINDOW): multibar.security_event('demasiados intentos de ingreso','',ip); raise Stop(WAIT,429)
  book,found=sync(); a=None
  if who and multibar.is_main('super',who): a=next(a for a in found if a['kind']=='super')   # su usuario de Railway también sirve: nunca se queda por fuera
  elif '@' in who: a=next((a for a in found if a['email']==who and book[key(a)]['email']==who),None)
+ elif names and who:
+  if owners.hit('cuentas-who:'+who,TRIES,WINDOW): raise Stop(WAIT,429)
+  same=[x for x in found if x['username']==who and x['kind']!='super' and book[key(x)]['locked']<=now][:12]; good=[x for x in same if password and right(x,password)]
+  if len(good)>1: raise Stop('Hay más de una cuenta con ese usuario. Pide a tu administrador que te asigne un correo.',409)
+  a=good[0] if good else None
+  if a: owners.forgive('cuentas-who:'+who)
  else: raise Stop('Escribe tu correo electrónico completo.')
  if not a:
-  owners.matches(password,owners.DUMMY)
+  with multibar.platform() as c: asked=c.execute('SELECT password FROM registros WHERE email=?',(who,)).fetchone()
+  mine=owners.matches(password,asked['password'] if asked else owners.DUMMY)
   if owners.hit('cuentas-who:'+who,TRIES,WINDOW): raise Stop(WAIT,429)
+  if asked and mine: raise Stop('Tu cuenta ya está registrada y espera aprobación. Apenas la aprueben entras con este correo y esta contraseña.',403)
   multibar.security_event('ingreso fallido','correo sin cuenta',ip); raise Stop(WRONG,403)
  r=book[key(a)]
  if r['locked']>now and a['kind']!='super': raise Stop(WAIT,429)
@@ -119,6 +129,10 @@ def login(d,ip):
   with multibar.platform() as c: c.execute('UPDATE usuarios SET fails=?,fail_at=?,locked=? WHERE id=?',(0 if lock else fails,now,lock,r['id'])); multibar.security(c,'cuenta bloqueada por intentos' if lock else 'ingreso fallido',a['email'] or a['username'],ip)
   raise Stop(WRONG,403)
  if not a['active']: raise Stop('Tu cuenta está desactivada. Habla con quien administra tu acceso.',403)
+ return {**a,'row':r}
+def login(d,ip):
+ """Correo y contraseña, nada más: ni códigos ni mensajes. Devuelve la cuenta, o {'change':True} si debe crear su contraseña."""
+ a=prove(d,ip); r=a['row']; password=str(d.get('password') or '')[:100]
  if a['must'] or r['must_change']:
   if d.get('new') is None: return {'change':True,'min':MIN}
   fresh=str(d['new'])
@@ -186,7 +200,7 @@ def listing():
    'must_change':bool(a['must'] or r['must_change']),'created':a['created'],'last_login':max(a['last_login'],r['last_login']),'repeated':bool(a['email']) and not r['email'],'fixed':a['kind'] in MAIN,'sign':a.get('sign','')})
  with multibar.platform() as c:
   history=[dict(x) for x in c.execute("SELECT a.action,a.detail,a.created,b.name AS bar FROM audit a LEFT JOIN bars b ON b.id=a.bar_id WHERE a.action LIKE '%ontraseña%' OR a.action LIKE '%usuario%' ORDER BY a.id DESC LIMIT 60")]; code=c.execute('SELECT created FROM super_recovery').fetchone()
- return {'items':out,'kinds':{k:KINDS[k] for k in MOVABLE},'roles':list(pos.ROLES),'role_perms':pos.ROLES,'pos_perms':pos.PERMS,'owner_perms':owners.PERMS,'history':history,'recovery':code['created'] if code else 0}
+ return {'items':out,'registros':requests(),'kinds':{k:KINDS[k] for k in MOVABLE},'roles':list(pos.ROLES),'role_perms':pos.ROLES,'pos_perms':pos.PERMS,'owner_perms':owners.PERMS,'history':history,'recovery':code['created'] if code else 0}
 def number(v): return v if type(v) is int and v>=0 else -1
 def bar_of(v):
  b=multibar.get(v) if type(v) is int else None
@@ -201,7 +215,7 @@ def username_for(kind,email,bar_id=0,c=None):
  if kind=='empleado': return free_username(c,'pos_users',email)
  if kind=='administrador': return free_username(c,'bar_admins',email,'WHERE bar_id=?',(bar_id,))
  return free_username(c,'owners' if kind=='propietario' else 'sellers',email)
-def add(kind,bar_id,v,hashed,force):
+def add(kind,bar_id,v,hashed,force,by='Súper administrador'):
  """Crea la cuenta en su tabla y devuelve su número."""
  import pos
  now=int(time.time()); flag=1 if force else 0
@@ -211,7 +225,7 @@ def add(kind,bar_id,v,hashed,force):
    sign=v['name'][:40]
    if sign.lower() in ('administrador','sistema') or any(r['name'].lower()==sign.lower() for r in c.execute('SELECT name FROM pos_users')): raise Stop('Ya hay un empleado con ese nombre en ese bar. Agrega un apellido.',409)
    ref=c.execute('INSERT INTO pos_users(name,full_name,username,role,perms,pin,password,created,phone,email) VALUES(?,?,?,?,?,?,?,?,?,?)',(sign,v['name'],username_for(kind,v['email'],bar_id,c),role,json.dumps([p for p in pos.PERMS if p in perms]),'-'+secrets.token_hex(16),hashed,now,v['phone'],v['email'])).lastrowid
-   pos.log(c,{'name':'Súper administrador'},'Creó empleado','%s · %s'%(sign,role))
+   pos.log(c,{'name':by},'Creó empleado','%s · %s'%(sign,role))
  else:
   if kind=='propietario': perfiles.free_name(bar_id,v['name'])
   with multibar.platform() as c:
@@ -251,6 +265,8 @@ def manage(action,d,ip=''):
   bar_id=0 if kind=='vendedor' else bar_of(d.get('bar'))['id']; v=person(d); check_free(v['email'])
   v.update(role=d.get('role'),perms=d.get('perms')); p=temporary() if d.get('generate') is True else str(d.get('password') or ''); check_password({'kind':kind,'email':v['email']},p)
   ref=add(kind,bar_id,v,multibar.hash_password(p),d.get('force') is not False); sync(); note(bar_id,'Creó usuario','%s · %s'%(v['email'],KINDS[kind])); return {'ok':True,'ref':ref,'bar':bar_id,**({'password':p} if d.get('generate') is True else {})}
+ if action=='usuario_aprobar': return approve(d,multibar.super_user(),ip)
+ if action=='usuario_rechazar': return reject(d.get('id'),multibar.super_user(),ip)
  a=get(str(d.get('kind')),number(d.get('bar')),number(d.get('ref'))); kind=a['kind']; label=a['email'] or a['username']
  if kind=='super' and action not in ('usuario_sesiones','usuario_desbloquear'): raise Stop('Tu propia cuenta se cambia en EDITAR PERFIL, con tu contraseña actual.',409)
  if action=='usuario_editar':
@@ -328,3 +344,82 @@ def recover_super(d,ip):
  set_password(get('super',0,0),str(d.get('password') or ''),False)
  with multibar.platform() as c: c.execute('DELETE FROM super_recovery'); multibar.security(c,'recuperó el acceso del superadministrador','con código',ip); multibar.audit(c,0,'Restableció contraseña del súper administrador','con código de recuperación · IP '+ip)
  owners.forgive('recuperar:'+ip); return {'ok':True}
+
+# ---------- crear cuenta nueva: la persona la pide y alguien autorizado la aprueba ----------
+def bar_named(text):
+ """El bar que escribió la persona, si coincide exacto con uno. Nunca se le dice si existe."""
+ slug=multibar.slugify(text); return next((b['id'] for b in multibar.all_bars() if slug and slug in (b['slug'],multibar.slugify(b['name']))),0)
+def register(d,ip):
+ """Guarda la solicitud con la huella de la contraseña. El tipo pedido es solo una petición: no da permisos y nunca puede ser súper administrador."""
+ import pos
+ kind=d.get('kind')
+ if kind not in MOVABLE:
+  if kind in MAIN: multibar.security_event('intento de registro como súper administrador','',ip)
+  raise Stop('Elige el tipo de usuario.',403 if kind in MAIN else 400)
+ v=person(d); password=str(d.get('password') or ''); check_password({'kind':kind,'email':v['email']},password)
+ if password!=str(d.get('confirm') or ''): raise Stop('Las dos contraseñas no coinciden.')
+ text='' if kind=='vendedor' else multibar.clean(d.get('bar'),60); role=(d.get('role') if d.get('role') in pos.ROLES and d.get('role')!='administrador' else 'mesero') if kind=='empleado' else ''
+ if kind!='vendedor' and len(text)<3: raise Stop('Escribe el nombre del bar.')
+ if owners.hit('registro:'+ip,10,3600): raise Stop('Demasiados registros desde esta conexión. Intenta en una hora.',429)
+ check_free(v['email']); now=int(time.time()); hashed=multibar.hash_password(password)
+ try:
+  with multibar.platform() as c:
+   c.execute('DELETE FROM registros WHERE created<?',(now-7776000,))
+   if c.execute('SELECT COUNT(*) FROM registros').fetchone()[0]>=1000: raise Stop('Hay muchas solicitudes pendientes. Intenta más tarde.',429)
+   c.execute('INSERT INTO registros(kind,role,name,email,phone,bar_text,bar_id,password,created) VALUES(?,?,?,?,?,?,?,?,?)',(kind,role,v['name'],v['email'],v['phone'],text,bar_named(text) if text else 0,hashed,now))
+ except sqlite3.IntegrityError: raise Stop('Ya hay una solicitud con ese correo y espera aprobación.',409)
+ return {'ok':True}
+def requests(bar_id=None):
+ """Solicitudes pendientes, sin la huella. Con bar_id, solo los empleados que pidieron entrar a ese bar."""
+ with multibar.platform() as c: return [{k:r[k] for k in ('id','kind','role','name','email','phone','bar_text','bar_id','created')}|{'type':KINDS[r['kind']]} for r in c.execute('SELECT * FROM registros ORDER BY id') if bar_id is None or r['kind']=='empleado' and r['bar_id']==bar_id]
+def claim(ref,bar_id=None):
+ """Toma la solicitud una sola vez: dos aprobaciones a la vez no crean dos cuentas."""
+ with multibar.platform() as c:
+  c.execute('BEGIN IMMEDIATE'); r=c.execute('SELECT * FROM registros WHERE id=?',(number(ref),)).fetchone()
+  if not r or bar_id is not None and (r['kind']!='empleado' or r['bar_id']!=bar_id): raise Stop('Esa solicitud ya no está pendiente.',404)
+  c.execute('DELETE FROM registros WHERE id=?',(r['id'],)); return dict(r)
+def give_back(r):
+ with multibar.platform() as c: c.execute('INSERT OR IGNORE INTO registros(%s) VALUES(%s)'%(','.join(r),','.join('?'*len(r))),list(r.values()))
+def approve(d,by,ip='',bar_id=None,boss=True):
+ """Crea la cuenta con el tipo y el bar que decide quien aprueba. Con bar_id, solo empleados de ese bar; boss dice si puede nombrar administradores del POS."""
+ import pos
+ r=claim(d.get('id'),bar_id)
+ try:
+  kind='empleado' if bar_id is not None else d.get('kind') or r['kind']
+  if kind not in MOVABLE: raise Stop('Elige el tipo de usuario.')
+  bar=bar_id if bar_id is not None else 0 if kind=='vendedor' else bar_of(d.get('bar'))['id']; role=d.get('role') or r['role'] or 'mesero'
+  if kind=='empleado' and role not in pos.ROLES: raise Stop('Elige el rol.')
+  if role=='administrador' and not boss: raise Stop('Solo el propietario nombra administradores.',403)
+  v=person({'name':d.get('name') or r['name'],'email':r['email'],'phone':r['phone']}); check_free(v['email']); v.update(role=role,perms=None)
+  ref=add(kind,bar,v,r['password'],False,by)
+ except BaseException: give_back(r); raise
+ sync()
+ with multibar.platform() as c: multibar.audit(c,bar,'Aprobó usuario nuevo','%s · %s · por %s%s'%(v['email'],KINDS[kind],by,' · IP '+ip if ip else ''))
+ if owners.mail_ready(): threading.Thread(target=owners.send_mail,args=(v['email'],v['name'],'Tu cuenta de NEBULA CLUB está lista','Aprobamos tu cuenta. Entra con este correo y la contraseña que creaste.','Entrar',owners.base_url()+'/entrar'),daemon=True).start()
+ return {'ok':True,'kind':kind,'ref':ref,'bar':bar}
+def reject(ref,by,ip='',bar_id=None):
+ r=claim(ref,bar_id)
+ with multibar.platform() as c: multibar.audit(c,r['bar_id'],'Rechazó usuario nuevo','%s · %s · por %s%s'%(r['email'],KINDS[r['kind']],by,' · IP '+ip if ip else ''))
+ return {'ok':True}
+
+# ---------- nuevas credenciales para una cuenta que ya existe ----------
+def note_change(kind,bar_id,label,changed,ip=''):
+ """Deja constancia de un cambio de acceso hecho por el dueño de la cuenta. Nunca guarda contraseñas."""
+ what=[{'email':'correo','username':'usuario'}.get(x,x) for x in changed if x in ('email','username','contraseña')]
+ if not what: return
+ with multibar.platform() as c: multibar.audit(c,bar_id or 0,'Cambió su correo o contraseña','%s · %s · %s%s'%(label,KINDS[kind],', '.join(what),' · IP '+ip if ip else ''))
+def renew(d,ip):
+ """Correo nuevo, contraseña nueva o ambos, con la contraseña actual. Cambia la misma cuenta: bar, permisos, ventas e historial no se tocan."""
+ a=prove(d,ip,names=True); kind,bar_id,ref=key(a); mail=owners.email_of(d.get('new_email')); fresh=str(d.get('new_password') or '')
+ if mail==a['email']: mail=''
+ if not mail and not a['row']['email']: raise Stop('Escribe un correo que no use otra cuenta: con él vas a entrar.')
+ if not mail and not fresh: raise Stop('Escribe un correo nuevo, una contraseña nueva o los dos.')
+ if fresh!=str(d.get('confirm') or ''): raise Stop('Las dos contraseñas no coinciden.')
+ if fresh: check_password({**a,'email':mail or a['email']},fresh)
+ data={'current':str(d.get('password') or '')[:100],**({'email':mail} if mail else {}),**({'password':fresh} if fresh else {})}
+ with (bar_db(bar_id) if kind=='empleado' else multibar.platform()) as c: _,changed=perfiles.save(c,kind,ref,data)
+ if fresh and kind not in ('propietario','vendedor'): mark(kind,bar_id,ref,False)
+ revoke(a); unlock(a); sync(); owners.forgive('cuentas-ip:'+ip); note_change(kind,bar_id,(mail or a['email'])+(' (antes %s)'%(a['email'] or a['username']) if mail else ''),changed,ip)
+ if kind=='super': multibar.security_event('cambió el acceso del superadministrador','desde la página de entrada',ip)
+ if kind=='propietario': owners.log({'id':ref,'bar_id':bar_id},'Cambió sus datos de acceso')
+ return {'ok':True,'email':mail or a['email']}

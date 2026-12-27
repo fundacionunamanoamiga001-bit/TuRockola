@@ -218,13 +218,17 @@ def post(action,d,token,ip):
    hashed=multibar.hash_password(fresh)
    with multibar.platform() as c:
     c.execute('UPDATE owners SET password=?,must_change=0 WHERE id=?',(hashed,owner['id'])); new=open_session(c,owner['id'],owner['bar_id'])
+   import cuentas
+   cuentas.note_change('propietario',owner['bar_id'],owner['email'] or owner['username'],['contraseña'],ip)
    forgive('own:%d'%owner['id']); log(owner,'Cambió su contraseña'); return {'ok':True},new,owner['bar_id']
   mail=email_of(d.get('email'))
   if not mail: raise Stop('Escribe un correo.')
+  import cuentas
+  cuentas.check_free(mail,'propietario',owner['bar_id'],owner['id'])
   try:
    with multibar.platform() as c: c.execute('UPDATE owners SET email=?,email_verified=0 WHERE id=?',(mail,owner['id'])); c.execute('DELETE FROM owner_tokens WHERE owner_id=?',(owner['id'],))
   except sqlite3.IntegrityError: raise Stop('No se puede usar ese correo.',409)
-  log(owner,'Cambió su correo'); return {'ok':True},None,None
+  log(owner,'Cambió su correo'); cuentas.note_change('propietario',owner['bar_id'],mail,['email'],ip); return {'ok':True},None,None
  if owner['must_change']: raise Stop('Primero crea tu contraseña.',403)
  if action=='pay':
   if hit('pay:%d'%owner['bar_id'],12,3600): raise Stop('Demasiados intentos de pago. Espera una hora.',429)
@@ -288,13 +292,22 @@ def onboard(d,init_bar):
   billing.plan_row(c,d.get('plan'))
   if c.execute("SELECT 1 FROM owners WHERE (username=? AND ?!='') OR (email=? AND ?!='')",(user,user,mail,mail)).fetchone(): raise Stop('Ese usuario o correo ya está en uso por otro propietario.',409)
  import cuentas
- cuentas.check_free(mail)
- slug=multibar.create_bar(d,init_bar,admin=False); bar=multibar.get(slug); user=user or username_for(slug)
+ cuentas.check_free(mail); asked=next((r for r in cuentas.requests() if r['id']==d['registro']),None) if type(d.get('registro')) is int else None
+ if 'registro' in d and (not asked or asked['email']!=mail or asked['kind']!='propietario'): raise Stop('Esa solicitud ya no está pendiente, o cambiaste su correo.',409)
+ got=cuentas.claim(asked['id']) if asked else None
+ try: slug=multibar.create_bar(d,init_bar,admin=False)
+ except BaseException:
+  if got: cuentas.give_back(got)
+  raise
+ bar=multibar.get(slug); user=user or username_for(slug)
  billing.assign(bar['id'],d['plan'],d.get('cycle','mensual'),d.get('trial') is not False)
  with multibar.platform() as c:
   owner=c.execute('INSERT INTO owners(bar_id,name,username,email,password,perms,created) VALUES(?,?,?,?,?,?,?)',(bar['id'],name,user,mail,multibar.hash_password(secrets.token_urlsafe(32)),','.join(PERMS),int(time.time()))).lastrowid
   multibar.audit(c,bar['id'],'Creó propietario',user)
   if type(d.get('lead')) is int: c.execute("UPDATE leads SET status='cliente' WHERE id=?",(d['lead'],))
+ if got:   # ya creó su contraseña al registrarse: entra de una vez, sin invitación
+  with multibar.platform() as c: c.execute('UPDATE owners SET password=?,must_change=0,phone=? WHERE id=?',(got['password'],got['phone'],owner)); multibar.audit(c,bar['id'],'Aprobó usuario nuevo','%s · Propietario · por %s'%(mail,multibar.super_user()))
+  return {'ok':True,'slug':slug,'bar':bar['id'],'bar_name':info['name'],'ready':True,'email':mail}
  return {'ok':True,'slug':slug,'bar':bar['id'],'bar_name':info['name'],**invite(owner)}
 LETTERS='abcdefghjkmnpqrstuvwxyz23456789'   # sin letras ni números que se confundan al dictarlos
 def temporary(): return '-'.join(''.join(secrets.choice(LETTERS) for _ in range(4)) for _ in range(3))

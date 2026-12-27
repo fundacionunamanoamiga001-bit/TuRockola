@@ -880,6 +880,49 @@ class T(unittest.TestCase):
   # Recuperación del súper administrador con código de un solo uso.
   R=IN+'/recuperar'; self.assertEqual(SU(X+'usuario_codigo',{'auth':'mala'})[0],403); c=ok(SU(X+'usuario_codigo',{'auth':SUPER_KEY}))['code']; self.assertNotIn(c,json.dumps(sql('SELECT * FROM super_recovery'))); self.assertEqual(Person()(R,{'code':'AAAA-BBBB-CCCC-DDDD-EEEE','password':'recuperada-2026'})[0],403); self.assertEqual(Person()(R,{'code':c,'password':ADMIN_KEY})[0],400); ok(Person()(R,{'code':c,'password':'recuperada-2026'})); self.assertEqual(SU(X+'state')[0],401); self.assertEqual(Person()(R,{'code':c,'password':'otra-vez-2026'})[0],403); self.assertEqual([code('jefe@nebula.co',SUPER_KEY),code('jefe@nebula.co','recuperada-2026')],[403,200])
   ok(SU(X+'login',{'username':'superadmin','password':'recuperada-2026'})); ok(SU(X+'perfil',{'password':SUPER_KEY,'current':'recuperada-2026'})); ok(SU(X+'state'))
+ def test_22g_crear_cuenta_y_nuevas_credenciales(self):
+  ok=self.ok; X='/api/super/'; IN='/api/entrar'; C=IN+'/crear'; N=IN+'/credenciales'; stop(); start()   # límites de intentos en cero
+  users=lambda: ok(SU(X+'usuarios')); find=lambda mail: next((u for u in users()['items'] if u['email']==mail),None); asks=lambda: {r['email']:r for r in users()['registros']}
+  def enter(mail,pw): p=Person(); return p,p(IN,{'email':mail,'password':pw})
+  code=lambda mail,pw: enter(mail,pw)[1][0]; bid=find('olga@correo.co')['bar_id']; own=Person(); ok(own(IN,{'email':'olga@correo.co','password':'clave-olga-22'})); bar={'id':bid,'owner':own,'base':'/bar/'+next(b['slug'] for b in state()['bars'] if b['id']==bid)}; base=bar['base']; name=next(b['name'] for b in state()['bars'] if b['id']==bar['id'])
+  new=lambda kind,mail,**k: Person()(C,{'kind':kind,'name':'Persona '+mail.split('@')[0],'email':mail,'password':'mi-clave-propia','confirm':'mi-clave-propia','bar':name,**k})
+  total=len(users()['items'])
+  # Nadie se registra como súper administrador, ni con un correo usado, ni con datos malos.
+  self.assertEqual([new(k,'intruso@g.co')[0] for k in ('super','admin','otro')],[403,403,400]); self.assertIn('intento de registro como súper administrador',[x['kind'] for x in state()['security']])
+  self.assertEqual([new('empleado','x@g.co',**bad)[0] for bad in ({'email':''},{'email':'mal'},{'password':'corta','confirm':'corta'},{'confirm':'otra-distinta'},{'bar':''},{'name':'x'},{'email':'OLGA@correo.co'})],[400]*6+[409])
+  # Registrar no da acceso ni permisos, y la contraseña solo queda como huella.
+  for kind,mail in (('empleado','caja@g.co'),('empleado','mesa@g.co'),('propietario','dueno@g.co'),('administrador','admin@g.co'),('vendedor','vende@g.co')): ok(new(kind,mail,role='cajero',perms=['todo'],active=True))
+  self.assertEqual(new('empleado','CAJA@g.co')[0],409); self.assertEqual(ok(new('empleado','jefe@g.co',role='administrador')),{'ok':True}); self.assertEqual(asks()['jefe@g.co']['role'],'mesero')
+  self.assertEqual(len(users()['items']),total); r=enter('caja@g.co','mi-clave-propia')[1]; self.assertEqual(r[0],403); self.assertIn('espera aprobación',r[1]['error']); self.assertNotIn('aprobación',enter('caja@g.co','mala-clave-22')[1][1]['error'])
+  self.assertNotIn('mi-clave-propia',json.dumps(sql('SELECT * FROM registros'))); self.assertNotIn('password',json.dumps(users()['registros'])); self.assertEqual(state()['registros'],6)
+  # El bar aprueba solo a sus empleados; nadie más puede.
+  q=base+'/api/pos/'; mine={r['email']:r for r in ok(own(q+'registros'))['items']}; self.assertEqual(set(mine),{'caja@g.co','mesa@g.co','jefe@g.co'}); one=Person(); ok(one('/api/login',{'password':ADMIN_KEY})); two={'owner':one,'base':''}; self.assertEqual(ok(two['owner'](two['base']+'/api/pos/registros'))['items'],[])
+  self.assertEqual(two['owner'](two['base']+'/api/pos/registro',{'id':mine['caja@g.co']['id'],'approve':True})[0],404); self.assertEqual(own(q+'registro',{'id':asks()['dueno@g.co']['id'],'approve':True})[0],404)
+  for w in (Person(),two['owner']): self.assertIn(w(q+'registros')[0],(401,403)); self.assertIn(w(q+'registro',{'id':mine['caja@g.co']['id'],'approve':True})[0],(401,403)); self.assertEqual(w(X+'usuario_aprobar',{'id':mine['caja@g.co']['id']})[0],401)
+  ok(own(q+'registro',{'id':mine['caja@g.co']['id'],'approve':True})); caja,r=enter('caja@g.co','mi-clave-propia'); self.assertEqual(ok(r)['url'],base+'/pos'); me=ok(caja(q+'me'))['user']; self.assertEqual((me['role'],me['admin']),('cajero',False)); self.assertEqual(own(q+'registro',{'id':mine['caja@g.co']['id'],'approve':True})[0],404)
+  self.assertEqual([caja(q+'registros')[0],caja(q+'registro',{'id':mine['mesa@g.co']['id'],'approve':True})[0]],[403,403]); ok(own(q+'registro',{'id':mine['jefe@g.co']['id'],'approve':False})); self.assertEqual(code('jefe@g.co','mi-clave-propia'),403)
+  self.assertEqual(own(q+'registro',{'id':mine['mesa@g.co']['id'],'approve':True,'name':'Persona caja'})[0],409); self.assertIn('mesa@g.co',asks())   # si algo falla, la solicitud no se pierde
+  # El súper administrador aprueba a los demás; el dueño puede nacer con su bar nuevo.
+  A=asks(); self.assertEqual(SU(X+'usuario_aprobar',{'id':A['admin@g.co']['id'],'kind':'super','bar':bar['id']})[0],400); self.assertEqual(SU(X+'usuario_aprobar',{'id':A['admin@g.co']['id'],'bar':999})[0],404)
+  for mail in ('admin@g.co','mesa@g.co','vende@g.co'): ok(SU(X+'usuario_aprobar',{'id':A[mail]['id'],'bar':bar['id']}))
+  body={'name':'Bar Registrado','plan':T.P['premium']['id'],'owner_name':'Persona dueno','owner_email':'dueno@g.co','registro':A['dueno@g.co']['id']}; self.assertEqual(SU(X+'onboard',{**body,'owner_email':'otro@g.co'})[0],409); r=ok(SU(X+'onboard',body)); self.assertTrue(r['ready']); self.assertNotIn('link',r); nb=r['bar']
+  self.assertEqual([ok(enter(m,'mi-clave-propia')[1])['url'] for m in ('admin@g.co','mesa@g.co','vende@g.co','dueno@g.co')],[base+'/admin',base+'/pos','/vendedores','/propietarios']); self.assertEqual(asks(),{}); self.assertEqual(len(users()['items']),total+5)
+  # Nuevas credenciales para cada tipo: misma cuenta, mismo bar, mismos permisos; lo viejo deja de servir.
+  stop(); start()
+  for mail,to in (('caja@g.co','caja2@g.co'),('admin@g.co','admin2@g.co'),('vende@g.co','vende2@g.co'),('dueno@g.co','dueno2@g.co')):
+   u=find(mail); w,_=enter(mail,'mi-clave-propia'); self.assertEqual(ok(Person()(N,{'email':mail,'password':'mi-clave-propia','new_email':to.upper(),'new_password':'clave-nueva-2027','confirm':'clave-nueva-2027'}))['email'],to)
+   v=find(to); self.assertEqual({k:v[k] for k in ('kind','bar_id','ref','perms','role','name','active','bar')},{k:u[k] for k in ('kind','bar_id','ref','perms','role','name','active','bar')}); self.assertIsNone(find(mail)); self.assertEqual([code(mail,'mi-clave-propia'),code(to,'mi-clave-propia'),code(to,'clave-nueva-2027')],[403,403,200])
+  self.assertEqual(caja(q+'me')[0],401); self.assertEqual(find('dueno2@g.co')['bar_id'],nb); self.assertEqual(len(users()['items']),total+5); h=json.dumps(users()['history'],ensure_ascii=False); self.assertIn('caja2@g.co (antes caja@g.co)',h); self.assertIn('Aprobó usuario nuevo',h); self.assertNotIn('clave-nueva-2027',h)
+  stop(); start(); g=lambda **k: Person()(N,{'email':'mesa@g.co','password':'mi-clave-propia',**k})[0]
+  self.assertEqual([g(),g(new_email='caja2@g.co'),g(new_email='mal'),g(new_password='corta',confirm='corta'),g(new_password='clave-larga-1',confirm='clave-larga-2'),g(new_password='mi-clave-propia',confirm='mi-clave-propia'),g(password='mala',new_email='m@g.co')],[400,409,400,400,400,400,403]); self.assertEqual(code('mesa@g.co','mi-clave-propia'),200)
+  # Una cuenta antigua sin correo estrena el suyo con su usuario.
+  ref=find('mesa@g.co')['ref']; c=bar_db(bar['id']); c.execute("UPDATE pos_users SET email='',username='viejo22' WHERE id=?",(ref,)); c.commit(); c.close(); old=lambda **k: Person()(N,{'email':'viejo22','password':'mi-clave-propia',**k}); self.assertEqual(old(new_password='clave-nueva-2027',confirm='clave-nueva-2027')[0],400); ok(old(new_email='estreno@g.co')); self.assertEqual((find('estreno@g.co')['ref'],code('estreno@g.co','mi-clave-propia')),(ref,200))
+  # Súper administrador: cambia su correo y contraseña y conserva el control; otro no puede sin su contraseña actual.
+  stop(); start(); self.assertEqual(Person()(N,{'email':'jefe@nebula.co','password':'adivinada-1','new_email':'robo@g.co'})[0],403); self.assertEqual(Person()(N,{'email':'jefe@nebula.co','password':SUPER_KEY,'new_password':ADMIN_KEY,'confirm':ADMIN_KEY})[0],400)
+  ok(Person()(N,{'email':'jefe@nebula.co','password':SUPER_KEY,'new_email':'maestra@nebula.co','new_password':'maestra-nueva-2027','confirm':'maestra-nueva-2027'})); self.assertEqual(SU(X+'state')[0],401); self.assertEqual([code('jefe@nebula.co',SUPER_KEY),code('maestra@nebula.co',SUPER_KEY)],[403,403]); w,r=enter('maestra@nebula.co','maestra-nueva-2027'); self.assertEqual(ok(r)['url'],'/super'); ok(w(X+'state'))
+  self.assertEqual(w(X+'perfil',{'email':'jefe@nebula.co','password':SUPER_KEY,'current':'mala'})[0],403); ok(w(X+'perfil',{'email':'jefe@nebula.co','password':SUPER_KEY,'current':'maestra-nueva-2027'})); ok(SU(X+'login',{'username':'superadmin','password':SUPER_KEY})); self.assertEqual(code('jefe@nebula.co',SUPER_KEY),200)
+  for n in range(12): last=new('empleado','lleno%d@g.co'%n)[0]
+  self.assertEqual(last,429)
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

@@ -161,7 +161,7 @@ def post(action,d,token,ip):
   if p==d.get('current'): raise Stop('La contraseña nueva debe ser distinta.')
   hashed=multibar.hash_password(p)
   with multibar.platform() as c:
-   c.execute('UPDATE sellers SET password=?,must_change=0 WHERE id=?',(hashed,me['id'])); c.execute('DELETE FROM seller_sessions WHERE seller=?',(me['id'],)); new=open_session(c,me['id']); log(c,me['id'],me['name'],'Cambió su contraseña')
+   c.execute('UPDATE sellers SET password=?,must_change=0 WHERE id=?',(hashed,me['id'])); c.execute('DELETE FROM seller_sessions WHERE seller=?',(me['id'],)); new=open_session(c,me['id']); log(c,me['id'],me['name'],'Cambió su contraseña'); multibar.audit(c,0,'Cambió su correo o contraseña','%s · Vendedor · contraseña · IP %s'%(me['email'] or me['username'],ip))
   return {'ok':True},new
  if me['must_change']: raise Stop('Primero crea tu propia contraseña.',403)
  now=int(time.time())
