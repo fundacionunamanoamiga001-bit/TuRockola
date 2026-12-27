@@ -70,7 +70,12 @@ window.onYouTubeIframeAPIReady=function(){player=new YT.Player('player',{width:'
 function receive(d){if(barId&&d.bar.id!==barId){location.reload();return}barId=d.bar.id;state=d;paint()}
 // Avisa al servidor que esta pantalla está dando sonido.
 setInterval(function(){if(started&&ready)fetch('/api/tv/alive').catch(function(){})},3000);
-function poll(){if(!timer)timer=setInterval(function(){fetch('/api/tv/state').then(function(r){return r.json()}).then(receive).catch(function(){})},3000)}
-if(window.EventSource){var es=new EventSource('/api/tv/events');es.onmessage=function(e){clearInterval(timer);timer=null;receive(JSON.parse(e.data))};es.onerror=function(){poll();if(es.readyState===2)setTimeout(function(){location.reload()},60000)}}else poll();
+// Si se corta la conexión (internet, o una actualización de NEBULA) la música sigue: se consulta cada 3 segundos y se vuelve a conectar sola.
+// La página solo se recarga si el propio NEBULA responde que este bar ya no puede usar la pantalla.
+function poll(){if(!timer)timer=setInterval(function(){fetch('/api/tv/state').then(function(r){return r.json()}).then(function(d){if(d.bar)receive(d);else if(typeof d.error==='string'&&!d.code)location.reload()}).catch(function(){})},3000)}
+function connect(){if(!window.EventSource)return poll();var es=new EventSource('/api/tv/events');
+ es.onmessage=function(e){clearInterval(timer);timer=null;receive(JSON.parse(e.data))};
+ es.onerror=function(){poll();if(es.readyState===2){es.close();setTimeout(connect,5000+Math.random()*5000)}}}
+connect();
 $('start').focus();
 </script></body></html>
