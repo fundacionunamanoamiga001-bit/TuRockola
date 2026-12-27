@@ -7,6 +7,8 @@ from multibar import Stop
 
 KINDS={'super':'Súper administrador','admin':'Administrador principal','administrador':'Administrador','propietario':'Propietario','empleado':'Empleado','vendedor':'Vendedor'}
 MAIN=('super','admin'); MOVABLE=('propietario','administrador','empleado','vendedor')
+# Cada acceso de la pantalla principal deja pasar solo a su tipo de cuenta.
+DOORS={'bar':('ADMINISTRAR MI BAR',('propietario','administrador','admin')),'equipo':('EMPLEADOS',('empleado','vendedor')),'maestra':('Súper administrador',('super',))}
 WRONG='Correo o contraseña incorrectos.'; WAIT='Demasiados intentos. Espera quince minutos o pide que desbloqueen tu cuenta.'
 MIN=10; TRIES=8; WINDOW=900
 
@@ -132,7 +134,11 @@ def prove(d,ip,names=False):
  return {**a,'row':r}
 def login(d,ip):
  """Correo y contraseña, nada más: ni códigos ni mensajes. Devuelve la cuenta, o {'change':True} si debe crear su contraseña."""
- a=prove(d,ip); r=a['row']; password=str(d.get('password') or '')[:100]
+ door=d.get('door')
+ if door is not None and door not in list(DOORS): raise Stop('Acceso no válido.')
+ a=prove(d,ip)
+ if door is not None and a['kind'] not in DOORS[door][1]: raise Stop('Esta cuenta no entra por aquí. Vuelve y elige «%s».'%next(t for t,kinds in DOORS.values() if a['kind'] in kinds),403)
+ r=a['row']; password=str(d.get('password') or '')[:100]
  if a['must'] or r['must_change']:
   if d.get('new') is None: return {'change':True,'min':MIN}
   fresh=str(d['new'])

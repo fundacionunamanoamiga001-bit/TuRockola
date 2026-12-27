@@ -30,7 +30,7 @@ Se usa **una base de datos por establecimiento**, no una base compartida con col
 | `tests/` | Pruebas automáticas |
 
 ## Rutas públicas
-`/` y `/cliente` (clientes del primer bar), `/bar/<enlace>/…`, `/admin`, `/tv`, `/pos`, `/propietarios`, `/super`, `/nebula-club`, `/privacidad`, `/manual`, `/salud`, `/api/pagos/wompi`, `/api/pagos/nequi/<clave>`. Ninguna ruta anterior cambió. Con `COMMERCIAL_HOST`, solo en esos dominios `/` es la página comercial.
+`/` y `/entrar` (pantalla de ingreso; `/` lleva directo al menú a un cliente del primer bar que ya entró), `/cuenta` (crear, cambiar o recuperar una cuenta), `/cliente` (clientes del primer bar), `/bar/<enlace>/…`, `/admin`, `/tv`, `/pos`, `/propietarios`, `/super`, `/nebula-club`, `/privacidad`, `/manual`, `/salud`, `/api/pagos/wompi`, `/api/pagos/nequi/<clave>`. Ninguna ruta anterior cambió. Con `COMMERCIAL_HOST`, solo en esos dominios `/` es la página comercial.
 
 ## Pagos con Nequi
 Usa pagos con notificación push, API versión 2. Configuración y certificación: `docs/NEQUI.md`.

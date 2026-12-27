@@ -427,12 +427,14 @@ class Handler(BaseHTTPRequestHandler):
   """Decide a qué bar pertenece la solicitud antes de tocar cualquier dato."""
   u=urllib.parse.urlparse(self.path); p=u.path; multibar.enter(1); self.raw_page=False
   if p in ('/super','/super/manual','/super/comprobante') or p.startswith('/api/super/'): return self.super_area(method,p)
-  if p in ('/entrar','/entrar/') or p.startswith('/api/entrar'): return self.login_area(method,p)
+  if p in ('/entrar','/entrar/','/cuenta','/cuenta/') or p.startswith('/api/entrar'): return self.login_area(method,p)
   if p=='/favicon.ico': self.path=p='/nebula/favicon.svg'
   if p=='/salud': return self.send(200,{'ok':True}) if method=='GET' else self.send(405,{'error':'Solo GET'})
   if p=='/api/pagos/wompi': return self.wompi(method)
   if p=='/api/pagos/nequi' or p.startswith('/api/pagos/nequi/'): return self.nequi(method,p)
   if sitio.owns(p,self.headers.get('Host','')): return self.site(method,p)
+  # La portada es la pantalla de ingreso. Un cliente que ya entró al primer bar sigue llegando directo a su menú.
+  if method=='GET' and p=='/' and not self.is_client(): return self.login_area(method,'/entrar')
   if p in ('/propietarios','/propietarios/','/propietarios/comprobante') or p.startswith('/api/owner/'): return self.owner_area(method,p)
   if p in ('/vendedores','/vendedores/') or p.startswith('/api/vendedor/'): return self.seller_area(method,p)
   prefix=''; bar_id=1
@@ -470,10 +472,24 @@ class Handler(BaseHTTPRequestHandler):
    if n>most or n<0: return None
    d=json.loads(self.rfile.read(n)); return d if isinstance(d,dict) else None
   except Exception: return None
+ def is_client(self):
+  if not self.cookie('device'): return False
+  with db() as c: dev=self.device(c)
+  return bool(dev and dev['active'] and dev['status']=='ok')
+ def open_bars(self):
+  """Bares activos para que el cliente elija dónde está: solo nombre, ciudad y si lleva domicilios."""
+  out=[]
+  for b in multibar.all_bars():
+   if b['status']!='active': continue
+   with multibar.use(b['id']), db() as c: out.append({'name':b['name'],'city':b['city'],'base':'' if b['id']==1 else '/bar/'+b['slug'],'delivery':bool(servicio.delivers(c))})
+  return out
  def login_area(self,method,p):
   """Entrada única: correo y contraseña de cualquier cuenta. Cada una llega a su propio panel, con su propia sesión."""
   self.raw_page=True
-  if method=='GET': return self.send(200,(ROOT/'entrar.html').read_bytes(),'text/html; charset=utf-8') if not p.startswith('/api/') else self.send(404,{'error':'No encontrado'})
+  if method=='GET':
+   if p=='/api/entrar/bares': return self.send(200,{'items':self.open_bars()})
+   if p.startswith('/api/'): return self.send(404,{'error':'No encontrado'})
+   return self.send(200,(ROOT/('cuenta.html' if p.startswith('/cuenta') else 'entrar.html')).read_bytes(),'text/html; charset=utf-8')
   if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
   d=self.body_json(4000)
   if d is None: return self.send(400,{'error':'Solicitud inválida'})

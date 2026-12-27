@@ -549,7 +549,7 @@ class T(unittest.TestCase):
  # ---- página comercial ----
  def test_20_pagina_y_dominio(self):
   html=self.ok(Person()('/nebula-club')); self.assertIn('NEBULA CLUB',html); self.assertIn('"monthly": 60000',html); self.assertNotIn('welcomeMenu',html)
-  self.assertIn('Solicitar demostración',self.ok(Person()('/',host='nebula.example'))); self.assertIn('welcomeMenu',self.ok(Person()('/'))); self.assertIn('welcomeMenu',self.ok(Person()('/cliente',host='nebula.example')))
+  self.assertIn('Solicitar demostración',self.ok(Person()('/',host='nebula.example'))); self.assertIn('ADMINISTRAR MI BAR',self.ok(Person()('/'))); self.assertIn('welcomeMenu',self.ok(Person()('/cliente'))); self.assertIn('welcomeMenu',self.ok(Person()('/cliente',host='nebula.example')))
   for f in ('logo-claro.svg','favicon.svg','montserrat.woff','cap-cliente.webp','cap-tv.webp','cap-portal.webp','cap-pos.webp','cap-juegos.webp'): self.assertEqual(Person()('/nebula/'+f,raw=True)[0],200,f)
   for f in ('../app.py','..%2fapp.py','app.py','x.svg'): self.assertEqual(Person()('/nebula/'+f,raw=True)[0],404,f)
  def test_20a_precios_internos(self):
@@ -562,12 +562,12 @@ class T(unittest.TestCase):
  def test_20b_manuales(self):
   self.assertIn('Preparar el bar',self.ok(Person()('/manual'))); code,page=Person()('/super/manual'); self.assertEqual(code,401); self.assertIn('href="/super"',page); self.assertNotIn('Incorporar un bar',page); self.assertIn('<svg',Person()('/favicon.ico')[1]); self.assertIn('Incorporar un bar',self.ok(SU('/super/manual')))
  def test_20d_enlace_comercial(self):
-  self.assertIn('/nebula-club',self.ok(Person()('/'))); self.assertNotIn('LLEVA NEBULA CLUB',self.ok(Person()(T.bars[1]['base']))); self.assertIn('/nebula-club',self.ok(Person()('/super')))
+  self.assertIn('/nebula-club',self.ok(Person()('/cliente'))); self.assertNotIn('LLEVA NEBULA CLUB',self.ok(Person()(T.bars[1]['base']))); self.assertIn('/nebula-club',self.ok(Person()('/super')))
  def test_20c_imagen(self):
-  for page in ('/','/tv','/pos','/parques','/propietarios','/super'): self.assertIn('/nebula/imagen.css',self.ok(Person()(page)),page)
+  for page in ('/cliente','/tv','/pos','/parques','/propietarios','/super'): self.assertIn('/nebula/imagen.css',self.ok(Person()(page)),page)
   for f,kind in (('imagen.css','text/css'),('iconos.js','text/javascript'),('atras.js','text/javascript')):
    p=Person(); self.ok(p('/nebula/'+f+'?v=1')); self.assertIn(kind,p.headers['Content-Type'])
-  for page in ('/','/pos','/parques','/propietarios','/super'): self.assertIn('/nebula/atras.js',self.ok(Person()(page)),page)
+  for page in ('/cliente','/pos','/parques','/propietarios','/super'): self.assertIn('/nebula/atras.js',self.ok(Person()(page)),page)
   p=Person(); bar=next(b for b in state()['bars'] if b['color1']) if any(b.get('color1') for b in state()['bars']) else None
   if bar: self.assertIn(':root{--a:'+bar['color1'],self.ok(p('/bar/'+bar['slug'])))
  def test_20e_secciones_dentro_del_panel(self):
@@ -589,7 +589,7 @@ class T(unittest.TestCase):
   c.close()
  def test_20g_empleados(self):
   b=T.bars[1]['base'] if 1 in T.bars else ''; o=Person(); self.ok(o('/api/login',{'password':'admin-prueba-1'})); P='/api/pos/'
-  page=self.ok(Person()('/')); self.assertIn('id="staffLink"',page); self.assertIn('/vendedores',page); other=self.ok(Person()(T.bars[2]['base'])); self.assertIn(T.bars[2]['base']+'/pos',other); self.assertNotIn('/vendedores',other.split('const GATE')[0].split('sellerLink')[0])
+  page=self.ok(Person()('/cliente')); self.assertIn('id="staffLink"',page); self.assertIn('/vendedores',page); other=self.ok(Person()(T.bars[2]['base'])); self.assertIn(T.bars[2]['base']+'/pos',other); self.assertNotIn('/vendedores',other.split('const GATE')[0].split('sellerLink')[0])
   new={'name':'Luisa Barra','username':'luisa','role':'mesero','password':'clave-segura-1'}
   self.ok(o(P+'user',{**new,'username':'l u'}),400); self.ok(o(P+'user',{**new,'password':'corta'}),400); self.ok(o(P+'user',{**new,'password':'luisa-12345'}),400); self.ok(o(P+'user',new)); self.ok(o(P+'user',{**new,'name':'Otra Luisa'}),409); self.ok(o(P+'user',{**new,'username':'luisa2'}),409)
   u=next(x for x in self.ok(o(P+'users'))['items'] if x['username']=='luisa'); self.assertFalse({'pin','password'}&set(u))
@@ -923,6 +923,23 @@ class T(unittest.TestCase):
   self.assertEqual(w(X+'perfil',{'email':'jefe@nebula.co','password':SUPER_KEY,'current':'mala'})[0],403); ok(w(X+'perfil',{'email':'jefe@nebula.co','password':SUPER_KEY,'current':'maestra-nueva-2027'})); ok(SU(X+'login',{'username':'superadmin','password':SUPER_KEY})); self.assertEqual(code('jefe@nebula.co',SUPER_KEY),200)
   for n in range(12): last=new('empleado','lleno%d@g.co'%n)[0]
   self.assertEqual(last,429)
+ def test_22h_pantalla_de_ingreso(self):
+  ok=self.ok; stop(); start(); IN='/api/entrar'; X='/api/super/'; page=ok(Person()('/')); self.assertEqual(page,ok(Person()('/entrar')))
+  for text in ('Tu Bar en la Nube','ADMINISTRAR MI BAR','EMPLEADOS','CLIENTES','Súper administrador'): self.assertIn(text,page)
+  for text in ('CREAR NUEVA CUENTA','Crear cuenta','Olvid','Recuperar'): self.assertNotIn(text,page)
+  other=ok(Person()('/cuenta')); self.assertIn('CREAR NUEVA CUENTA',other); self.assertIn('Olvidé mi contraseña',other); self.assertIn('cuenta.html',open(ROOT+'/Dockerfile').read())
+  # Cada acceso deja pasar solo a su tipo de cuenta, y no revela nada sin la contraseña correcta.
+  who={'bar':('olga@correo.co','clave-olga-22','/propietarios'),'equipo':('vito@correo.co','propia-vito-22','/vendedores'),'maestra':('jefe@nebula.co',SUPER_KEY,'/super')}
+  for mine,(mail,pw,url) in who.items():
+   for door in who:
+    p=Person(); r=p(IN,{'email':mail,'password':pw,'door':door})
+    if door==mine: self.assertEqual(ok(r)['url'],url)
+    else: self.assertEqual((r[0],p.jar),(403,{})); self.assertIn('no entra por aquí',r[1]['error'])
+  self.assertEqual(Person()(IN,{'email':'olga@correo.co','password':'mala-clave-1','door':'equipo'})[1]['error'],'Correo o contraseña incorrectos.'); self.assertEqual([Person()(IN,{'email':'olga@correo.co','password':'clave-olga-22','door':x})[0] for x in ('otra',['bar'])],[400,400])
+  ok(SU(X+'usuario_crear',{'kind':'empleado','name':'Eva Puerta','email':'eva@p.co','bar':1,'role':'mesero','password':'clave-eva-2026','force':True})); self.assertIn('change',ok(Person()(IN,{'email':'eva@p.co','password':'clave-eva-2026','door':'equipo'}))); e=Person(); self.assertEqual(ok(e(IN,{'email':'eva@p.co','password':'clave-eva-2026','new':'propia-eva-2026','door':'equipo'}))['url'],'/pos'); self.assertEqual(ok(e('/api/pos/me'))['user']['perms'],['ventas','pedidos','mesas'])
+  # Clientes: solo bares activos, solo datos públicos, y quien ya entró llega directo.
+  items=ok(Person()(IN+'/bares'))['items']; self.assertEqual({tuple(sorted(i)) for i in items},{('base','city','delivery','name')}); self.assertEqual(len(items),sum(b['status']=='active' for b in state()['bars'])); self.assertEqual(items[0]['base'],'')
+  c=Person(); ok(c('/api/access',{'name':'Cliente Portada','phone':'3017654321','mesa':'4'})); self.assertIn('welcomeMenu',ok(c('/'))); self.assertIn('ADMINISTRAR MI BAR',ok(c('/entrar')))
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})
