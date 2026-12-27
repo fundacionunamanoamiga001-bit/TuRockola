@@ -993,6 +993,53 @@ class T(unittest.TestCase):
   self.assertNotEqual(Person()('/logo.jpg',raw=True)[1],raw)
   for page in ('/cliente','/admin','/pos','/parques','/propietarios','/super','/vendedores'): self.assertIn('/nebula/logos.js',ok(Person()(page)),page)
   self.assertEqual(Person()('/nebula/logos.js',raw=True)[0],200)
+ def test_22l_catalogo_que_aprende_de_los_bares(self):
+  ok=self.ok; X='/api/super/'; plan=T.P['premium']['id']; now=int(time.time()); bars=[]
+  for n in ('Uno','Dos','Tres','Cuatro'):
+   r=ok(SU(X+'onboard',{'name':'Aprende '+n,'plan':plan,'owner_name':'Dueño '+n,'owner_email':'aprende%s@cat.co'%n.lower()})); o=Person(); ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-aprende-1','invite':True})); ok(o('/api/owner/login',{'login':r['username'],'password':'clave-aprende-1'})); bars.append((r['bar'],'/bar/%s/api/pos/'%r['slug'],o))
+  def ean(n): s='770999%06d'%n; return s+str(-sum(int(x)*(3 if i%2==0 else 1) for i,x in enumerate(reversed(s)))%10)
+  def until(f,want):
+   for _ in range(80):
+    if f()==want: return
+    time.sleep(.1)
+   self.assertEqual(f(),want)
+  def q(s,*a):
+   c=platform(); r=[tuple(x) for x in c.execute(s,a)]; c.commit(); c.close(); return r
+  (i1,p1,o1),(i2,p2,o2),(i3,p3,o3),(i4,p4,o4)=bars; code=ean(1); look=lambda o,p,c=code: ok(o(p+'code?code='+c))
+  # Un código que nadie conoce: queda guardado con su bar de origen, sin nombre ni precio inventados.
+  r=look(o1,p1); self.assertEqual((r['product'],r.get('catalog'),r.get('reference')),(None,None,None)); until(lambda:q('SELECT bar_id,name,scans FROM catalog_sources WHERE code=?',code),[(i1,'',1)])
+  self.assertIn(code,[x['code'] for x in ok(SU(X+'catalog'))['unknown']]); self.assertIsNone(look(o2,p2).get('catalog'))
+  # Un bar lo registra: los demás lo reconocen y ven su precio como referencia, sin saber de quién es ni nada privado.
+  pid=ok(o1(p1+'product',{'name':'Cola Prueba 350 ml','category':'Gaseosas','price':4000,'cost':1777,'stock':37,'code':code}))['id']; until(lambda:q('SELECT bar_id,price FROM catalog_prices WHERE code=?',code),[(i1,4000)])
+  r=look(o2,p2); self.assertEqual((r['catalog']['name'],r['catalog']['presentation'],r['catalog']['category'],r['catalog']['status'],r['reference']['last'],r['reference']['bars']),('Cola Prueba','350 ml','Gaseosas','aprendido',4000,1)); self.assertNotIn('average',r['reference']); self.assertLess(abs(r['reference']['at']-now),120)
+  text=json.dumps([r,ok(o2(p2+'catalog'))]); [self.assertNotIn(x,text) for x in ('Aprende Uno','1777','"stock"','bar_id','"cost"')]
+  self.assertNotIn('reference',look(o1,p1)); self.assertIsNone(ok(o1(p1+'reference?code='+code))['reference'])   # su propio precio no es referencia para él
+  # Aceptar o poner el propio: cada bar guarda el suyo y nadie cambia el de otro.
+  ok(o2(p2+'product',{'name':'Cola Prueba 350 ml','price':5000,'code':code})); ok(o3(p3+'product',{'name':'cola prueba 350 ml','price':6000,'code':code})); until(lambda:q('SELECT COUNT(*) FROM catalog_prices WHERE code=?',code),[(3,)])
+  self.assertEqual([look(o,p)['product']['price'] for _,p,o in bars[:3]],[4000,5000,6000]); self.assertEqual(q('SELECT COUNT(DISTINCT code),COUNT(*) FROM catalog_sources WHERE code=?',code),[(1,3)])
+  # Tres bares: ya hay promedio y rango; el último es el más reciente.
+  q('UPDATE catalog_prices SET seen=? WHERE code=? AND bar_id=?',now-5*86400,code,i1); q('UPDATE catalog_prices SET seen=? WHERE code=? AND bar_id=?',now-2*86400,code,i2)
+  f=look(o4,p4)['reference']; self.assertEqual({k:f[k] for k in ('last','bars','average','low','high','many','days')},{'last':6000,'bars':3,'average':5000,'low':4000,'high':6000,'many':3,'days':30})
+  # Viejo: a los 90 días deja de contar. Si nada es reciente no se sugiere nada.
+  q('UPDATE catalog_prices SET seen=? WHERE code=? AND bar_id=?',now-91*86400,code,i1); f=look(o4,p4)['reference']; self.assertEqual((f['last'],f['bars']),(6000,2)); self.assertNotIn('average',f)
+  q('UPDATE catalog_prices SET seen=? WHERE code=?',now-200*86400,code); r=look(o4,p4); self.assertNotIn('reference',r); self.assertEqual(r['catalog']['name'],'Cola Prueba')
+  # Volver a escanearlo en el bar que lo vende renueva su fecha; cambiar el precio agrega una referencia nueva.
+  look(o1,p1); until(lambda:look(o4,p4).get('reference',{}).get('last'),4000); ok(o1(p1+'product',{'id':pid,'name':'Cola Prueba 350 ml','category':'Gaseosas','price':4500,'cost':1777,'code':code})); until(lambda:look(o4,p4)['reference']['last'],4500)
+  self.assertEqual(q('SELECT price FROM catalog_prices WHERE code=? AND bar_id=? ORDER BY id',code,i1),[(4000,),(4500,)])
+  # Quien no maneja productos ve la ficha pero no la referencia.
+  ok(o1(p1+'user',{'name':'Mesera','username':'mesera22l','password':'mesera-2026','role':'mesero'})); w=Person(); ok(w(p1+'login',{'username':'mesera22l','password':'mesera-2026'})); two=ean(2); ok(o2(p2+'product',{'name':'Galleta Prueba 50 g','price':2000,'code':two})); until(lambda:look(w,p1,two).get('catalog',{}).get('name'),'Galleta Prueba'); self.assertNotIn('reference',look(w,p1,two)); self.assertEqual(w(p1+'reference?code='+two)[0],403)
+  # Códigos internos, de balanza o inventados y precios en cero no entran.
+  n=q('SELECT COUNT(*) FROM catalog_sources')[0]; ok(o2(p2+'product',{'name':'Coctel de la casa','price':18000,'auto_code':True,'code':''})); ok(o2(p2+'product',{'name':'Con letras','price':900,'code':'ABC-22'})); ok(o2(p2+'product',{'name':'Corto','price':900,'code':'12345'})); three=ean(3); ok(o2(p2+'product',{'name':'Sin precio aún','price':0,'code':three}))
+  until(lambda:q('SELECT COUNT(*) FROM catalog_sources WHERE code=?',three),[(1,)]); self.assertEqual(q('SELECT COUNT(*) FROM catalog_sources')[0],(n[0]+1,)); self.assertEqual(q('SELECT COUNT(*) FROM catalog_prices WHERE code=?',three),[(0,)]); self.assertNotIn('reference',look(o1,p1,three))
+  # Control de calidad: el superadministrador ve el origen, retira un aporte malo y lo repone; nadie más puede.
+  S=ok(SU(X+'catalog')); self.assertEqual({x['bar'] for x in S['sources'][code]},{'Aprende Uno','Aprende Dos','Aprende Tres','Aprende Cuatro'}); self.assertEqual(o1(X+'catalog_source',{'code':code,'bar':i1,'hide':True})[0],401)
+  ok(SU(X+'catalog_source',{'code':code,'bar':i1,'hide':True})); self.assertNotIn('reference',look(o4,p4)); ok(SU(X+'catalog_source',{'code':code,'bar':i1,'hide':False})); self.assertEqual(look(o4,p4)['reference']['last'],4500); self.assertEqual(SU(X+'catalog_source',{'code':code,'bar':99999,'hide':True})[0],404)
+  # Fijar la ficha: deja de depender de cómo la llamen los bares. Los verificados nunca los cambia un bar.
+  ok(SU(X+'catalog_save',{'code':code,'name':'Cola Oficial','presentation':'350 ml','category':'Gaseosas','brand':'Cola','status':'verificado','source':'Empaque'})); self.assertEqual(look(o4,p4)['catalog']['full'],'Cola Oficial 350 ml')
+  ok(o4(p4+'product',{'name':'Mi Coca rara','price':3300,'code':'7702535001752'})); until(lambda:q("SELECT name FROM catalog_sources WHERE code='7702535001752' AND bar_id=?",i4),[('Mi Coca rara',)]); self.assertEqual(look(o1,p1,'7702535001752')['catalog']['full'],'Coca-Cola 600 ml')
+  # Reiniciar no duplica ni pierde nada. Un bar archivado deja de contar.
+  time.sleep(.5); a=(q('SELECT * FROM catalog_prices ORDER BY id'),q('SELECT * FROM catalog_sources ORDER BY code,bar_id')); stop(); start(); time.sleep(1); self.assertEqual((q('SELECT * FROM catalog_prices ORDER BY id'),q('SELECT * FROM catalog_sources ORDER BY code,bar_id')),a)
+  q("UPDATE bars SET status='archived' WHERE id=?",i1); self.assertNotIn('reference',look(o4,p4)); q("UPDATE bars SET status='active' WHERE id=?",i1)
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

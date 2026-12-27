@@ -25,7 +25,7 @@ Se usa **una base de datos por establecimiento**, no una base compartida con col
 | `cuentas.py`, `entrar.html`, `nebula/entrar.js` | Entrada única y gestión de usuarios. La tabla `usuarios` de `plataforma.db` dice de quién es cada correo; las cuentas siguen en sus tablas. Al crearla se copia todo en `backups/usuarios-FECHA`. `registros` guarda las cuentas pedidas en `/api/entrar/crear` hasta que `approve` las crea; `renew` (`/api/entrar/credenciales`) cambia correo o contraseña sobre la misma cuenta. |
 | `servicio.py` | Fiados (cuentas abiertas de `pos_sales` con `fiado`), domicilios (`orders.delivery`), alertas (`orders.seen`), agotados (`pos_products.soldout`) y más vendidos. |
 | `nebula/alertas.js` | Barra de pedidos nuevos del POS y del panel; consulta cada 4 segundos. |
-| `productos.py` | Catálogo central de productos (`catalog_products` y `catalog_checks` en `plataforma.db`). La carga inicial es repetible: `INSERT OR IGNORE`, no pisa cambios. Agregar un código pendiente a un bar exige `validated: true` |
+| `productos.py` | Catálogo central de productos (`catalog_products` y `catalog_checks` en `plataforma.db`). La carga inicial es repetible: `INSERT OR IGNORE`, no pisa cambios. Agregar un código pendiente a un bar exige `validated: true`. Aprende en segundo plano: `catalog_sources` (qué bar escaneó o registró cada código) y `catalog_prices` (precios por bar, con fecha). Referencias: 90 días de vigencia, promedio desde 3 bares y con preferencia por los últimos 30 días |
 | `pos.py`, `party.py`, `ruleta.py`, `parques.py`, `chat.py`, `radio.py`, `music.py`, `catalog.py`, `clientes.py` | Módulos del bar |
 | `tests/` | Pruebas automáticas |
 

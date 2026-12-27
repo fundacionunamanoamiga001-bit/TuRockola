@@ -93,7 +93,9 @@ En **Resumen** toca **GESTIÓN GENERAL DE USUARIOS**. Ahí están todas las cuen
 - **Mi foto** o **Foto de perfil** es de la persona y no cambia el logo.
 
 ## Catálogo de productos
-En **Catálogo** están las fichas que consultan todos los bares: nombre, presentación, categoría, marca y código de barras. Ahí no hay precios ni existencias: eso lo pone cada bar.
+En **Catálogo** están las fichas que consultan todos los bares: nombre, presentación, categoría, marca y código de barras. El precio y las existencias los pone cada bar.
+
+El catálogo crece solo con lo que los bares escanean y registran. **Registrados por bares** son fichas que ellos crearon; **Sin nombre**, códigos escaneados que nadie ha registrado. En **Ver ficha** aparece qué bar aportó cada nombre y precio (solo tú lo ves), y con **Retirar este aporte** un dato malo deja de contar para los demás sin tocar los productos de ese bar. Al guardar la ficha, queda fija y ya no depende de cómo la llamen los bares.
 
 - **Verificado**: el nombre y el tamaño coincidieron con una fuente publicada. La ficha dice cuál.
 - **Pendiente de verificación**: no se encontró el código o las fuentes dicen otra cosa, por ejemplo que es de un six pack. La ficha explica el motivo.

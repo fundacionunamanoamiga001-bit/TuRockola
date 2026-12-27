@@ -252,7 +252,7 @@ def init_bar(bar_id):
    counts=c.execute('SELECT (SELECT COUNT(*) FROM customers),(SELECT COUNT(*) FROM credits),(SELECT COALESCE(SUM(delta),0) FROM credits),(SELECT COUNT(*) FROM requests)').fetchone()
    print('Bar',bar_id,'| base:',multibar.path(),'| clientes: %d | movimientos: %d | créditos: %d | solicitudes: %d'%tuple(counts),flush=True)
 for _bar in multibar.all_bars(): init_bar(_bar['id'])
-cuentas.setup()
+cuentas.setup(); productos.start()
 def daily_backup():
  while True:
   try:
@@ -846,6 +846,7 @@ class Handler(BaseHTTPRequestHandler):
    if action=='onboard': return self.send(200,owners.onboard(d,init_bar))
    if action=='plan_save': return self.send(200,billing.save_plan(d))
    if action=='settings_save': return self.send(200,billing.save_settings(d))
+   if action=='catalog_source': return self.send(200,productos.source(d))
    if action=='catalog_save': return self.send(200,productos.save(d))
    if action=='lead_status': return self.send(200,sitio.lead_status(d))
    if action=='pay_reconcile':
@@ -1054,6 +1055,7 @@ class Handler(BaseHTTPRequestHandler):
    except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
   if p.startswith('/api/pos/'):
    with db() as c: result=pos.post(self,c,p,d,(lambda secret:multibar.check_main('admin',secret)) if multibar.current_id()==1 else None)
+   if result[0]==200 and p in ('/api/pos/product','/api/pos/category','/api/pos/category_move','/api/pos/category_remove'): productos.changed(multibar.current_id())   # el catálogo aprende después, aparte de la operación del bar
    if p=='/api/pos/login' and result[0]==403:
     with lock: attempts.setdefault(self.ip(),[]).append(time.time())
     multibar.security_event('ingreso fallido de empleado','bar %d'%multibar.current_id(),self.ip())

@@ -528,10 +528,15 @@ def read(c,user,what,q):
   need(user,'productos','inventario','ventas','cobrar','mesas','pedidos'); code=barcode(q.get('code')); p=by_code(c,code)
   if p and not (finance or 'productos' in user['perms']): p={k:v for k,v in dict(p).items() if k!='cost'}
   found=None if p else productos.find(code)   # si el bar no lo tiene, se busca en el catálogo central
-  return {'code':code,'product':dict(p) if p else None,**({'catalog':found} if found else {})}
+  productos.scanned(multibar.current_id(),code,bool(p and p['active']))
+  ref=productos.references(code,multibar.current_id()).get(code) if not p and 'productos' in user['perms'] else None
+  return {'code':code,'product':dict(p) if p else None,**({'catalog':found} if found else {}),**({'reference':ref} if ref else {})}
+ if what=='reference':
+  need(user,'productos'); code=barcode(q.get('code')); return {'reference':productos.references(code,multibar.current_id()).get(code)}
  if what=='catalog':
   need(user,'productos','inventario','ventas','cobrar','mesas','pedidos'); mine={r['code']:r['id'] for r in c.execute("SELECT id,code FROM pos_products WHERE code!=''")}
-  return {'items':[{**p,'mine':p['code'] in mine} for p in productos.listing()]}
+  items=productos.listing(); known={p['code'] for p in items}
+  return {'items':[{**p,'mine':p['code'] in mine} for p in items],'learned':[{**p,'mine':p['code'] in mine} for p in sorted(productos.learned().values(),key=lambda p:p['full'].lower()) if p['code'] not in known],'references':productos.references(but=multibar.current_id()) if 'productos' in user['perms'] else {}}
  if what=='music':   # la misma fila que ven los clientes y el administrador; solo para mirar
   return {'autodj':music.on(c,'autodj'),'auto':music.radio.info(c),'paused':setting(c,'paused')=='1','queue':[{k:x[k] for k in ('id','title','artist','thumb','mesa','kind','name','asked_by','status','position','genre')} for x in music.fila(c)]}
  if what=='accounts':

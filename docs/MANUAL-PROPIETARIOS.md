@@ -109,6 +109,10 @@ Con el POS o el panel abierto, cada pedido nuevo suena y se queda en pantalla ha
 ## Catálogo NEBULA
 En el punto de venta, **Productos** termina con el **CATÁLOGO NEBULA**: productos con su código de barras listos para agregar. También aparecen solos al escanear uno que tu bar todavía no tiene.
 
+El catálogo **aprende solo**: cada código de fábrica que un bar escanea y registra queda disponible para los demás, sin hacer nada extra. Al agregar un producto verás el **precio de referencia** (el último, con su fecha). Cuando hay al menos 3 bares con precio reciente, también el promedio y el rango. Puedes tocar **Usar** o escribir el tuyo: NEBULA nunca cambia el precio de tu bar. Si no hay precios reales de los últimos 90 días, no se sugiere nada.
+
+Los demás bares ven el nombre, la categoría y el precio de venta como referencia, **sin saber de qué bar son**. Nunca ven tus ventas, existencias, costos ni clientes. Los códigos internos que crea tu bar no se comparten.
+
 - Escribe tu precio y cuántas unidades tienes, y toca **Agregar**. El precio y las existencias son solo de tu bar.
 - Desde ese momento, cada lectura lo suma a la venta, o al inventario si estás en **Productos** o **Inventario**.
 - Si dice **Pendiente de verificación**, mira el empaque antes de marcar la casilla. Varias cervezas tienen un código para el six pack y otro para la unidad: si es el six pack, escríbelo en el nombre y pon ese precio.
