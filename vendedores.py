@@ -138,9 +138,9 @@ def mine(c,me,pid):
 def post(action,d,token,ip):
  """Devuelve (datos, token nuevo | '' para cerrar | None)."""
  if action=='login':
-  who=str(d.get('username') or '').strip().lower()[:40]; password=str(d.get('password') or '')[:100]; keys=('vend-ip:'+ip,'vend:'+who)
+  who=str(d.get('username') or '').strip().lower()[:80]; password=str(d.get('password') or '')[:100]; keys=('vend-ip:'+ip,'vend:'+who)
   if owners.hit(keys[0],15,900) or owners.hit(keys[1],8,900): multibar.security_event('demasiados intentos de vendedor','',ip); raise Stop('Demasiados intentos. Espera quince minutos.',429)
-  with multibar.platform() as c: r=one(c,'SELECT * FROM sellers WHERE username=?',who)
+  with multibar.platform() as c: r=one(c,"SELECT * FROM sellers WHERE username=? OR (email!='' AND lower(email)=?) ORDER BY username=? DESC,id LIMIT 1",who,who,who)
   if not owners.matches(password,r['password'] if r else owners.DUMMY) or not r:
    multibar.security_event('ingreso fallido de vendedor','cuenta existente' if r else 'cuenta inexistente',ip); raise Stop('Usuario o contraseña incorrectos.',403)
   if r['status']!='activo': raise Stop('Tu cuenta no está activa. Comunícate con NEBULA CLUB.',403)
@@ -211,7 +211,7 @@ BOSS='Superadministrador'
 def panel():
  refresh()
  with multibar.platform() as c:
-  team=rows(c,'SELECT id,name,username,phone,city,status,must_change,created,last_login FROM sellers ORDER BY status,name')
+  team=rows(c,'SELECT id,name,username,email,phone,city,status,must_change,created,last_login FROM sellers ORDER BY status,name')
   for s in team: s['totals']=totals(c,s['id'])
   return {'sellers':{'team':named(team,SELLER),'totals':totals(c),'active':sum(s['status']=='activo' for s in team),'free':FREE,'tiers':tiers(c),
    'affiliations':named(rows(c,AFF+' ORDER BY a.id DESC LIMIT 500'),AFFILIATION),'prospects':named(rows(c,'SELECT p.id,p.seller,p.bar,p.owner,p.phone,p.email,p.city,p.address,p.status,p.created,s.name AS seller_name FROM seller_prospects p JOIN sellers s ON s.id=p.seller ORDER BY p.id DESC LIMIT 1000'),PROSPECT),
@@ -225,14 +225,19 @@ def manage(action,d):
  if action=='seller_tiers': return save_tiers(d)
  now=int(time.time())
  if action in ('seller_create','seller_update'):
-  v=(text(d.get('name'),'el nombre completo',3,60),str(d.get('username') or '').strip().lower(),phone_of(d.get('phone'),False),clean(d.get('city'),40))
+  import cuentas
+  sid=ident(d.get('seller')) if action=='seller_update' else -1
+  with multibar.platform() as c: old=one(c,'SELECT username,email FROM sellers WHERE id=?',sid)
+  mail=owners.email_of(d.get('email',old['email'] if old else '')) if old and not old['email'] else cuentas.required(d.get('email',old['email'] if old else '')); cuentas.check_free(mail,'vendedor',0,sid)
+  with multibar.platform() as c: login=str(d.get('username') or '').strip().lower() or (old['username'] if old else cuentas.username_for('vendedor',mail,0,c))
+  v=(text(d.get('name'),'el nombre completo',3,60),login,phone_of(d.get('phone'),False),clean(d.get('city'),40))
   if not re.fullmatch(r'[a-z0-9._-]{3,30}',v[1]) or v[1]==multibar.super_user(): raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios ni tildes.')
  hashed=multibar.hash_password(new_password(d.get('password'),v[1])) if action=='seller_create' else ''
  with multibar.platform() as c:
   c.execute('BEGIN IMMEDIATE')
   if action=='seller_create':
    if one(c,'SELECT 1 FROM sellers WHERE username=?',v[1]): raise Stop('Ese usuario ya existe.',409)
-   i=c.execute('INSERT INTO sellers(name,username,phone,city,password,created) VALUES(?,?,?,?,?,?)',(*v,hashed,now)).lastrowid; log(c,i,BOSS,'Creó la cuenta',v[1]); return {'ok':True,'id':i}
+   i=c.execute('INSERT INTO sellers(name,username,phone,city,password,created,email) VALUES(?,?,?,?,?,?,?)',(*v,hashed,now,mail)).lastrowid; log(c,i,BOSS,'Creó la cuenta',v[1]); return {'ok':True,'id':i}
   if action in ('seller_approve','seller_reject'):
    a=one(c,'SELECT a.*,p.bar FROM seller_affiliations a JOIN seller_prospects p ON p.id=a.prospect WHERE a.id=?',ident(d.get('affiliation')))
    if not a: raise Stop('Afiliación no encontrada.',404)
@@ -249,7 +254,7 @@ def manage(action,d):
   if not s: raise Stop('Vendedor no encontrado.',404)
   if action=='seller_update':
    if one(c,'SELECT 1 FROM sellers WHERE username=? AND id!=?',v[1],s['id']): raise Stop('Ese usuario ya existe.',409)
-   c.execute('UPDATE sellers SET name=?,username=?,phone=?,city=? WHERE id=?',(*v,s['id'])); log(c,s['id'],BOSS,'Editó la cuenta',v[1]); return {'ok':True}
+   c.execute('UPDATE sellers SET name=?,username=?,phone=?,city=?,email=? WHERE id=?',(*v,mail,s['id'])); log(c,s['id'],BOSS,'Editó la cuenta',v[1]); return {'ok':True}
   if action=='seller_status':
    if d.get('status') not in SELLER: raise Stop('Estado no válido.')
    c.execute('UPDATE sellers SET status=? WHERE id=?',(d['status'],s['id'])); c.execute('DELETE FROM seller_sessions WHERE seller=?',(s['id'],)); log(c,s['id'],BOSS,'Cambió el estado',SELLER[d['status']]); return {'ok':True}

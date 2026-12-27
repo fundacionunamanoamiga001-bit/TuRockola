@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -252,6 +252,7 @@ def init_bar(bar_id):
    counts=c.execute('SELECT (SELECT COUNT(*) FROM customers),(SELECT COUNT(*) FROM credits),(SELECT COALESCE(SUM(delta),0) FROM credits),(SELECT COUNT(*) FROM requests)').fetchone()
    print('Bar',bar_id,'| base:',multibar.path(),'| clientes: %d | movimientos: %d | créditos: %d | solicitudes: %d'%tuple(counts),flush=True)
 for _bar in multibar.all_bars(): init_bar(_bar['id'])
+cuentas.setup()
 def daily_backup():
  while True:
   try:
@@ -422,6 +423,7 @@ class Handler(BaseHTTPRequestHandler):
   """Decide a qué bar pertenece la solicitud antes de tocar cualquier dato."""
   u=urllib.parse.urlparse(self.path); p=u.path; multibar.enter(1); self.raw_page=False
   if p in ('/super','/super/manual','/super/comprobante') or p.startswith('/api/super/'): return self.super_area(method,p)
+  if p in ('/entrar','/entrar/') or p.startswith('/api/entrar'): return self.login_area(method,p)
   if p=='/favicon.ico': self.path=p='/nebula/favicon.svg'
   if p=='/salud': return self.send(200,{'ok':True}) if method=='GET' else self.send(405,{'error':'Solo GET'})
   if p=='/api/pagos/wompi': return self.wompi(method)
@@ -464,6 +466,32 @@ class Handler(BaseHTTPRequestHandler):
    if n>most or n<0: return None
    d=json.loads(self.rfile.read(n)); return d if isinstance(d,dict) else None
   except Exception: return None
+ def login_area(self,method,p):
+  """Entrada única: correo y contraseña de cualquier cuenta. Cada una llega a su propio panel, con su propia sesión."""
+  self.raw_page=True
+  if method=='GET': return self.send(200,(ROOT/'entrar.html').read_bytes(),'text/html; charset=utf-8') if not p.startswith('/api/') else self.send(404,{'error':'No encontrado'})
+  if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
+  d=self.body_json(4000)
+  if d is None: return self.send(400,{'error':'Solicitud inválida'})
+  try:
+   if p=='/api/entrar/recuperar':
+    if not multibar.configured(PASSWORD): raise multibar.Stop('Falta configurar SUPERADMIN_PASSWORD en Railway.',503)
+    return self.send(200,cuentas.recover_super(d,self.ip()))
+   if p!='/api/entrar': return self.send(404,{'error':'No encontrado'})
+   a=cuentas.login(d,self.ip())
+   if 'change' in a: return self.send(200,a)
+   if a['kind']=='super' and not multibar.configured(PASSWORD): raise multibar.Stop('Falta configurar SUPERADMIN_PASSWORD en Railway.',503)
+   name,token,seconds,url=cuentas.open_session(a)
+  except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+  tail='; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d'+('; Secure' if SECURE else '')
+  with multibar.use(a['bar_id'] or 1):
+   if a['kind']=='empleado': return self.send(200,{'ok':True,'url':url},cookie=self.only_employee('pos=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d'%(token,seconds)))
+   cookies=[(multibar.cookie_name(name) if name=='session' else name)+'='+token+tail%seconds]
+   if name=='propietario' and self.cookie('session'):   # manda la cuenta del propietario, no una sesión de administrador anterior
+    with db() as c: c.execute('DELETE FROM sessions WHERE token=?',(digest(self.cookie('session')),))
+    cookies.append(multibar.cookie_name('session')+'='+tail%0)
+  if a['kind']=='super': multibar.security_event('ingreso al control central','',self.ip())
+  return self.send(200,{'ok':True,'url':url},cookie=cookies)
  def wompi(self,method):
   """Notificaciones de Wompi. No usa sesión: vale por su firma y por la consulta directa a Wompi."""
   if method!='POST': return self.send(405,{'error':'Solo POST'})
@@ -685,6 +713,7 @@ class Handler(BaseHTTPRequestHandler):
    if not ok: return self.send(401,{'error':'Solo el superadministrador.','configured':multibar.configured(PASSWORD)})
    if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),**vendedores.panel(),'leads':sitio.leads(),'security':multibar.security_items(),'public_host':sitio.HOST})
    if p=='/api/super/catalog': return self.send(200,productos.panel())
+   if p=='/api/super/usuarios': return self.send(200,cuentas.listing())
    args=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
    if p=='/api/super/perfil':
     with multibar.platform() as c: return self.send(200,perfiles.with_logo(perfiles.view(c,'super',0),1))
@@ -722,10 +751,10 @@ class Handler(BaseHTTPRequestHandler):
    with lock:
     a=[t for t in attempts.get(key,[]) if now-t<900]; attempts[key]=a
     if len(a)>=5: return self.send(429,{'error':'Espera quince minutos.'})
-    good=multibar.check_main('super',str(d.get('password',''))[:100])&hmac.compare_digest(str(d.get('username','')).strip().lower().encode(),multibar.super_user().encode())
+    good=multibar.check_main('super',str(d.get('password',''))[:100])&multibar.is_main('super',d.get('username'))
     if not good: a.append(now); multibar.security_event('ingreso fallido al control central','',self.ip()); return self.send(403,{'error':'Usuario o contraseña incorrectos.'})
     attempts.pop(key,None)
-   multibar.security_event('ingreso al control central','',self.ip())
+   multibar.security_event('ingreso al control central','',self.ip()); cuentas.seen('super',0,0)
    token=secrets.token_urlsafe(32)
    with multibar.platform() as c:
     c.execute('DELETE FROM super_sessions WHERE expires<?',(int(now),)); c.execute('INSERT INTO super_sessions VALUES(?,?)',(multibar.digest(token),int(now)+14400))
@@ -769,6 +798,10 @@ class Handler(BaseHTTPRequestHandler):
     return self.send(200,{'ok':True})
    if action=='perfil_de': return self.send(200,self.super_profile(d.get('tipo'),d.get('id'),d))
    if action in ('owner_password','owner_temp','owner_invite','admin_reset'): self.prove_super(d)
+   if action.startswith('usuario_'):
+    if action in ('usuario_clave','usuario_eliminar','usuario_mover','usuario_codigo'): self.prove_super(d)
+    if action=='usuario_eliminar' and d.get('confirm') is not True: raise multibar.Stop('Confirma que quieres eliminar la cuenta.')
+    return self.send(200,cuentas.manage(action,d,self.ip()))
    if action.startswith('owner_'): return self.send(200,owners.manage(action,d,self.ip()))
    if action.startswith('seller_'): return self.send(200,vendedores.manage(action,d))
    if action=='onboard': return self.send(200,owners.onboard(d,init_bar))
@@ -832,7 +865,7 @@ class Handler(BaseHTTPRequestHandler):
   if p=='/api/tv/state': return self.send(200,tv_state())
   if p=='/api/tv/alive': sound_mark('tv'); return self.send(200,{'ok':True})
   if p=='/api/tv/events': return self.tv_events()
-  if p in ('/','/cliente','/admin','/player'):
+  if p in ('/','/cliente','/pedir','/admin','/player'):
    return self.send(200,page(p),'text/html; charset=utf-8')
   if p=='/api/state':
    admin=self.auth()
@@ -1101,15 +1134,17 @@ class Handler(BaseHTTPRequestHandler):
     username=str(d.get('username','')).strip(); password=str(d.get('password',''))[:100]
     # La clave de Railway solo abre el primer bar; los demás entran con su usuario.
     # La cuenta principal también puede tener usuario, si su dueño se lo puso en EDITAR PERFIL.
-    first=multibar.current_id()==1; main=first and (not username or username.lower()==multibar.main_account('admin')['username'])
-    good=main and multibar.check_main('admin',password) or bool(username) and multibar.check_admin(username,password)
+    first=multibar.current_id()==1; main=first and (not username or multibar.is_main('admin',username))
+    boss=main and multibar.check_main('admin',password); account=0 if boss else multibar.find_admin(username,password); good=boss or account
     if not good:
      a.append(now); multibar.security_event('ingreso fallido de administrador','bar %d'%multibar.current_id(),self.ip()); return self.send(403,{'error':'Usuario o contraseña incorrectos' if username else 'Contraseña incorrecta'})
     attempts.pop(ip,None)
-   token=secrets.token_urlsafe(32)
+   who=('admin' if boss else 'administrador',multibar.current_id(),account)
+   if cuentas.must(*who): return self.send(403,{'error':'Debes crear tu propia contraseña: entra con tu correo.'})
+   cuentas.seen(*who); token=secrets.token_urlsafe(32)
    with db() as c:
     c.execute('DELETE FROM sessions WHERE expires<?',(int(now),)); c.execute('INSERT INTO sessions VALUES(?,?)',(digest(token),int(now)+43200))
-    c.execute('DELETE FROM session_who WHERE token NOT IN (SELECT token FROM sessions)'); c.execute('INSERT OR REPLACE INTO session_who VALUES(?,?)',(digest(token),0 if main and multibar.check_main('admin',password) else multibar.admin_id(username)))
+    c.execute('DELETE FROM session_who WHERE token NOT IN (SELECT token FROM sessions)'); c.execute('INSERT OR REPLACE INTO session_who VALUES(?,?)',(digest(token),account))
    return self.send(200,{'ok':True},cookie='session='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200'+('; Secure' if SECURE else ''))
   if p=='/api/request':
    video=str(d.get('video',''))

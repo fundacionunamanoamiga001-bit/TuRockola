@@ -268,14 +268,16 @@ def listing():
  return out
 def history(owner_id):
  with multibar.platform() as c: return [dict(r) for r in c.execute('SELECT l.action,l.detail,l.created,b.name AS bar FROM owner_log l LEFT JOIN bars b ON b.id=l.bar_id WHERE l.owner_id=? ORDER BY l.id DESC LIMIT 100',(owner_id,))]
-def data_of(d):
+def data_of(d,old=None):
  bar=multibar.get(d['bar']) if type(d.get('bar')) is int else None
  if not bar: raise Stop('Elige el establecimiento.',404)
- name=multibar.clean(d.get('name'),50); user=login_of(d.get('username'))
+ name=multibar.clean(d.get('name'),50); user=login_of(d.get('username')) or (old['username'] if old else username_for(login_of(d.get('email')).split('@')[0]))
  if len(name)<3: raise Stop('Escribe el nombre del propietario.')
  if not re.fullmatch(r'[a-z0-9._-]{3,30}',user) or user==multibar.super_user(): raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios, y no puede ser el del superadministrador.')
  if not isinstance(d.get('perms'),list): raise Stop('Elige los permisos.')
- return bar,{'bar_id':bar['id'],'name':name,'username':user,'email':email_of(d.get('email')),'perms':','.join(p for p in PERMS if p in d['perms'])}
+ import cuentas
+ mail=email_of(d.get('email')) if old and not old['email'] else cuentas.required(d.get('email')); cuentas.check_free(mail,'propietario',old['bar_id'] if old else 0,old['id'] if old else -1)
+ return bar,{'bar_id':bar['id'],'name':name,'username':user,'email':mail,'perms':','.join(p for p in PERMS if p in d['perms'])}
 def onboard(d,init_bar):
  """Alta completa de un establecimiento: bar, plan, propietario e invitación. Todo se valida antes de crear."""
  name=multibar.clean(d.get('owner_name'),50); mail=email_of(d.get('owner_email')); user=login_of(d.get('owner_username')); info=multibar.fields(d)
@@ -285,6 +287,8 @@ def onboard(d,init_bar):
  with multibar.platform() as c:
   billing.plan_row(c,d.get('plan'))
   if c.execute("SELECT 1 FROM owners WHERE (username=? AND ?!='') OR (email=? AND ?!='')",(user,user,mail,mail)).fetchone(): raise Stop('Ese usuario o correo ya está en uso por otro propietario.',409)
+ import cuentas
+ cuentas.check_free(mail)
  slug=multibar.create_bar(d,init_bar,admin=False); bar=multibar.get(slug); user=user or username_for(slug)
  billing.assign(bar['id'],d['plan'],d.get('cycle','mensual'),d.get('trial') is not False)
  with multibar.platform() as c:
@@ -305,7 +309,7 @@ def manage(name,d,ip=''):
   with multibar.platform() as c: r=c.execute('SELECT * FROM owners WHERE id=?',(d.get('owner') if type(d.get('owner')) is int else 0,)).fetchone()
   if not r: raise Stop('Propietario no encontrado.',404)
   if name=='owner_update':
-   bar,data=data_of(d); data['email_verified']=r['email_verified'] if data['email']==r['email'] else 0
+   bar,data=data_of(d,r); data['email_verified']=r['email_verified'] if data['email']==r['email'] else 0
    with multibar.platform() as c:
     c.execute('UPDATE owners SET %s WHERE id=?'%','.join(k+'=?' for k in data),list(data.values())+[r['id']])
     if data['email']!=r['email']: c.execute('DELETE FROM owner_tokens WHERE owner_id=?',(r['id'],))

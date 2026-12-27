@@ -476,18 +476,20 @@ def right(c,u,password):
 DUMMY='00'*16+':'+'0'*64
 def enter(c,d):
  """Empleado de ESTE bar con ese usuario y contraseña. Solo usuario vacío acepta las claves antiguas."""
- name=str(d.get('username') or '').strip().lower()[:30]; password=str(d.get('password') or '')[:100]
+ name=str(d.get('username') or '').strip().lower()[:80]; password=str(d.get('password') or '')[:100]
  key=(multibar.current_id(),'ingreso',name); now=time.time(); recent=[t for t in denied.get(key,[]) if now-t<900]; denied[key]=recent
  if name and len(recent)>=8: raise Stop('Demasiados intentos con este usuario. Espera quince minutos.',429)
  if name:
-  u=one(c,'SELECT * FROM pos_users WHERE username=?',name)
-  good=right(c,u,password) if u else matches(password,DUMMY) and False
+  found=rows(c,"SELECT * FROM pos_users WHERE username=? OR (email!='' AND lower(email)=?) ORDER BY username=? DESC,active DESC,id LIMIT 5",name,name,name)
+  hit=next((x for x in found if right(c,x,password)),None); good=bool(hit) or not found and matches(password,DUMMY) and False; u=hit or (found[0] if found else None)
  else:
   u=one(c,"SELECT * FROM pos_users WHERE pin=? AND password=''",pin_hash(c,password)); good=bool(u)
  if not good:
   recent.append(now); c.rollback(); log(c,{'name':'Sistema'},'Ingreso fallido de empleado',name if u else ''); c.commit()
   raise Stop('Usuario o contraseña incorrectos.',403)
  if not u['active']: raise Stop('Tu cuenta está desactivada. Habla con el propietario del bar.',403)
+ import cuentas
+ if cuentas.must('empleado',multibar.current_id(),u['id']): raise Stop('Debes crear tu propia contraseña: entra con tu correo.',403)
  denied.pop(key,None); return u
 def current(h,c):
  if h.auth():
@@ -545,7 +547,7 @@ def read(c,user,what,q):
   for o in servicio.priced(c,data):
    o.pop('phone',None); o.pop('device',None)
    if o['delivery']: o['state']=servicio.state_of(o); o['sale']=(one(c,"SELECT s.id FROM pos_items i JOIN pos_sales s ON s.id=i.sale WHERE i.order_id=? AND i.qty>0 AND s.status='open'",o['id']) or {'id':0})['id']
-  return {'items':data,'delivery':setting(c,'domicilios')=='1'}
+  return {'items':data,'delivery':setting(c,'domicilios')=='1',**servicio.link()}
  if what=='inventory':
   need(user,'inventario')
   only=int(q['product']) if q.get('product','').isdigit() else 0
@@ -869,11 +871,20 @@ def write(c,user,action,d,admin_password):
    log(c,user,'Desactivó empleado' if u['active'] else 'Activó empleado',u['name']); return ok
   if u and d.get('reset'):
    secret=new_password(d,u['username']); c.execute('UPDATE pos_users SET password=?,pin=? WHERE id=?',(multibar.hash_password(secret),'-'+secrets.token_hex(16),u['id'])); c.execute('DELETE FROM pos_sessions WHERE user=?',(u['id'],))
-   log(c,user,'Restableció contraseña',u['name']); return ok
+   import cuentas
+   if d.get('force') is True and not u['email']: raise Stop('Primero escribe su correo en EDITAR PERFIL: con él crea su contraseña.')
+   cuentas.mark('empleado',multibar.current_id(),u['id'],d.get('force') is True); log(c,user,'Restableció contraseña',u['name']); return ok
   name=words(d.get('name'),40); role=d.get('role'); perms=d.get('perms'); login=str(d.get('username') or '').strip().lower()
   if len(name)<2 or role not in ROLES: raise Stop('Escribe el nombre y elige el rol.')
   if not isinstance(perms,list): perms=ROLES[role]
   perms=[p for p in PERMS if p in perms]
+  import cuentas
+  try:
+   mail=perfiles.owners.email_of(d.get('email',u['email'] if u else ''))
+   if not mail and not (u and not u['email']): cuentas.required(mail)
+   if not u or mail!=u['email']: cuentas.check_free(mail,'empleado',multibar.current_id(),u['id'] if u else -1)
+   login=login or (u['username'] if u else '') or cuentas.username_for('empleado',mail or name,0,c)
+  except multibar.Stop as e: raise Stop(str(e),e.status)
   if not re.fullmatch(r'[a-z0-9._-]{3,30}',login): raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios ni tildes.')
   me=u['id'] if u else 0
   if one(c,'SELECT 1 FROM pos_users WHERE username=? AND id!=?',login,me): raise Stop('Ese usuario ya existe en este bar.',409)
@@ -890,7 +901,7 @@ def write(c,user,action,d,admin_password):
    if admin_password and admin_password(secret): raise Stop('Elige una contraseña distinta.',409)
    c.execute('INSERT INTO pos_users(name,username,role,perms,pin,password,created) VALUES(?,?,?,?,?,?,?)',(name,login,role,json.dumps(perms),'-'+secrets.token_hex(16),multibar.hash_password(secret),now))
    me=one(c,'SELECT id FROM pos_users WHERE username=?',login)['id']
-   log(c,user,'Creó empleado','%s · %s · %s'%(name,role,', '.join(perms)))
+   cuentas.mark('empleado',multibar.current_id(),me,d.get('force') is True); log(c,user,'Creó empleado','%s · %s · %s'%(name,role,', '.join(perms)))
   if extra: c.execute('UPDATE pos_users SET %s WHERE id=?'%','.join(k+'=?' for k in extra),list(extra.values())+[me])
   perfiles.set_photo(c,'empleado',me,image)
   return ok

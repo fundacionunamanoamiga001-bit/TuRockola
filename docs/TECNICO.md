@@ -22,6 +22,7 @@ Se usa **una base de datos por establecimiento**, no una base compartida con col
 | `sitio.py`, `comercial.html`, `nebula/` | Página comercial, política de datos, manuales y solicitudes |
 | `qr.py` | Código QR en SVG |
 | `perfiles.py` | Perfiles de todas las cuentas y datos del bar. La cuenta sale de la sesión (`profile_of` en `app.py`) y solo se leen los campos de `FIELDS`. Fotos en `profile_photos`; cuentas principales en `main_accounts` (la variable de Railway manda si cambia); `session_who` dice de quién es cada sesión de administrador. La ventana es `nebula/perfil.js` |
+| `cuentas.py`, `entrar.html`, `nebula/entrar.js` | Entrada única y gestión de usuarios. La tabla `usuarios` de `plataforma.db` dice de quién es cada correo; las cuentas siguen en sus tablas. Al crearla se copia todo en `backups/usuarios-FECHA`. |
 | `servicio.py` | Fiados (cuentas abiertas de `pos_sales` con `fiado`), domicilios (`orders.delivery`), alertas (`orders.seen`), agotados (`pos_products.soldout`) y más vendidos. |
 | `nebula/alertas.js` | Barra de pedidos nuevos del POS y del panel; consulta cada 4 segundos. |
 | `productos.py` | Catálogo central de productos (`catalog_products` y `catalog_checks` en `plataforma.db`). La carga inicial es repetible: `INSERT OR IGNORE`, no pisa cambios. Agregar un código pendiente a un bar exige `validated: true` |

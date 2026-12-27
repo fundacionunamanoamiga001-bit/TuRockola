@@ -97,6 +97,9 @@ En **POS → FIADOS** creas al cliente y ves cuánto debe. **FIAR PRODUCTOS** de
 ## Domicilios
 Vienen apagados. Actívalos en **POS → PEDIDOS → RECIBIR DOMICILIOS** o en **Configuración** del panel. El cliente marca «No estoy en el bar», pide de la carta y escribe su dirección. Estados: recibido, en preparación, en camino, entregado o cancelado; el cliente los sigue en **Mi cuenta → Mis domicilios**. Se cobra con **Ver cuenta y cobrar**.
 
+## Link para pedir
+En **POS → PEDIDOS** está el link de tu bar: cópialo, envíalo por WhatsApp o muestra su código QR. El cliente pone celular y nombre, y llega directo a la carta. Para que pida desde su casa, activa los domicilios.
+
 ## Alertas de pedidos
 Con el POS o el panel abierto, cada pedido nuevo suena y se queda en pantalla hasta que alguien toca **Aceptar**, **Atendido** o **Ya lo vi**. Toca la pantalla una vez al entrar para permitir el sonido. No suena con el celular bloqueado ni con la página cerrada, pero el pedido no se pierde: aparece al volver. El equipo que pone la música muestra la alerta sin sonido; el botón del parlante lo cambia.
 

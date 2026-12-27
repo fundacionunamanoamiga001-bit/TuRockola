@@ -89,9 +89,10 @@ def view(c,kind,ref,own=True):
  r=row(c,kind,ref); notes=[]
  if kind=='empleado':
   r['full_name']=r['full_name'] or r['name']
+  if own: notes.append('Puedes entrar con tu usuario o con tu correo.')
   if own: notes.append('En las ventas firmas como «%s». Ese nombre, tu rol y tus permisos los cambia el administrador.'%r['name'])
- if own and kind=='super': notes.append('Si olvidas la contraseña, cambia SUPERADMIN_PASSWORD en Railway: la de Railway vuelve a mandar.')
- if own and kind=='admin': notes.append('Puedes entrar solo con la contraseña, como siempre, o también con tu usuario. Si la olvidas, cambia ADMIN_PASSWORD en Railway.')
+ if own and kind=='super': notes.append('Puedes entrar con tu usuario o con tu correo. Si olvidas la contraseña, cambia SUPERADMIN_PASSWORD en Railway: la de Railway vuelve a mandar.')
+ if own and kind=='admin': notes.append('Puedes entrar solo con la contraseña, como siempre, o también con tu usuario o tu correo. Si la olvidas, cambia ADMIN_PASSWORD en Railway.')
  if own and kind=='cliente': notes.append('Tu usuario es tu número de celular. '+('Tu cuenta pide contraseña al entrar.' if r['clave'] else 'Si pones una contraseña, nadie más podrá entrar con tu número.')+(' Al cambiar el número conservas tus créditos e historial.'))
  if own and kind=='propietario': notes.append('Si cambias el correo tendrás que confirmarlo de nuevo.')
  locked=bool(r['clave']) if kind=='cliente' else True
@@ -100,7 +101,7 @@ def view(c,kind,ref,own=True):
 def guarded(kind,r):
  """Datos con los que se entra o se recupera la cuenta: cambiarlos exige la contraseña actual."""
  if kind=='cliente': return ['phone','email'] if r['clave'] else []
- return ['username','email'] if kind=='propietario' else ['username']
+ return ['username','email']
 
 # ---------- guardar ----------
 def right(c,kind,r,password):
@@ -123,6 +124,10 @@ def save(c,kind,ref,d,own=True,number=None):
   data['phone']=number(d['phone'])
   if not data['phone']: raise Stop('Escribe un número de celular válido, por ejemplo 300 123 4567.')
   if data['phone']==r['phone']: del data['phone']
+ if 'email' in data and kind!='cliente':
+  import cuentas
+  if not data['email']: raise Stop('El correo es tu usuario para entrar: no puede quedar vacío.')
+  cuentas.check_free(data['email'],kind,{'super':0,'vendedor':0,'admin':1,'empleado':multibar.current_id()}.get(kind,r.get('bar_id')),0 if kind in ('super','admin') else ref)
  if own and (secret and (kind!='cliente' or r['clave']) or any(k in data for k in guarded(kind,r))):
   key='perfil:%s:%s:%s'%(multibar.current_id() if kind in ('empleado','cliente') else 0,kind,ref)
   if owners.hit(key,8,900): raise Stop('Demasiados intentos. Espera quince minutos.',429)

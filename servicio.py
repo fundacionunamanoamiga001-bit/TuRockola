@@ -72,6 +72,13 @@ def live(c,phone):
  return {'id':o['id'],'state':state_of(o)} if o else None
 
 # ---------- pedidos y alertas ----------
+def link():
+ """Enlace propio del bar que abre la carta: para compartir por WhatsApp, redes o en un código QR."""
+ import owners, qr
+ bar=multibar.get(multibar.current_id())
+ if bar['status']!='active' or 'orders' in multibar.disabled(bar): return {}
+ url=owners.base_url()+('' if bar['id']==1 else '/bar/'+bar['slug'])+'/pedir'
+ return {'link':url,'qr':qr.svg(url),'bar':bar['name']}
 def priced(c,data):
  prices={r['name'].lower():r['price'] for r in c.execute('SELECT name,price FROM pos_products WHERE active=1')}
  for o in data:

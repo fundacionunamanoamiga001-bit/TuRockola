@@ -93,21 +93,24 @@ def logo():
 def hash_password(password,salt=None):
  salt=salt or secrets.token_bytes(16)
  return salt.hex()+':'+hashlib.pbkdf2_hmac('sha256',password.encode(),salt,200000).hex()
-def check_admin(username,password):
- """El bar sale de la dirección y la cuenta solo vale en el bar donde fue creada."""
- with platform() as c:
-  r=c.execute('SELECT password FROM bar_admins WHERE bar_id=? AND username=? AND active=1',(current_id(),username.strip().lower())).fetchone()
- stored=r['password'] if r else '00'*16+':'+'0'*64
- return hmac.compare_digest(hash_password(password,bytes.fromhex(stored.split(':')[0])),stored) and bool(r)
-
-def admin_id(username):
- with platform() as c: r=c.execute('SELECT id FROM bar_admins WHERE bar_id=? AND username=?',(current_id(),username.strip().lower())).fetchone()
- return r['id'] if r else 0
+def find_admin(username,password):
+ """Número de la cuenta que entra con ese usuario o correo. El bar sale de la dirección y la cuenta solo vale en el bar donde fue creada."""
+ who=str(username).strip().lower()
+ with platform() as c: found=c.execute("SELECT id,password FROM bar_admins WHERE bar_id=? AND active=1 AND (username=? OR (email!='' AND lower(email)=?)) ORDER BY username=? DESC,id LIMIT 5",(current_id(),who,who,who)).fetchall() if who else []
+ good=0
+ for r in found or [{'id':0,'password':'00'*16+':'+'0'*64}]:
+  if _same(password,r['password']) and r['id'] and not good: good=r['id']
+ return good
+def is_main(kind,who):
+ """¿Ese usuario o correo es el de la cuenta principal?"""
+ r=main_account(kind); who=str(who or '').strip().lower().encode()
+ return bool(who) and any(v and hmac.compare_digest(who,v.lower().encode()) for v in (r['username'],r['email']))
 
 # ---------- superadministrador ----------
 SUPER_USER=os.environ.get('SUPERADMIN_USER','superadmin').strip().lower()
 SUPER_PASSWORD=os.environ.get('SUPERADMIN_PASSWORD','')
 ADMIN_PASSWORD=os.environ.get('ADMIN_PASSWORD','')
+SUPER_EMAIL=os.environ.get('SUPERADMIN_EMAIL','').strip().lower()   # opcional: correo del súper administrador mientras no guarde otro
 # Las dos cuentas principales nacen en las variables de Railway. Si su dueño cambia el usuario o la contraseña desde EDITAR PERFIL, manda lo guardado (solo su huella);
 # y si después se cambia la variable en Railway, vuelve a mandar Railway: así nunca se pierde el acceso.
 _env={}
@@ -119,7 +122,7 @@ def main_account(kind):
  if out['env']:
   if out['env'] not in _env: _env[out['env']]=_same(_env_secret(kind),out['env'])
   if not _env[out['env']]: out['password']=out['env']=''; out['username']=''
- if kind=='super': out['username']=out['username'] or SUPER_USER
+ if kind=='super': out['username']=out['username'] or SUPER_USER; out['email']=out['email'] or SUPER_EMAIL
  out['name']=out['name'] or ('Súper administrador' if kind=='super' else 'Administrador'); return out
 def super_user(): return main_account('super')['username']
 def check_main(kind,password):
@@ -167,25 +170,27 @@ def fields(d,old=None):
   if len(data)>300000 or not (data[:4]==b'\x89PNG' or data[:3]==b'\xff\xd8\xff'): raise Stop('El logo debe ser una imagen JPG o PNG pequeña.')
   out['logo']=data
  return out
-def credentials(d):
- name=clean(d.get('admin_name'),50); user=str(d.get('username','')).strip().lower(); password=str(d.get('password',''))
+def credentials(d,bar_id=0):
+ import cuentas
+ name=clean(d.get('admin_name'),50); mail=cuentas.required(d.get('email')); cuentas.check_free(mail); password=str(d.get('password',''))
+ with platform() as c: user=str(d.get('username') or '').strip().lower() or cuentas.username_for('administrador',mail,bar_id,c)
  if len(name)<3: raise Stop('Escribe el nombre del administrador.')
  if not re.fullmatch(r'[a-z0-9._-]{3,30}',user) or user==super_user(): raise Stop('El usuario debe tener de 3 a 30 letras o números, sin espacios, y no puede ser el del superadministrador.')
  check_password(password)
- return name,user,password
+ return name,user,password,mail
 def check_password(p):
  if not 8<=len(p)<=100: raise Stop('La contraseña debe tener al menos 8 caracteres.')
 
 def create_bar(d,init_bar,admin=True):
  data=fields(d)
- if admin: name,user,password=credentials(d)
+ if admin: name,user,password,mail=credentials(d)
  slug=slugify(str(d.get('slug') or data['name']))
  if len(slug)<3: raise Stop('Elige un enlace de al menos 3 letras.')
  data.update(slug=slug,created=int(time.time()))
  with platform() as c:
   if c.execute('SELECT 1 FROM bars WHERE slug=?',(slug,)).fetchone(): raise Stop('Ya existe un bar con ese enlace.',409)
   bar=c.execute('INSERT INTO bars(%s) VALUES(%s)'%(','.join(data),','.join('?'*len(data))),list(data.values())).lastrowid
-  if admin: c.execute('INSERT INTO bar_admins(bar_id,name,username,password,created) VALUES(?,?,?,?,?)',(bar,name,user,hash_password(password),int(time.time())))
+  if admin: c.execute('INSERT INTO bar_admins(bar_id,name,username,password,created,email) VALUES(?,?,?,?,?,?)',(bar,name,user,hash_password(password),int(time.time()),mail))
   audit(c,bar,'Creó el bar',data['name'])
  try: init_bar(bar)
  except Exception:
@@ -213,7 +218,7 @@ def bar_stats(bar_id):
 def overview():
  bars=[]
  with platform() as c:
-  admins=[dict(r) for r in c.execute('SELECT id,bar_id,name,username,active FROM bar_admins ORDER BY id')]
+  admins=[dict(r) for r in c.execute('SELECT id,bar_id,name,username,email,active FROM bar_admins ORDER BY id')]
   log=[dict(r) for r in c.execute('SELECT a.action,a.detail,a.created,b.name AS bar FROM audit a LEFT JOIN bars b ON b.id=a.bar_id ORDER BY a.id DESC LIMIT 40')]
  for b in all_bars():
   b.pop('logo'); b['off']=switched_off(b); b['plan_off']=plan_off(b['id']); b['stats']=bar_stats(b['id']); b['admins']=[a for a in admins if a['bar_id']==b['id']]; bars.append(b)
@@ -244,10 +249,10 @@ def action(name,d,init_bar):
   off=[m for m in MODULES if m in d['off']]
   with platform() as c: c.execute('UPDATE bars SET off=? WHERE id=?',(','.join(off),bar['id'])); audit(c,bar['id'],'Cambió los módulos','apagados: '+(', '.join(off) or 'ninguno'))
  elif name=='admin_create':
-  who,user,password=credentials(d)
+  who,user,password,mail=credentials(d,bar['id'])
   with platform() as c:
    if c.execute('SELECT 1 FROM bar_admins WHERE bar_id=? AND username=?',(bar['id'],user)).fetchone(): raise Stop('Ese usuario ya existe en este bar.',409)
-   c.execute('INSERT INTO bar_admins(bar_id,name,username,password,created) VALUES(?,?,?,?,?)',(bar['id'],who,user,hash_password(password),int(time.time()))); audit(c,bar['id'],'Creó administrador',user)
+   c.execute('INSERT INTO bar_admins(bar_id,name,username,password,created,email) VALUES(?,?,?,?,?,?)',(bar['id'],who,user,hash_password(password),int(time.time()),mail)); audit(c,bar['id'],'Creó administrador',user)
  elif name in ('admin_reset','admin_toggle'):
   with platform() as c:
    a=c.execute('SELECT * FROM bar_admins WHERE id=? AND bar_id=?',(d.get('admin') if type(d.get('admin')) is int else 0,bar['id'])).fetchone()
