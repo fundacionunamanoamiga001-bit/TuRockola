@@ -48,9 +48,9 @@ def pick(c):
  if not on(c,'autodj'): return None
  # Primero el género elegido; si aún no hay canciones guardadas, la lista de siempre para no quedar en silencio.
  songs,genre=radio.songs(c)
- if not songs: songs=rows(c,'SELECT video,title,artist,thumb,seconds FROM auto_songs WHERE video NOT IN (SELECT video FROM blocked)')
+ if not songs: songs=rows(c,'SELECT video,title,artist,thumb,seconds FROM auto_songs WHERE video NOT IN (SELECT video FROM blocked) AND video NOT IN (SELECT video FROM no_disponible)')
  # Sin lista propia, repasa lo que ya pidieron los clientes.
- if not songs: songs=rows(c,"SELECT video,MAX(title) AS title,MAX(artist) AS artist,MAX(thumb) AS thumb,MAX(seconds) AS seconds FROM requests WHERE status='done' AND phone IS NOT NULL AND video NOT IN (SELECT video FROM blocked) GROUP BY video")
+ if not songs: songs=rows(c,"SELECT video,MAX(title) AS title,MAX(artist) AS artist,MAX(thumb) AS thumb,MAX(seconds) AS seconds FROM requests WHERE status='done' AND phone IS NOT NULL AND video NOT IN (SELECT video FROM blocked) AND video NOT IN (SELECT video FROM no_disponible) GROUP BY video")
  if not songs: return None
  recent=[r['video'] for r in c.execute("SELECT r.video FROM music_log l JOIN requests r ON r.id=l.request WHERE l.action='reproducida' ORDER BY l.id DESC LIMIT ?",(max(1,len(songs)//2),))]
  options=[s for s in songs if s['video'] not in recent] or [s for s in songs if s['video']!=(recent or [''])[0]] or songs
@@ -74,7 +74,7 @@ def move(c,rid,step):
 
 def mine(c,phone):
  queue=[r['id'] for r in c.execute("SELECT id FROM requests WHERE status='queued' ORDER BY "+ORDER)]
- data=rows(c,'SELECT id,title,artist,thumb,status,created,dedication FROM requests WHERE phone=? ORDER BY id DESC LIMIT 30',phone)
+ data=rows(c,'SELECT id,title,artist,thumb,status,created,dedication,note FROM requests WHERE phone=? ORDER BY id DESC LIMIT 30',phone)
  for x in data: x['position']=queue.index(x['id'])+1 if x['id'] in queue else None
  return data
 
@@ -87,5 +87,6 @@ def fila(c):
   else: x['position']=0
  return queue
 def panel(c):
- return {'queue':fila(c),'autodj':on(c,'autodj'),'auto':radio.info(c),'history':rows(c,'SELECT title,mesa,action,actor,created FROM music_log ORDER BY id DESC LIMIT 200'),
+ import rescate
+ return {'health':rescate.health(c),'queue':fila(c),'autodj':on(c,'autodj'),'auto':radio.info(c),'history':rows(c,'SELECT title,mesa,action,actor,created FROM music_log ORDER BY id DESC LIMIT 200'),
   'playlist':rows(c,'SELECT video,title,artist FROM auto_songs ORDER BY created DESC'),'promos':rows(c,'SELECT id,text FROM promos ORDER BY id')}

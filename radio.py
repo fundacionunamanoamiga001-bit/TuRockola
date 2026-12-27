@@ -42,7 +42,7 @@ def rows(c,sql,*a): return [dict(r) for r in c.execute(sql,a)]
 def value(c,k): return c.execute('SELECT value FROM settings WHERE key=?',(k,)).fetchone()[0]
 def chosen(c): return value(c,'auto_genre')
 def members(genre): return MIXES[genre][1] if genre in MIXES else (genre,) if genre in QUERIES else ()
-USABLE='hidden=0 AND strikes<2 AND video NOT IN (SELECT video FROM blocked)'
+USABLE='hidden=0 AND strikes<2 AND video NOT IN (SELECT video FROM blocked) AND video NOT IN (SELECT video FROM no_disponible)'
 def info(c): return {'on':value(c,'autodj')=='1','genre':NAMES.get(chosen(c),'')}
 
 def songs(c):

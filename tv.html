@@ -24,7 +24,7 @@ h1{margin:0;font-size:6vmin;background:linear-gradient(90deg,#ffb86b,#ff6ec7,#9b
 <div id="stage"><div id="video"><div id="player"></div></div><div id="hud"><div id="brand"><img id="brandImg" alt="" hidden><div id="brandName" hidden></div><div id="info" hidden><b id="infoName"></b><span id="infoPhone"></span><span id="infoPlace"></span></div></div><div id="promo"></div><div id="song" hidden><div id="title"></div><div id="artist"></div><div id="dedication"></div><div id="line"><div id="fill"></div></div></div></div><button id="fs" hidden>⛶ Pantalla completa</button></div>
 <div id="wait" class="full"><img class="brandlogo" id="waitImg" alt="" hidden><h1 id="waitName">NEBULA CLUB BAR</h1><div id="room"></div><div id="hint">¡Pide tu canción y pon el ambiente!</div><div class="promo" id="waitPromo"></div><button id="start">▶ Iniciar pantalla</button></div>
 <script>
-var $=function(id){return document.getElementById(id)},state=null,player=null,ready=false,started=false,loaded=0,reported=0,timer=null,barId=0,fault='';
+var $=function(id){return document.getElementById(id)},state=null,player=null,ready=false,started=false,loaded=0,reported=0,timer=null,barId=0,fault='',clip='',tries=0,stuck=0;
 function full(){var e=document.documentElement,f=e.requestFullscreen||e.webkitRequestFullscreen;if(document.fullscreenElement||document.webkitFullscreenElement){(document.exitFullscreen||document.webkitExitFullscreen).call(document)}else if(f){f.call(e)}}
 $('fs').onclick=full;
 // El botón solo sale cuando hace falta: si ya está en pantalla completa, o el equipo no la ofrece, se esconde.
@@ -63,15 +63,20 @@ function words(){try{var L=player.getOption('captions','tracklist')||[],good=L.f
  player.setOption('captions','fontSize',2);player.setOption('captions','displaySettings',{color:'#fff',backgroundOpacity:0,windowOpacity:0,charEdgeStyle:4,fontSizeIncrement:2});
  if(es&&wordsFor!==loaded){wordsFor=loaded;player.setOption('captions','track',{languageCode:es.languageCode})}}catch(e){}}
 function paint(){if(!state)return;brand();var x=state.current,name=state.bar.name;$('room').textContent=(/^(turockola|nebula)/i.test(state.room)||state.room===name)?'':state.room;$('wait').hidden=started&&!!x;askFull();
- $('song').hidden=!x;$('title').textContent=x?(state.paused?'⏸ ':'')+x.title:'';$('artist').textContent=x&&x.artist||'';$('dedication').textContent=x&&x.dedication?'💌 '+x.dedication:'';if(x&&loaded!==x.id)fault='';
+ $('song').hidden=!x;$('title').textContent=x?(state.paused?'⏸ ':'')+x.title:'';$('artist').textContent=x&&x.artist||'';$('dedication').textContent=x&&x.dedication?'💌 '+x.dedication:'';if(x&&(loaded!==x.id||clip!==x.video))fault='';
  promo();if(!started||!ready)return;
- if(!x){if(loaded){player.stopVideo();loaded=0}return}
- if(loaded!==x.id){loaded=x.id;player.loadVideoById(x.video)}
+ if(!x){if(loaded){player.stopVideo();loaded=0;clip=''}return}
+ if(loaded!==x.id||clip!==x.video){loaded=x.id;clip=x.video;reported=0;tries=0;wordsFor=0;stuck=0;player.loadVideoById(x.video)}
  if(state.paused)player.pauseVideo();else if(player.getPlayerState()===2)player.playVideo()}
-function ended(error){var id=loaded;fetch('/api/tv/ended',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,error:!!error})}).then(function(r){return r.json()}).then(function(r){
+function ended(code){var id=loaded,v=clip,error=code!==undefined;fetch('/api/tv/ended',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(error?{id:id,error:true,code:code}:{id:id})}).then(function(r){return r.json()}).then(function(r){
  // Si el servidor aún no la da por terminada, se intenta de nuevo en unos segundos.
- if(!r.advanced&&state.current&&state.current.id===id)setTimeout(function(){if(loaded===id)ended(error)},5000)}).catch(function(){setTimeout(function(){if(loaded===id)ended(error)},5000)})}
-window.onYouTubeIframeAPIReady=function(){player=new YT.Player('player',{width:'100%',height:'100%',playerVars:{autoplay:1,controls:0,rel:0,playsinline:1,cc_load_policy:1,cc_lang_pref:'es',iv_load_policy:3},events:{onApiChange:words,onReady:function(){ready=true;fit();paint()},onStateChange:function(e){if(e.data===0&&reported!==loaded){reported=loaded;ended()}},onError:function(){fault='Este video no se puede reproducir. En breve sigue la música…';promo();if(reported!==loaded){reported=loaded;ended(true)}}}})};
+ if(!r.advanced&&state.current&&state.current.id===id&&state.current.video===v)setTimeout(function(){if(loaded===id&&clip===v)ended(code)},5000)}).catch(function(){setTimeout(function(){if(loaded===id&&clip===v)ended(code)},5000)})}
+// Si YouTube no puede con el video: un reintento cuando pudo ser un tropiezo; si no, se avisa al servidor, que busca otra versión o sigue con la próxima.
+function broke(code){var id=loaded,v=clip;if(!id)return;if([2,100,101,150].indexOf(code)<0&&!tries){tries=1;setTimeout(function(){if(loaded===id&&clip===v)player.loadVideoById(v)},3000);return}
+ fault='Este video no está disponible en YouTube. Ya sigue la música…';promo();if(reported!==id){reported=id;ended(code)}}
+// El video ni arranca ni da error: a los 45 segundos se pide revisarlo, una sola vez.
+setInterval(function(){try{if(!started||!ready||!loaded||state.paused||reported===loaded||player.getPlayerState()===1||player.getCurrentTime()>0){stuck=0;return}if(++stuck===9)fetch('/api/tv/ended',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:loaded,error:true,code:0})}).catch(function(){})}catch(e){}},5000);
+window.onYouTubeIframeAPIReady=function(){player=new YT.Player('player',{width:'100%',height:'100%',playerVars:{autoplay:1,controls:0,rel:0,playsinline:1,cc_load_policy:1,cc_lang_pref:'es',iv_load_policy:3},events:{onApiChange:words,onReady:function(){ready=true;fit();paint()},onStateChange:function(e){if(e.data===0&&reported!==loaded){reported=loaded;ended()}},onError:function(e){broke(e.data)}}})};
 function receive(d){if(barId&&d.bar.id!==barId){location.reload();return}barId=d.bar.id;state=d;paint()}
 // Avisa al servidor que esta pantalla está dando sonido.
 setInterval(function(){if(started&&ready)fetch('/api/tv/alive').catch(function(){})},3000);

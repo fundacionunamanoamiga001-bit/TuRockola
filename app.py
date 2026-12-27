@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -116,7 +116,7 @@ def stop(c,status,action,actor='Administrador'):
 def video_info(video):
  q=urllib.parse.urlencode({'part':'snippet,status,contentDetails','id':video,'key':KEY})
  with urllib.request.urlopen(catalog.API+'/videos?'+q,timeout=12) as r: items=json.load(r).get('items',[])
- if not items or not items[0]['status'].get('embeddable'): return None
+ if not items or rescate.problem(items[0]): return None
  x=items[0]['snippet']; m=re.fullmatch(r'P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?',items[0].get('contentDetails',{}).get('duration','') or 'PT0S')
  d,h,mi,sec=(int(v or 0) for v in m.groups()) if m else (0,0,0,0)
  return {'title':x['title'][:250],'artist':music.artist(x.get('channelTitle','')),'thumb':x['thumbnails'].get('medium',{}).get('url',''),'seconds':d*86400+h*3600+mi*60+sec}
@@ -127,6 +127,7 @@ def nextsong(c):
  else: setval(c,'current','')
 def advance(c):
  cur=setting(c,'current')
+ if cur and rescate.waiting(c,int(cur)): r=c.execute('SELECT * FROM requests WHERE id=?',(cur,)).fetchone(); return give_up(c,r,'YouTube no dejó mostrar el video')   # ocupó su turno, pero no se oyó
  if cur: c.execute("UPDATE requests SET status='done' WHERE id=?",(cur,))
  nextsong(c)
 def full_name(v):
@@ -214,18 +215,78 @@ def kick():
  with db() as c:
   c.execute('BEGIN IMMEDIATE')
   if not setting(c,'current'): nextsong(c)
-broken=[]
-def tv_broken(rid):
- # YouTube no pudo mostrar un video automático: se salta. Con tope, porque la TV es pública; las solicitudes no se tocan.
- now=time.time()
+broken=[]; asked={}
+def give_up(c,r,reason):
+ """No hubo cómo ponerla: se le dice al cliente, se le devuelve el crédito y sigue la fila en el mismo orden."""
+ paid=-c.execute('SELECT COALESCE(SUM(delta),0) FROM credits WHERE request=?',(r['id'],)).fetchone()[0] if r['phone'] else 0
+ if paid>0: movement(c,r['phone'],paid,'devolución',r['id'])
+ c.execute("UPDATE requests SET status='rejected',note=?,note_at=? WHERE id=?",('No fue posible reproducirla: %s.%s'%(reason,' Te devolvimos %d %s.'%(paid,'crédito' if paid==1 else 'créditos') if paid>0 else ''),int(time.time()),r['id']))
+ music.log(c,r['id'],'no disponible en YouTube','sistema')
+ if setting(c,'current')==str(r['id']): setval(c,'current',''); nextsong(c)
+def rescue(r,reason,sure):
+ """La canción r no se puede reproducir. Automática: sigue otra. Solicitada: otra versión autorizada en su mismo puesto o, si no hay, se avisa."""
+ now=int(time.time()); active="SELECT * FROM requests WHERE id=? AND video=? AND status IN ('queued','playing')"
+ if r['mesa']=='DJ':
+  with db() as c:
+   c.execute('BEGIN IMMEDIATE')
+   if not c.execute(active,(r['id'],r['video'])).fetchone() or setting(c,'current')!=str(r['id']): return False
+   if sure: c.execute('INSERT OR REPLACE INTO no_disponible VALUES(?,?,?)',(r['video'],reason,now))
+   radio.strike(c,r['video']); rescate.fault(c,r,reason,'omitida'); stop(c,'skipped','no disponible en YouTube','sistema')
+  return True
+ other=None
+ if r['swaps']<rescate.SWAPS:
+  with db() as c:
+   skip={r['video']}|{x[0] for x in c.execute("SELECT video FROM blocked UNION SELECT video FROM no_disponible UNION SELECT video FROM music_fallas WHERE request=? UNION SELECT video FROM requests WHERE status IN ('queued','playing') AND mesa!='DJ'",(r['id'],))}
+   library=rows(c,'SELECT DISTINCT video,title,artist FROM auto_library WHERE '+radio.USABLE)
+  other=rescate.version(r,skip,library,KEY,youtube_error)
  with db() as c:
-  c.execute('BEGIN IMMEDIATE')
-  r=c.execute("SELECT video,started FROM requests WHERE id=? AND mesa='DJ' AND status='playing'",(rid,)).fetchone()
-  if not r or setting(c,'current')!=str(rid) or now-r['started']<3: return False
-  broken[:]=[t for t in broken if now-t[1]<600]
-  if sum(t[0]==multibar.current_id() for t in broken)>=5: return False
-  broken.append((multibar.current_id(),now)); radio.strike(c,r['video']); stop(c,'skipped','no disponible en YouTube','sistema')
+  c.execute('BEGIN IMMEDIATE'); live=c.execute(active,(r['id'],r['video'])).fetchone()
+  if not live: return False
+  if not other: rescate.fault(c,r,reason,'sin alternativa'); give_up(c,live,reason); return True
+  rescate.fault(c,r,reason,'reemplazada',other['title'])
+  # Es la misma solicitud, en el mismo puesto: solo cambia el video.
+  c.execute("UPDATE requests SET video=?,title=?,artist=?,thumb=?,seconds=?,swaps=swaps+1,checked=?,note=?,note_at=?,started=CASE status WHEN 'playing' THEN ? ELSE started END WHERE id=?",(other['video'],other['title'],other['artist'],other['thumb'],other['seconds'],now,'El video que elegiste no está disponible: pusimos otra versión de la misma canción.',now,now,r['id']))
+  music.log(c,r['id'],'reemplazada por otra versión disponible','sistema')
  return True
+def tv_failed(rid,code):
+ """La pantalla avisa que YouTube no pudo con el video. Como la TV es pública, primero se le pregunta a YouTube; si él no lo confirma, hay un tope."""
+ now=time.time(); bar=multibar.current_id(); code=code if code in rescate.ERRORS else 150
+ with db() as c: r=c.execute("SELECT * FROM requests WHERE id=? AND status='playing'",(rid,)).fetchone(); cur=setting(c,'current')
+ if not r or cur!=str(rid) or now-r['started']<2: return False
+ r=dict(r); key=(bar,rid,r['video'])
+ with lock:
+  if key in asked: return False   # un solo intento por video: después se espera a que termine su tiempo
+  for k in [k for k,t in asked.items() if now-t>21600]: asked.pop(k)
+  asked[key]=now
+ reason=''
+ try: reason=rescate.reason_of(rescate.consult([r['video']],KEY).get(r['video'])) if KEY else ''
+ except Exception as e: youtube_error(e)
+ if reason: return rescue(r,reason,True)
+ reason=rescate.ERRORS[code]
+ with lock:
+  broken[:]=[t for t in broken if now-t[1]<600]; full=sum(t[0]==bar for t in broken)>=5
+  act=code not in (0,153) and now-r['started']<=90 and not full
+  if act: broken.append((bar,now))
+ if act: return rescue(r,reason,False)
+ with db() as c: rescate.fault(c,r,reason,'en espera' if full and code not in (0,153) else 'observada')
+ return False
+def review_songs():
+ """Antes de que les toque el turno, comprueba las solicitudes en fila y, una vez al día, la música automática."""
+ if not KEY: return
+ for b in multibar.all_bars():
+  if b['status']!='active': continue
+  with multibar.use(b['id']):
+   try:
+    with db() as c: found=rescate.due(c)
+    if found:
+     seen=rescate.consult([r['video'] for r in found],KEY)
+     with db() as c: c.executemany('UPDATE requests SET checked=? WHERE id=?',[(int(time.time()),r['id']) for r in found])
+     if seen or len(found)==1:   # una respuesta vacía para varias a la vez no es creíble
+      for r in found:
+       why=rescate.reason_of(seen.get(r['video']))
+       if why: rescue(r,why,True)
+    rescate.review(db,KEY)
+   except Exception as e: youtube_error(e)
 def tv_ended(rid):
  # La TV es pública: solo se acepta el final si ya pasó la duración real del video.
  with db() as c: r=c.execute("SELECT video,seconds,started FROM requests WHERE id=? AND status='playing'",(rid,)).fetchone()
@@ -235,7 +296,7 @@ def tv_ended(rid):
   try: seconds=(video_info(r['video']) or {}).get('seconds',0)
   except Exception as e: youtube_error(e); return False
   with db() as c: c.execute('UPDATE requests SET seconds=? WHERE id=?',(seconds,rid))
- if not seconds or time.time()-r['started']<seconds-5: return False
+ if time.time()-r['started']<(seconds or 240)-5: return False   # sin duración conocida no se queda pegada para siempre
  with db() as c:
   c.execute('BEGIN IMMEDIATE')
   if setting(c,'current')!=str(rid): return False
@@ -247,7 +308,7 @@ def init_bar(bar_id):
   setup_schema()
   with db() as c:
    c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
-  with db() as c: party.setup(c); music.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); parques.setup(c); radio.setup(c); perfiles.setup_bar(c)
+  with db() as c: party.setup(c); music.setup(c); rescate.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); parques.setup(c); radio.setup(c); perfiles.setup_bar(c)
   with db() as c:
    if bar_id>1:
     name=multibar.get(bar_id)['name']
@@ -259,7 +320,7 @@ def init_bar(bar_id):
    counts=c.execute('SELECT (SELECT COUNT(*) FROM customers),(SELECT COUNT(*) FROM credits),(SELECT COALESCE(SUM(delta),0) FROM credits),(SELECT COUNT(*) FROM requests)').fetchone()
    print('Bar',bar_id,'| base:',multibar.path(),'| clientes: %d | movimientos: %d | créditos: %d | solicitudes: %d'%tuple(counts),flush=True)
 for _bar in multibar.all_bars(): init_bar(_bar['id'])
-cuentas.setup(); productos.start()
+cuentas.setup(); productos.start(); rescate.setup_platform()
 def daily_backup():
  while True:
   try:
@@ -923,7 +984,7 @@ class Handler(BaseHTTPRequestHandler):
     if d and d['active']:
      clientes.touch(c,d['phone'])
      u=c.execute('SELECT name,blocked,mesa,off FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
-     me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'invites':c.execute("SELECT COUNT(*) FROM pq_invites i JOIN pq_rooms r ON r.id=i.room WHERE i.phone=? AND r.status='waiting'",(d['phone'],)).fetchone()[0],'off':clientes.off(u['off']),'credits':balance(c,d['phone']) if ok else None,'delivery':servicio.live(c,d['phone']) if ok else None}
+     me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'invites':c.execute("SELECT COUNT(*) FROM pq_invites i JOIN pq_rooms r ON r.id=i.room WHERE i.phone=? AND r.status='waiting'",(d['phone'],)).fetchone()[0],'off':clientes.off(u['off']),'credits':balance(c,d['phone']) if ok else None,'delivery':servicio.live(c,d['phone']) if ok else None,'song_note':clean(c.execute("SELECT id,title,note,note_at FROM requests WHERE phone=? AND note!='' AND note_at>? ORDER BY note_at DESC LIMIT 1",(d['phone'],int(time.time())-1800)).fetchone()) if ok else None}
     queue=music.marked(rows(c,"SELECT id,video,title,artist,thumb,mesa,genre,status FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER))
     data={'delivery':servicio.delivers(c),'parques':parques.enabled(c),'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'tv_mode':setting(c,'tv_mode'),'tv_info':music.on(c,'tv_info'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
@@ -1086,14 +1147,14 @@ class Handler(BaseHTTPRequestHandler):
    return self.send(200,{'ok':True,'total':total})
   if p=='/api/tv/ended':
    rid=d.get('id') if type(d.get('id')) is int else 0
-   return self.send(200,{'advanced':(d.get('error') is True and tv_broken(rid)) or tv_ended(rid)})
+   return self.send(200,{'advanced':(d.get('error') is True and tv_failed(rid,d.get('code') if type(d.get('code')) is int else 150)) or tv_ended(rid)})
   if p=='/api/admin/play':
    if not self.auth(): return self.send(401,{'error':'Inicia sesión como administrador.'})
    video=str(d.get('video','')); mode=d.get('mode','next')
    if not re.fullmatch(r'[A-Za-z0-9_-]{11}',video) or mode not in ('next','priority','replace'): return self.send(400,{'error':'Solicitud inválida'})
    try: info=video_info(video)
    except Exception as e: return self.send(502,{'error':youtube_error(e)})
-   if not info: return self.send(400,{'error':'Video no disponible para insertar.'})
+   if not info: return self.send(400,{'error':'YouTube no permite reproducir ese video aquí. Elige otra versión.'})
    with db() as c: result=admin_song(c,video,info,mode,'Administrador' if self.admin_session() else self.owner()['name'])
    return self.send(*result)
   if p=='/api/admin/genre':
@@ -1109,7 +1170,7 @@ class Handler(BaseHTTPRequestHandler):
     if not re.fullmatch(r'[A-Za-z0-9_-]{11}',video): return self.send(400,{'error':'Video inválido'})
     try: info=video_info(video)
     except Exception as e: return self.send(502,{'error':youtube_error(e)})
-    if not info: return self.send(400,{'error':'Video no disponible para insertar.'})
+    if not info: return self.send(400,{'error':'YouTube no permite reproducir ese video aquí. Elige otra versión.'})
    with db() as c: result=catalog.admin(c,d,info,music.artist)
    return self.send(*result)
   if p=='/api/admin/playlist':
@@ -1121,7 +1182,7 @@ class Handler(BaseHTTPRequestHandler):
     return self.send(200,{'ok':True})
    try: info=video_info(video)
    except Exception as e: return self.send(502,{'error':youtube_error(e)})
-   if not info: return self.send(400,{'error':'Video no disponible para insertar.'})
+   if not info: return self.send(400,{'error':'YouTube no permite reproducir ese video aquí. Elige otra versión.'})
    with db() as c: c.execute('INSERT OR IGNORE INTO auto_songs VALUES(?,?,?,?,?,?)',(video,info['title'],info['artist'],info['thumb'],info['seconds'],int(time.time())))
    return self.send(200,{'ok':True})
   if p.startswith('/api/chat/'):
@@ -1217,7 +1278,7 @@ class Handler(BaseHTTPRequestHandler):
    # Verify metadata and embedding availability on the server, not from client input.
    try:
     info=video_info(video)
-    if not info: return self.send(400,{'error':'Video no disponible para insertar.'})
+    if not info: return self.send(400,{'error':'YouTube no permite reproducir ese video aquí. Elige otra versión.'})
     title,thumb=info['title'],info['thumb']
    except Exception as e: return self.send(502,{'error':youtube_error(e)})
    with db() as c:
@@ -1371,6 +1432,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=='__main__':
  threading.Thread(target=billing_loop,daemon=True).start()
  threading.Thread(target=nequi_loop,daemon=True).start()
- radio.start(library)
+ radio.start(library); rescate.start(review_songs)
  print('NEBULA CLUB: http://localhost:'+os.environ.get('PORT','8000'),flush=True)
  ThreadingHTTPServer(('0.0.0.0',int(os.environ.get('PORT','8000'))),Handler).serve_forever()

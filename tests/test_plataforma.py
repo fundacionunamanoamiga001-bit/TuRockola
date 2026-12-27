@@ -14,6 +14,9 @@ class Fake(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
   if DOWN[0]: return self.out(503,{})
   u=urllib.parse.urlparse(self.path)
+  if u.path=='/yt/videos' and YT['on']:   # con fichas a la medida: lo que no está, no existe
+   YT['calls'].append('videos'); return self.out(200,{'items':[YT['v'][v] for v in urllib.parse.parse_qs(u.query)['id'][0].split(',') if v in YT['v']]})
+  if u.path=='/yt/search' and YT['on']: YT['calls'].append('search'); return self.out(200,{'items':[{'id':{'videoId':v}} for v in YT['s']]})
   if u.path=='/yt/videos':   # YouTube simulado: cualquier video existe y dura 200 segundos
    return self.out(200,{'items':[{'id':v,'snippet':{'title':'Tema '+v,'channelTitle':'Artista '+v[:3],'thumbnails':{}},'status':{'embeddable':True,'privacyStatus':'public','uploadStatus':'processed'},'contentDetails':{'duration':'PT3M20S'}} for v in urllib.parse.parse_qs(u.query)['id'][0].split(',')]})
   if u.path=='/yt/search': return self.out(200,{'items':[]})
@@ -42,6 +45,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
    else: code='11-92L'
   elif act=='reversetransaction': NQ['reversed'].append(q); code='0' if NQ['mode']!='sinreverso' else '2-CCSB000079'
   self.out(200,{'ResponseMessage':{'ResponseHeader':{'Status':{'StatusCode':code,'StatusDesc':'X'},'MessageID':h['MessageID']},'ResponseBody':{'any':body}}})
+YT={'on':False,'v':{},'s':[],'calls':[]}
 MADE=[0]
 class Person:
  """Un navegador con sus cookies."""
@@ -1056,6 +1060,58 @@ class T(unittest.TestCase):
   o=Person(); ok(o('/api/owner/reset',{'token':bars[0]['link'].split('=')[1],'password':'clave-tele-1','invite':True})); ok(o('/api/owner/login',{'login':bars[0]['username'],'password':'clave-tele-1'}))
   self.assertEqual(A['screen'],{'mode':'logo','info':True}); S=bars[0]['b']+'/api/settings'; self.assertEqual(Person()(S,{'tv_mode':'limpia'})[0],401); self.assertEqual(o(S,{'tv_mode':'otra'})[0],400); self.assertNotEqual(o(bars[1]['b']+'/api/settings',{'tv_mode':'limpia'})[0],200)
   ok(o(S,{'tv_mode':'limpia','tv_info':False})); stop(); start(); self.assertEqual([tv(r['b'])['screen'] for r in bars],[{'mode':'limpia','info':False},{'mode':'logo','info':True},{'mode':'logo','info':True}]); ok(o(S,{'tv_mode':'franja'})); self.assertEqual(tv(bars[0]['b'])['screen'],{'mode':'franja','info':False})
+ def test_22n_canciones_no_disponibles(self):
+  ok=self.ok; X='/api/super/'; YT.update(on=True,v={},s=[],calls=[]); stop(); start({'YOUTUBE_API_KEY':'clave-simulada','RESCUE_EVERY':'1','RESCUE_SEARCHES':'4'})
+  try:
+   r=ok(SU(X+'onboard',{'name':'Bar Rescate','plan':T.P['premium']['id'],'owner_name':'Rosa Rescate','owner_email':'rosa@r.co'})); B='/bar/'+r['slug']; o=Person(); ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-rescate-1','invite':True})); ok(o('/api/owner/login',{'login':r['username'],'password':'clave-rescate-1'})); ok(o(B+'/api/settings',{'autodj':False,'cost':1}))
+   def song(v,title,channel,licensed=True,dur='PT3M20S',**k): YT['v'][v]={'id':v,'snippet':{'title':title,'channelTitle':channel,'thumbnails':{}},'status':{'embeddable':k.get('embed',True),'privacyStatus':k.get('privacy','public'),'uploadStatus':'processed'},'contentDetails':{'duration':dur,'licensedContent':licensed,**({'regionRestriction':k['region']} if 'region' in k else {})}}
+   V=lambda n:'R%010d'%n; tv=Person(); st=lambda: ok(tv(B+'/api/tv/state')); err=lambda rid,code=150: ok(tv(B+'/api/tv/ended',{'id':rid,'error':True,'code':code}))['advanced']; W=lambda sql_,*a:[tuple(x) for x in db_(sql_,a)]
+   def db_(q,a=()):
+    c=sqlite3.connect(DATA+'/bares/%d/rockola.db'%r['bar'],timeout=10); x=c.execute(q,a).fetchall(); c.commit(); c.close(); return x
+   old=lambda n=10: db_("UPDATE requests SET started=started-? WHERE status='playing'",(n,)); P=[]
+   for i in range(3): p=Person(); ok(p(B+'/api/access',{'phone':'31055599%02d'%i,'name':'Cliente %d'%i,'mesa':str(i+1)})); ok(o(B+'/api/credits',{'phone':'31055599%02d'%i,'amount':20})); P.append(p)
+   credit=lambda p: ok(p(B+'/api/state'))['me']['credits']; mine=lambda p: ok(p(B+'/api/my/requests'))['items'][0]
+   song(V(1),'Yeison Jiménez - Vete (Video Oficial)','Yeison Jimenez'); song(V(2),'Canción Dos (Video Oficial)','Artista Dos'); song(V(3),'Canción Tres','Artista Tres'); start_credit=credit(P[0])
+   # Al pedir: lo que YouTube no deja insertar, está bloqueado en Colombia o es privado no entra a la fila ni cuesta.
+   song(V(90),'Sin permiso','X',embed=False); song(V(91),'Bloqueada','X',region={'blocked':['CO']}); song(V(92),'Solo USA','X',region={'allowed':['US']}); song(V(93),'Privada','X',privacy='private')
+   for n in (90,91,92,93,94): self.assertEqual(P[0](B+'/api/request',{'video':V(n)})[0],400)
+   self.assertEqual(credit(P[0]),start_credit)
+   for i in range(3): ok(P[i](B+'/api/request',{'video':V(i+1),'dedication':'Hola' if i==0 else ''}))
+   a=st(); rid=a['current']['id']; self.assertEqual((a['current']['video'],[x['title'] for x in a['queue']]),(V(1),['Canción Dos (Video Oficial)','Canción Tres'])); old()
+   # El dueño la bloqueó después: se reemplaza por la misma canción de una fuente autorizada. Mismo puesto, misma dedicatoria, sin cobrar de nuevo.
+   song(V(1),'Yeison Jiménez - Vete (Video Oficial)','Yeison Jimenez',embed=False)
+   song(V(10),'Yeison Jiménez - Vete (Karaoke)','Yeison Jimenez'); song(V(11),'Yeison Jiménez - Vete','Copias Piratas',licensed=False); song(V(12),'Vete','Otro Cantante'); song(V(13),'Yeison Jiménez - Vete en vivo','Yeison Jimenez'); song(V(14),'Yeison Jiménez - Vete','Yeison Jimenez',region={'blocked':['CO']}); song(V(15),'Yeison Jiménez - Vete 1 hora','Yeison Jimenez',dur='PT1H'); song(V(16),'Vete - Yeison Jimenez (Audio Oficial)','Yeison Jimenez - Topic')
+   YT['s']=[V(n) for n in range(10,17)]; before=credit(P[0]); self.assertTrue(err(rid)); a=st(); self.assertEqual((a['current']['id'],a['current']['video'],a['current']['dedication'],len(a['queue'])),(rid,V(16),'Hola',2)); self.assertEqual(credit(P[0]),before)
+   self.assertIn('otra versión',mine(P[0])['note']); self.assertEqual(ok(P[0](B+'/api/state'))['me']['song_note']['id'],rid); self.assertIsNone(ok(P[1](B+'/api/state'))['me']['song_note'])
+   # Un aviso repetido no gasta más ni cambia nada: sin ciclos.
+   n=len(YT['calls']); song(V(16),'Vete - Yeison Jimenez (Audio Oficial)','Yeison Jimenez - Topic',embed=False); YT['s']=[]; old(); self.assertTrue(err(rid)); a=st(); self.assertNotEqual(a['current']['id'],rid)
+   # Sin otra versión: se avisa, se devuelve el crédito y sigue la próxima en su orden.
+   x=mine(P[0]); self.assertEqual(x['status'],'rejected'); self.assertIn('No fue posible',x['note']); self.assertIn('Te devolvimos 1 crédito',x['note']); self.assertEqual(credit(P[0]),start_credit); self.assertEqual((a['current']['video'],[y['title'] for y in a['queue']]),(V(2),['Canción Tres']))
+   # YouTube dice que sí se puede pero la pantalla falla: se intenta una vez; repetir el aviso no hace nada más. Error del sitio (153) nunca culpa a la canción.
+   two=a['current']['id']; old(); self.assertFalse(err(two,153)); n=len(YT['calls'])
+   for _ in range(4): self.assertFalse(err(two,150))
+   self.assertEqual((len(YT['calls']),st()['current']['id']),(n,two)); self.assertFalse(ok(tv(B+'/api/tv/ended',{'id':two}))['advanced'])
+   # Termina normal y cuenta como reproducida.
+   old(1000); self.assertTrue(ok(tv(B+'/api/tv/ended',{'id':two}))['advanced']); three=st()['current']['id']; old(); self.assertTrue(err(three,101)); self.assertIsNone(st()['current']); self.assertIn('No fue posible',mine(P[2])['note'])
+   # Revisión previa: una solicitud vieja en fila que se dañó se cambia ANTES de sonar, en su mismo puesto.
+   for n,t in ((21,'Banda Uno - Tema Largo'),(22,'Banda Dos - Tema Viejo (Official Video)'),(23,'Banda Tres - Tema Final')): song(V(n),t,t.split(' - ')[0])
+   for i in range(3): ok(P[i](B+'/api/request',{'video':V(21+i)}))
+   ids=[x['id'] for x in [st()['current']]+st()['queue']]; song(V(30),'Banda Dos - Tema Viejo','BandaDosVEVO'); YT['s']=[V(30)]; YT['v'].pop(V(22)); db_('UPDATE requests SET created=created-7200 WHERE id=?',(ids[1],))
+   for _ in range(60):
+    if W('SELECT video FROM requests WHERE id=?',ids[1])[0][0]==V(30): break
+    time.sleep(.2)
+   a=st(); self.assertEqual([a['current']['id']]+[x['id'] for x in a['queue']],ids); self.assertEqual(W('SELECT video,status,swaps FROM requests WHERE id=?',ids[1]),[(V(30),'queued',1)])
+   # Panel: cuentas y errores, solo para el administrador.
+   H=ok(o(B+'/api/admin/music'))['health']; self.assertEqual(H['today'],{'played':1,'missing':4,'replaced':2,'errors':5}); self.assertEqual({x['result'] for x in H['faults']},{'reemplazada','sin alternativa','observada'}); self.assertEqual(tv(B+'/api/admin/music')[0],401)
+   self.assertLessEqual(YT['calls'].count('search'),4)
+   # Automática: se salta al instante y no vuelve; YouTube caído o muchos fallos sin confirmar no vacían la fila.
+   db_("UPDATE requests SET status='rejected' WHERE status IN ('queued','playing')"); db_("UPDATE settings SET value='' WHERE key='current'"); db_("UPDATE settings SET value='1' WHERE key='autodj'"); db_("DELETE FROM auto_library")
+   for n in range(40,52): song(V(n),'Auto %d'%n,'Auto'); db_("INSERT INTO auto_songs(video,title,artist,thumb,seconds,created) VALUES(?,?,?,'',200,?)",(V(n),'Auto %d'%n,'Auto',n))
+   v=st()['current']; YT['v'].pop(v['video']); old(); self.assertTrue(err(v['id'],100)); self.assertNotEqual(st()['current']['video'],v['video']); self.assertEqual(W('SELECT COUNT(*) FROM no_disponible WHERE video=?',v['video']),[(1,)])
+   moved=0
+   for _ in range(8): old(); moved+=err(st()['current']['id'],150)
+   self.assertLessEqual(moved,5); last=st()['current']['id']; self.assertEqual(W("SELECT result FROM music_fallas WHERE request=?",last),[('en espera',)]); old(1000); ok(tv(B+'/api/tv/ended',{'id':last})); self.assertEqual(W('SELECT status FROM requests WHERE id=?',last),[('rejected',)])
+  finally: YT.update(on=False,v={},s=[],calls=[]); stop(); start()
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})
