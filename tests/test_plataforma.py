@@ -985,6 +985,14 @@ class T(unittest.TestCase):
   with self.assertRaises(Exception): sql('DELETE FROM bar_bajas')
   self.assertEqual(others(),before); self.assertEqual(users(),team); stop(); start(); self.assertNotIn('Baja Vacío',names()); self.assertFalse(os.path.exists(where)); again=ok(SU(X+'onboard',{'name':'Baja Vacío','plan':plan,'owner_name':'Otra Persona','owner_email':'v2@b.co'})); self.assertGreater(again['bar'],two)
   big='data:image/jpeg;base64,'+__import__('base64').b64encode(b'\xff\xd8\xff'+b'x'*60000).decode(); a=Person(); ok(a('/api/login',{'password':ADMIN_KEY})); ok(a('/api/pos/category',{'name':'Foto grande','photo':big}))
+ def test_22k_logos_de_los_bares(self):
+  ok=self.ok; import base64; stop(); start(); X='/api/super/'; plan=T.P['premium']['id']; r=ok(SU(X+'onboard',{'name':'Bar Sin Logo','plan':plan,'owner_name':'Lola Logo','owner_email':'lola@logo.co'})); base='/bar/'+r['slug']
+  self.assertEqual(ok(Person()(base+'/api/logo')),{'name':'Bar Sin Logo','has':False}); self.assertTrue(ok(Person()('/api/logo'))['has'])
+  raw=b'\x89PNG'+bytes(range(256))*1100; self.assertLess(len(raw),300000); ok(SU(X+'update',{'bar':r['bar'],'name':'Bar Sin Logo','logo':'data:image/png;base64,'+base64.b64encode(raw).decode()}))
+  self.assertEqual(ok(Person()(base+'/api/logo')),{'name':'Bar Sin Logo','has':True}); self.assertEqual(Person()(base+'/logo.jpg',raw=True)[1],raw)   # sale el archivo exacto que se cargó
+  self.assertNotEqual(Person()('/logo.jpg',raw=True)[1],raw)
+  for page in ('/cliente','/admin','/pos','/parques','/propietarios','/super','/vendedores'): self.assertIn('/nebula/logos.js',ok(Person()(page)),page)
+  self.assertEqual(Person()('/nebula/logos.js',raw=True)[0],200)
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

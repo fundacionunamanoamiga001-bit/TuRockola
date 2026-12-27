@@ -114,3 +114,5 @@ Diarias, 7 por base, en `backups/` de cada bar y `backups-plataforma/`. Están e
 `categorias.py` guarda las categorías del POS (`pos_categories`); los productos conservan el nombre de su categoría y al renombrarla se actualizan juntos. La paleta común está en `nebula/imagen.css`.
 
 `bajas.py` archiva, reactiva y elimina bares. Estados en `bars.status`: `active`, `suspended`, `archived` y `deleted` (solo queda el nombre). `bar_bajas` es de solo agregar.
+
+`nebula/logos.js` abre en grande el logo del bar al tocarlo y prepara los logos nuevos sin perder calidad. `/api/logo` dice de qué bar es y si ya cargó uno.

@@ -448,6 +448,8 @@ class Handler(BaseHTTPRequestHandler):
   if bar['status']!='active': return self.send_error_page(503,'Este establecimiento ya no está en funcionamiento.' if bar['status']=='archived' else 'Este establecimiento está suspendido. Comunícate con el administrador de la plataforma.',p,'/entrar','Ir a la entrada de NEBULA')
   off=multibar.module_off(bar,p)
   if off: return self.send_error_page(403,'Este módulo no está habilitado en este bar: %s.'%off.lower(),p)
+  if method=='GET' and p=='/api/logo':   # el logo es público; aquí solo se dice de quién es y si el bar ya cargó el suyo
+   return self.send(200,{'name':bar['name'],'has':bool(bar['logo']) or bar['id']==1})
   # Sin permiso: respuesta clara. (El POS y la entrada de empleados deciden aparte.)
   if owners.required(p) and not p.startswith('/api/pos/') and self.owner() and not self.admin_session() and not owners.allowed(self.owner(),p):
    return self.send_error_page(403,'Tu cuenta de propietario no tiene permiso para esta sección.',p)

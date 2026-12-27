@@ -2,6 +2,7 @@
    Cada página dice cuántas pantallas hay abiertas (nivel) y cómo se cierra la de encima (volver).
    Aquí se mantiene el historial del navegador con esa misma cantidad de pasos. */
 (function(){
+var capas=[];   // ventanas que cualquier página puede abrir encima, como el logo en grande
 var nivel=null,volver=null,armado=false,ajuste=0,cerrando=false,aviso=null,reloj;
 var interna=false;try{interna=!!document.referrer&&new URL(document.referrer).origin===location.origin}catch(e){}
 // Con la música sonando, el panel abre el POS y las demás secciones dentro de sí mismo para no cortarla.
@@ -44,8 +45,9 @@ if(dentro)addEventListener('click',function(e){
 },true);
 addEventListener('click',function(){if(nivel&&!armado){armado=true;ajustar()}},true);
 window.Atras={
- iniciar:function(n,v){nivel=n;volver=v;armado=paso()>0;new MutationObserver(ajustar).observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden']});ajustar()},
+ iniciar:function(n,v){nivel=function(){return n()+capas.length};volver=function(){return capas.length?capas[capas.length-1]():v()};armado=paso()>0;new MutationObserver(ajustar).observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden']});ajustar()},
  ajustar:ajustar,ir:ir,
+ poner:function(f){capas.push(f);ajustar()},quitar:function(f){capas=capas.filter(function(x){return x!==f});ajustar()},
  // Pasos que dejó en el historial una sección ya cerrada.
  sobrar:function(n){sobra=n|0},
  // Botón "volver" que sale a otra página: regresa a la que la abrió, sin repetirla en el historial.
