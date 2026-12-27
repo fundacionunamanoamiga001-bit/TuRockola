@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -18,7 +18,7 @@ def backup_saas():
   source=sqlite3.connect(path); copy=sqlite3.connect(target+'.tmp'); source.backup(copy); copy.close(); source.close(); os.replace(target+'.tmp',target)
   print('Copia previa a suscripciones creada:',target,flush=True)
 backup_saas()
-multibar.init(DB); owners.setup(); billing.setup(); sitio.setup(); vendedores.setup(); productos.setup(); perfiles.setup()
+multibar.init(DB); owners.setup(); billing.setup(); sitio.setup(); vendedores.setup(); productos.setup(); perfiles.setup(); bajas.setup()
 def db():
  c=sqlite3.connect(multibar.path(),timeout=15); c.row_factory=sqlite3.Row; return c
 def backup_multibar():
@@ -416,7 +416,7 @@ class Handler(BaseHTTPRequestHandler):
    last=None; quiet=0
    # La conexión se renueva cada 10 minutos; el navegador reconecta solo.
    for _ in range(600):
-    if quiet and quiet%10==0 and multibar.get(multibar.current_id())['status']!='active': break
+    if quiet and quiet%10==0 and (multibar.get(multibar.current_id()) or {}).get('status')!='active': break
     data=json.dumps(tv_state(),ensure_ascii=False)
     if data!=last: self.wfile.write(('data: '+data+'\n\n').encode()); last=data; quiet=0
     elif quiet>=15: self.wfile.write(b': ok\n\n'); quiet=0
@@ -445,7 +445,7 @@ class Handler(BaseHTTPRequestHandler):
    bar_id=bar['id']; prefix='/bar/'+bar['slug']; p=m[2] or '/'
    self.path=p+('?'+u.query if u.query else '')
   bar=multibar.get(bar_id); multibar.enter(bar_id,prefix)
-  if bar['status']!='active': return self.send_error_page(503,'Este establecimiento está suspendido. Comunícate con el administrador de la plataforma.',p)
+  if bar['status']!='active': return self.send_error_page(503,'Este establecimiento ya no está en funcionamiento.' if bar['status']=='archived' else 'Este establecimiento está suspendido. Comunícate con el administrador de la plataforma.',p,'/entrar','Ir a la entrada de NEBULA')
   off=multibar.module_off(bar,p)
   if off: return self.send_error_page(403,'Este módulo no está habilitado en este bar: %s.'%off.lower(),p)
   # Sin permiso: respuesta clara. (El POS y la entrada de empleados deciden aparte.)
@@ -473,7 +473,7 @@ class Handler(BaseHTTPRequestHandler):
    d=json.loads(self.rfile.read(n)); return d if isinstance(d,dict) else None
   except Exception: return None
  def is_client(self):
-  if not self.cookie('device'): return False
+  if not self.cookie('device') or multibar.get(1)['status']!='active': return False   # si el primer bar no opera, la portada sigue abriendo para todos
   with db() as c: dev=self.device(c)
   return bool(dev and dev['active'] and dev['status']=='ok')
  def open_bars(self):
@@ -742,6 +742,11 @@ class Handler(BaseHTTPRequestHandler):
    if not ok: return self.send(401,{'error':'Solo el superadministrador.','configured':multibar.configured(PASSWORD)})
    if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),**vendedores.panel(),'leads':sitio.leads(),'registros':len(cuentas.requests()),'security':multibar.security_items(),'public_host':sitio.HOST})
    if p=='/api/super/catalog': return self.send(200,productos.panel())
+   if p=='/api/super/bajas': return self.send(200,{'items':bajas.listing()})
+   if p=='/api/super/bar_check':
+    who=(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('bar') or [''])[0]
+    try: return self.send(200,bajas.check(int(who) if re.fullmatch(r'\d{1,6}',who) else 0))
+    except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
    if p=='/api/super/usuarios': return self.send(200,cuentas.listing())
    args=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
    if p=='/api/super/perfil':
@@ -827,6 +832,8 @@ class Handler(BaseHTTPRequestHandler):
     if logo: perfiles.bar_save(1,{'logo':logo},'Superadministrador')
     return self.send(200,{'ok':True})
    if action=='perfil_de': return self.send(200,self.super_profile(d.get('tipo'),d.get('id'),d))
+   if action in ('bar_archive','bar_delete'): self.prove_super(d); return self.send(200,{'bar_archive':bajas.archive,'bar_delete':bajas.remove}[action](d))
+   if action=='bar_restore': return self.send(200,bajas.restore(d))
    if action in ('owner_password','owner_temp','owner_invite','admin_reset'): self.prove_super(d)
    if action.startswith('usuario_'):
     if action in ('usuario_clave','usuario_eliminar','usuario_mover','usuario_codigo'): self.prove_super(d)
@@ -851,7 +858,6 @@ class Handler(BaseHTTPRequestHandler):
     if action=='sub_pay': return self.send(200,billing.manual(bar['id'],d.get('plan'),d.get('cycle'),d.get('amount'),d.get('note')))
     raise multibar.Stop('No encontrado.',404)
    result=multibar.action(action,d,init_bar)
-   if action=='status': billing.manual_status(d['bar'],d.get('active') is True)
    return self.send(200,result)
   except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
  def get_bar(self):
@@ -1026,7 +1032,7 @@ class Handler(BaseHTTPRequestHandler):
   try:
    n=int(self.headers.get('Content-Length','0'))
    # Solo el personal con sesión puede enviar la foto de un producto.
-   if n>(160000 if p in ('/api/pos/product','/api/pos/user') and (self.cookie('pos') or self.auth()) else 700000 if p.startswith('/api/perfil/') and self.profile_of(p) else 8192) or n<0: raise ValueError()
+   if n>(160000 if p in ('/api/pos/product','/api/pos/user','/api/pos/category') and (self.cookie('pos') or self.auth()) else 700000 if p.startswith('/api/perfil/') and self.profile_of(p) else 8192) or n<0: raise ValueError()
    d=json.loads(self.rfile.read(n)); assert isinstance(d,dict); self.body=d
   except Exception: return self.send(400,{'error':'Solicitud inválida'})
   if p.startswith('/api/') and clientes.needed(p,d):

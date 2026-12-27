@@ -31,10 +31,10 @@ def platform():
 
 def get(key):
  with platform() as c:
-  r=c.execute('SELECT * FROM bars WHERE %s=?'%('id' if isinstance(key,int) else 'slug'),(key,)).fetchone()
+  r=c.execute("SELECT * FROM bars WHERE %s=? AND status!='deleted'"%('id' if isinstance(key,int) else 'slug'),(key,)).fetchone()   # de un bar eliminado solo queda el nombre, para el historial
  return dict(r) if r else None
 def all_bars():
- with platform() as c: return [dict(r) for r in c.execute('SELECT * FROM bars ORDER BY id')]
+ with platform() as c: return [dict(r) for r in c.execute("SELECT * FROM bars WHERE status!='deleted' ORDER BY id")]
 
 # ---------- contexto de la solicitud ----------
 def current_id(): return getattr(_local,'bar',1)
@@ -222,8 +222,9 @@ def overview():
   log=[dict(r) for r in c.execute('SELECT a.action,a.detail,a.created,b.name AS bar FROM audit a LEFT JOIN bars b ON b.id=a.bar_id ORDER BY a.id DESC LIMIT 40')]
  for b in all_bars():
   b.pop('logo'); b['off']=switched_off(b); b['plan_off']=plan_off(b['id']); b['stats']=bar_stats(b['id']); b['admins']=[a for a in admins if a['bar_id']==b['id']]; bars.append(b)
+ everything=bars; bars=[b for b in bars if b['status']!='archived']   # los archivados no cuentan como establecimientos en operación
  total=lambda k:sum(b['stats'][k] for b in bars)
- return {'bars':bars,'modules':MODULES,'audit':log,'totals':{'bars':len(bars),'active':sum(b['status']=='active' for b in bars),'suspended':sum(b['status']!='active' for b in bars),
+ return {'bars':everything,'modules':MODULES,'audit':log,'totals':{'bars':len(bars),'active':sum(b['status']=='active' for b in bars),'suspended':sum(b['status']!='active' for b in bars),'archived':len(everything)-len(bars),
   'clients':total('clients'),'songs_today':total('songs_today'),'songs':total('songs'),'sales_today':total('sales_today'),'money_today':total('money_today'),'sold':{k:{x:sum(b['stats']['sold'][k][x] for b in bars) for x in ('count','total')} for k in ('dia','semana','mes')}}}
 
 def end_sessions(bar_id):
@@ -242,8 +243,8 @@ def action(name,d,init_bar):
   with platform() as c:
    c.execute('UPDATE bars SET %s WHERE id=?'%','.join(k+'=?' for k in data),list(data.values())+[bar['id']]); audit(c,bar['id'],'Editó el bar',data['name'])
  elif name=='status':
-  status='active' if d.get('active') is True else 'suspended'
-  with platform() as c: c.execute('UPDATE bars SET status=? WHERE id=?',(status,bar['id'])); audit(c,bar['id'],'Activó el bar' if status=='active' else 'Suspendió el bar')
+  import bajas
+  return bajas.toggle(bar,d.get('active') is True)
  elif name=='modules':
   if not isinstance(d.get('off'),list): raise Stop('Solicitud no válida.')
   off=[m for m in MODULES if m in d['off']]

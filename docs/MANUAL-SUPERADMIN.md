@@ -106,3 +106,12 @@ En **Catálogo** están las fichas que consultan todos los bares: nombre, presen
 - **Si la olvidas:** cambia `SUPERADMIN_PASSWORD` en Railway. Al cambiar la variable vuelve a mandar Railway, y el usuario vuelve a ser `superadmin` o el de `SUPERADMIN_USER`. Con la cuenta principal del primer bar pasa lo mismo con `ADMIN_PASSWORD`.
 - **Otras cuentas:** el mismo botón está en cada bar, administrador, propietario y vendedor. No cambia contraseñas ni permisos: eso sigue en sus propios botones.
 - **Empleados y clientes de un bar:** entra a su panel con **Entrar a su panel**.
+
+## Archivar y eliminar bares
+
+En **Bares** hay tres partes: **BARES ACTIVOS**, **BARES ARCHIVADOS** e **HISTORIAL DE BAJAS**. Toca **ELIMINAR / ARCHIVAR BAR** en el establecimiento.
+
+- **Desactivar:** deja de funcionar por un tiempo. El propietario todavía puede entrar a pagar.
+- **Archivar:** nadie de ese bar puede entrar y no recibe operaciones. Conserva ventas, inventario y reportes. Se recupera con **Reactivar**.
+- **Eliminar definitivamente:** solo aparece en bares archivados que no guardan registros contables de los últimos 10 años (Ley 962 de 2005, artículo 28), sin suscripción pagada ni cuentas pendientes. Antes se guarda una copia en `/data/bajas`.
+- El primer bar se puede archivar, pero no eliminar: su base sostiene la plataforma.

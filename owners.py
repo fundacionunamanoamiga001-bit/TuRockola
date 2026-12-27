@@ -60,7 +60,7 @@ def find(token):
  """Propietario dueño de la sesión, o None. Se consulta en cada solicitud: suspender o reasignar es inmediato."""
  if not token: return None
  with multibar.platform() as c:
-  r=c.execute('SELECT o.* FROM owner_sessions s JOIN owners o ON o.id=s.owner_id AND o.bar_id=s.bar_id WHERE s.token=? AND s.expires>? AND o.active=1',(multibar.digest(token),int(time.time()))).fetchone()
+  r=c.execute('SELECT o.* FROM owner_sessions s JOIN owners o ON o.id=s.owner_id AND o.bar_id=s.bar_id JOIN bars b ON b.id=o.bar_id AND b.status NOT IN (\'archived\',\'deleted\') WHERE s.token=? AND s.expires>? AND o.active=1',(multibar.digest(token),int(time.time()))).fetchone()
  if not r: return None
  r=dict(r); r.pop('password'); r['perms']=perms_of(r); return r
 def required(path):

@@ -952,6 +952,39 @@ class T(unittest.TestCase):
   m=Person(); ok(a(P+'user',{'name':'Mina Cat','email':'mina@c.co','role':'mesero','perms':['ventas'],'password':'segura-2027-x','force':False})); ok(m('/api/entrar',{'email':'mina@c.co','password':'segura-2027-x'})); ok(m(P+'categories')); self.assertEqual([m(P+x,{'id':1,'name':'Robo'})[0] for x in ('category','category_move','category_remove')],[403]*3); self.assertEqual(Person()(P+'categories')[0],401)
   # Un medio de pago que el bar quitó no vuelve solo.
   me=ok(a(P+'me')); ok(a(P+'config',{'name':me['name'],'nit':me['nit'],'methods':['Tarjeta']})); stop(); start(); self.assertEqual(ok(a(P+'me'))['methods'],['Efectivo','Tarjeta']); ok(a(P+'config',{'name':me['name'],'nit':me['nit'],'methods':me['methods']}))
+ def test_22j_archivar_y_eliminar_bares(self):
+  ok=self.ok; stop(); start(); X='/api/super/'; IN='/api/entrar'; self.assertIn('bajas.py',open(ROOT+'/Dockerfile').read()); names=lambda: {b['name']:b for b in state()['bars']}; plan=T.P['premium']['id']
+  def bar(name,mail):
+   r=ok(SU(X+'onboard',{'name':name,'plan':plan,'owner_name':'Dueño '+name,'owner_email':mail})); ref=find('propietario',r['bar']); ok(SU(X+'usuario_clave',{'kind':'propietario','bar':r['bar'],'ref':ref,'password':'segura-2027-y','force':False,'auth':SUPER_KEY})); p=Person(); ok(p(IN,{'email':mail,'password':'segura-2027-y'})); return r['bar'],'/bar/'+names()[name]['slug'],p
+  find=lambda kind,b: next(u['ref'] for u in ok(SU(X+'usuarios'))['items'] if u['kind']==kind and u['bar_id']==b)
+  one,b1,o1=bar('Baja Con Ventas','v1@b.co'); two,b2,o2=bar('Baja Vacío','v2@b.co'); check=lambda b: ok(SU(X+'bar_check?bar=%d'%b)); arch=lambda b,**k: SU(X+'bar_archive',{'bar':b,'reason':'Cerró el local','auth':SUPER_KEY,**k}); kill=lambda b,n,**k: SU(X+'bar_delete',{'bar':b,'reason':'Era una prueba','name':n,'confirm':True,'auth':SUPER_KEY,**k})
+  ok(o1(b1+'/api/pos/cash_open',{'base':0,'key':'c1'})); pid=ok(o1(b1+'/api/pos/product',{'name':'Cerveza baja','price':5000,'stock':9}))['id']; ok(o1(b1+'/api/pos/sale',{'items':[{'product':pid,'qty':2}],'method':'Efectivo'})); guest=Person(); ok(guest(b1+'/api/access',{'phone':'3107654321','name':'Cliente Baja','mesa':'1'}))
+  c=Person(); ok(c('/api/access',{'phone':'3107654399','name':'Cliente Uno','mesa':'1'}))
+  others=lambda: json.dumps([{k:b[k] for k in ('id','name','slug','status','off')}|{'c':b['stats']['clients'],'s':b['stats']['sold']} for b in state()['bars'] if b['id'] not in (one,two)]); before=others(); users=lambda: sorted((u['kind'],u['bar_id'],u['ref'],u['email']) for u in ok(SU(X+'usuarios'))['items'] if u['bar_id'] not in (one,two)); team=users()
+  # Nadie más que el súper administrador, y con su contraseña.
+  for w in (Person(),o1,o2):
+   for action in ('bar_archive','bar_delete','bar_restore','status'): self.assertEqual(w(X+action,{'bar':two,'reason':'robo robo','auth':SUPER_KEY,'name':'Baja Vacío','confirm':True})[0],401)
+   self.assertEqual([w(X+'bajas')[0],w(X+'bar_check?bar=%d'%two)[0]],[401,401])
+  self.assertEqual([arch(one,auth='mala')[0],arch(one,reason='x')[0],arch(9999)[0],arch('1')[0],kill(two,'Baja Vacío')[0]],[403,400,404,404,409])
+  # Con suscripción pagada pide una confirmación aparte.
+  sql('UPDATE subscriptions SET trial=0,expires=? WHERE bar_id=?',int(time.time())+20*86400,one); self.assertEqual(arch(one)[0],409); self.assertTrue(check(one)['paying']); ok(arch(one,paying=True)); self.assertEqual(arch(one,paying=True)[0],409)
+  # Archivado: no opera, nadie entra, no cuenta como activo, y conserva todo.
+  self.assertEqual([o1(b1+'/api/pos/me')[0],o1('/api/owner/state')[0],guest(b1+'/api/state')[0],Person()(b1+'/cliente')[0]],[503,401,503,503]); r=Person()(IN,{'email':'v1@b.co','password':'segura-2027-y'}); self.assertEqual(r[0],403); self.assertIn('archivado',r[1]['error']); self.assertNotIn(b1,[x['base'] for x in ok(Person()(IN+'/bares'))['items']])
+  self.assertEqual([SU(X+'enter',{'bar':one})[0],SU(X+'status',{'bar':one,'active':True})[0]],[409,409]); T_=state()['totals']; self.assertEqual((T_['archived'],T_['bars']),(1,len(state()['bars'])-1)); self.assertEqual(names()['Baja Con Ventas']['stats']['sold']['dia']['total'],10000)
+  sql('UPDATE subscriptions SET suspended=1 WHERE bar_id=?',one); ok(SU(X+'sub_extend',{'bar':one,'days':5})); self.assertEqual(names()['Baja Con Ventas']['status'],'archived')   # un pago tardío no lo revive
+  # Con contabilidad reciente no se puede eliminar.
+  sql('UPDATE subscriptions SET trial=1 WHERE bar_id=?',one); r=kill(one,'Baja Con Ventas'); self.assertEqual(r[0],409); self.assertIn('962',r[1]['error']); self.assertTrue(check(one)['cash_open'])
+  ok(SU(X+'bar_restore',{'bar':one})); self.assertEqual(SU(X+'bar_restore',{'bar':one})[0],409); o1=Person(); ok(o1(IN,{'email':'v1@b.co','password':'segura-2027-y'})); self.assertEqual(next(p['stock'] for p in ok(o1(b1+'/api/pos/products'))['items'] if p['id']==pid),7); self.assertEqual(ok(o1(b1+'/api/pos/sales?period=dia'))['total'],10000)
+  # El primer bar sostiene la plataforma: se archiva, no se elimina, y la portada sigue abriendo a sus clientes.
+  ok(arch(1,paying=True)); self.assertIn('ADMINISTRAR MI BAR',ok(c('/'))); self.assertEqual(kill(1,names()['NEBULA CLUB BAR']['name'] if 'NEBULA CLUB BAR' in names() else 'x')[0] in (400,409),True); ok(SU(X+'bar_restore',{'bar':1})); self.assertIn('welcomeMenu',ok(c('/')))
+  # Eliminación definitiva de un bar sin contabilidad.
+  ok(SU(X+'status',{'bar':two,'active':False})); ok(arch(two)); self.assertEqual(check(two)['blockers'],[]); self.assertEqual([kill(two,'Otro nombre')[0],kill(two,'Baja Vacío',confirm=False)[0],kill(two,'Baja Vacío',auth='mala')[0],kill(two,'Baja Vacío',reason='')[0]],[400,400,403,400])
+  folder=DATA; where=os.path.join(folder,'bares',str(two)); self.assertTrue(os.path.isdir(where)); r=ok(kill(two,'baja vacío')); copy=os.path.join(folder,'bajas',r['backup']); self.assertTrue(os.path.isfile(copy)); self.assertFalse(os.path.exists(where)); db=sqlite3.connect(copy); self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0],'ok'); db.close()
+  self.assertNotIn('Baja Vacío',names()); self.assertEqual([kill(two,'Baja Vacío')[0],SU(X+'bar_restore',{'bar':two})[0],Person()(b2+'/cliente')[0],o2('/api/owner/state')[0],Person()(IN,{'email':'v2@b.co','password':'segura-2027-y'})[0]],[404,404,404,401,403])
+  h=ok(SU(X+'bajas'))['items']; mine=[x for x in h if x['bar_id']==two]; self.assertEqual([(x['before'],x['after']) for x in mine],[('archived','deleted'),('suspended','archived'),('active','suspended')]); self.assertEqual((mine[0]['name'],mine[0]['reason']),('Baja Vacío','Era una prueba')); self.assertTrue(mine[0]['actor'] and mine[0]['created'])
+  with self.assertRaises(Exception): sql('DELETE FROM bar_bajas')
+  self.assertEqual(others(),before); self.assertEqual(users(),team); stop(); start(); self.assertNotIn('Baja Vacío',names()); self.assertFalse(os.path.exists(where)); again=ok(SU(X+'onboard',{'name':'Baja Vacío','plan':plan,'owner_name':'Otra Persona','owner_email':'v2@b.co'})); self.assertGreater(again['bar'],two)
+  big='data:image/jpeg;base64,'+__import__('base64').b64encode(b'\xff\xd8\xff'+b'x'*60000).decode(); a=Person(); ok(a('/api/login',{'password':ADMIN_KEY})); ok(a('/api/pos/category',{'name':'Foto grande','photo':big}))
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

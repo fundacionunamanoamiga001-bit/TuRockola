@@ -169,7 +169,8 @@ def extend(bar_id,days):
 def lift(c,bar_id):
  """Reactiva solo lo que se suspendió por falta de pago; una suspensión manual se respeta."""
  if c.execute('UPDATE subscriptions SET suspended=0 WHERE bar_id=? AND suspended=1',(bar_id,)).rowcount:
-  c.execute("UPDATE bars SET status='active' WHERE id=?",(bar_id,)); multibar.audit(c,bar_id,'Reactivó el bar','suscripción al día')
+  # Un pago que llega tarde nunca revive un bar archivado: eso lo decide el súper administrador.
+  if c.execute("UPDATE bars SET status='active' WHERE id=? AND status='suspended'",(bar_id,)).rowcount: multibar.audit(c,bar_id,'Reactivó el bar','suscripción al día')
 def manual_status(bar_id,active):
  """El superadministrador suspendió o activó a mano: deja de contar como suspensión por pago."""
  with multibar.platform() as c: c.execute('UPDATE subscriptions SET suspended=0,hold_until=? WHERE bar_id=?',(int(time.time())+7*DAY if active else 0,bar_id))

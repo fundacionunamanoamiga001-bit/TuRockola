@@ -131,6 +131,7 @@ def prove(d,ip,names=False):
   with multibar.platform() as c: c.execute('UPDATE usuarios SET fails=?,fail_at=?,locked=? WHERE id=?',(0 if lock else fails,now,lock,r['id'])); multibar.security(c,'cuenta bloqueada por intentos' if lock else 'ingreso fallido',a['email'] or a['username'],ip)
   raise Stop(WRONG,403)
  if not a['active']: raise Stop('Tu cuenta está desactivada. Habla con quien administra tu acceso.',403)
+ if a['kind'] in ('propietario','administrador','empleado','admin') and (multibar.get(a['bar_id']) or {}).get('status')=='archived': raise Stop('Este establecimiento está archivado. Comunícate con NEBULA.',403)
  return {**a,'row':r}
 def login(d,ip):
  """Correo y contraseña, nada más: ni códigos ni mensajes. Devuelve la cuenta, o {'change':True} si debe crear su contraseña."""
@@ -211,6 +212,7 @@ def number(v): return v if type(v) is int and v>=0 else -1
 def bar_of(v):
  b=multibar.get(v) if type(v) is int else None
  if not b: raise Stop('Elige el bar.',404)
+ if b['status']=='archived': raise Stop('Ese bar está archivado. Reactívalo primero.',409)
  return b
 def free_username(c,table,email,where='',args=()):
  base=re.sub(r'[^a-z0-9._-]','',email.split('@')[0])[:24]; base=base if len(base)>=3 else 'usuario'
@@ -354,7 +356,7 @@ def recover_super(d,ip):
 # ---------- crear cuenta nueva: la persona la pide y alguien autorizado la aprueba ----------
 def bar_named(text):
  """El bar que escribió la persona, si coincide exacto con uno. Nunca se le dice si existe."""
- slug=multibar.slugify(text); return next((b['id'] for b in multibar.all_bars() if slug and slug in (b['slug'],multibar.slugify(b['name']))),0)
+ slug=multibar.slugify(text); return next((b['id'] for b in multibar.all_bars() if b['status']!='archived' and slug and slug in (b['slug'],multibar.slugify(b['name']))),0)
 def register(d,ip):
  """Guarda la solicitud con la huella de la contraseña. El tipo pedido es solo una petición: no da permisos y nunca puede ser súper administrador."""
  import pos
