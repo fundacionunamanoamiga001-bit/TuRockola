@@ -16,6 +16,7 @@ def setup(c):
  c.execute("UPDATE requests SET priority=0,pos=NULL WHERE status='queued' AND priority=1 AND mesa NOT IN ('DJ','Barra')")
  c.execute("INSERT OR IGNORE INTO settings VALUES('autodj','1')")
  c.execute("INSERT OR IGNORE INTO settings VALUES('show_next','1')")
+ c.execute("INSERT OR IGNORE INTO settings VALUES('tv_mode','logo')"); c.execute("INSERT OR IGNORE INTO settings VALUES('tv_info','1')")
  # Ya no hay aprobación: lo que estuviera pendiente entra a la fila.
  c.execute("UPDATE settings SET value='0' WHERE key='approval'")
  c.execute("UPDATE requests SET status='queued' WHERE status='pending'")

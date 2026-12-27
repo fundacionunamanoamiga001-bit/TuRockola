@@ -1040,6 +1040,22 @@ class T(unittest.TestCase):
   # Reiniciar no duplica ni pierde nada. Un bar archivado deja de contar.
   time.sleep(.5); a=(q('SELECT * FROM catalog_prices ORDER BY id'),q('SELECT * FROM catalog_sources ORDER BY code,bar_id')); stop(); start(); time.sleep(1); self.assertEqual((q('SELECT * FROM catalog_prices ORDER BY id'),q('SELECT * FROM catalog_sources ORDER BY code,bar_id')),a)
   q("UPDATE bars SET status='archived' WHERE id=?",i1); self.assertNotIn('reference',look(o4,p4)); q("UPDATE bars SET status='active' WHERE id=?",i1)
+ def test_22m_reproductor_con_la_marca_de_cada_bar(self):
+  ok=self.ok; import base64; X='/api/super/'; plan=T.P['premium']['id']; bars=[]; tv=lambda b: ok(Person()(b+'/api/tv/state')); pic=lambda n: b'\x89PNG'+bytes([n])*900; up=lambda r,n,**k: ok(SU(X+'update',{'bar':r['bar'],'name':r['n'],**({'logo':'data:image/png;base64,'+base64.b64encode(pic(n)).decode()} if n else {}),**k}))
+  for i,n in enumerate(('Tele Uno','Tele Dos','Tele Tres')): r=ok(SU(X+'onboard',{'name':n,'plan':plan,'owner_name':'Dueño '+n,'owner_email':'tele%d@tv.co'%i})); bars.append({**r,'n':n,'b':'/bar/'+r['slug']})
+  up(bars[0],1,address='Calle 1 # 2-3',city='Bogotá',phone='6011111111',phone2='3001112233'); up(bars[1],2,address='Carrera 9',phone='3009998877')
+  A,B,C=[tv(r['b']) for r in bars]; self.assertEqual([x['bar']['id'] for x in (A,B,C)],[r['bar'] for r in bars]); self.assertEqual([x['bar']['name'] for x in (A,B,C)],['Tele Uno','Tele Dos','Tele Tres'])
+  self.assertEqual({k:A['bar'][k] for k in ('whatsapp','address')},{'whatsapp':'3001112233','address':'Calle 1 # 2-3, Bogotá'}); self.assertEqual((B['bar']['whatsapp'],B['bar']['phone'],B['bar']['address']),('','3009998877','Carrera 9'))
+  # Cada pantalla: su archivo exacto, distinto del de los demás. Sin logo propio no hay huella: sale el nombre, nunca un logo ajeno o genérico.
+  self.assertTrue(A['bar']['logo'] and B['bar']['logo'] and A['bar']['logo']!=B['bar']['logo']); self.assertEqual(C['bar']['logo'],''); self.assertEqual([Person()(r['b']+'/logo.jpg?v=x',raw=True)[1] for r in bars[:2]],[pic(1),pic(2)])
+  for x,others in ((A,('Tele Dos','Tele Tres','Carrera 9')),(B,('Tele Uno','Tele Tres','Calle 1')),(C,('Tele Uno','Tele Dos'))): self.assertFalse([o for o in others if o in json.dumps(x,ensure_ascii=False)])
+  page=ok(Person()(bars[1]['b']+'/tv')); self.assertIn("'"+bars[1]['b']+"/logo.jpg?v='",page); self.assertNotIn('PRÓXIMAS CANCIONES',page); self.assertNotIn('id="side"',page)
+  up(bars[0],3); n=tv(bars[0]['b'])['bar']['logo']; self.assertNotEqual(n,A['bar']['logo']); self.assertEqual(tv(bars[1]['b'])['bar'],B['bar'])   # cambió el logo de uno; el otro sigue igual
+  r=urllib.request.urlopen(BASE+bars[0]['b']+'/api/tv/events',timeout=5); self.assertIn(n,r.readline().decode()); r.close()
+  # Preferencias por bar, solo del administrador, y sobreviven al reinicio.
+  o=Person(); ok(o('/api/owner/reset',{'token':bars[0]['link'].split('=')[1],'password':'clave-tele-1','invite':True})); ok(o('/api/owner/login',{'login':bars[0]['username'],'password':'clave-tele-1'}))
+  self.assertEqual(A['screen'],{'mode':'logo','info':True}); S=bars[0]['b']+'/api/settings'; self.assertEqual(Person()(S,{'tv_mode':'limpia'})[0],401); self.assertEqual(o(S,{'tv_mode':'otra'})[0],400); self.assertNotEqual(o(bars[1]['b']+'/api/settings',{'tv_mode':'limpia'})[0],200)
+  ok(o(S,{'tv_mode':'limpia','tv_info':False})); stop(); start(); self.assertEqual([tv(r['b'])['screen'] for r in bars],[{'mode':'limpia','info':False},{'mode':'logo','info':True},{'mode':'logo','info':True}]); ok(o(S,{'tv_mode':'franja'})); self.assertEqual(tv(bars[0]['b'])['screen'],{'mode':'franja','info':False})
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

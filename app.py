@@ -1,4 +1,4 @@
-import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urllib.parse, threading
+import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urllib.parse, threading, zlib
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -194,14 +194,21 @@ def admin_song(c,video,info,mode,by='Administrador'):
  if not cur: nextsong(c)
  return 200,{'ok':True,'playing':setting(c,'current')==str(rid),'position':music.place(c,rid)}
 tv_slots=threading.Semaphore(100)
+ROOT_LOGO=(ROOT/'logo.jpg').read_bytes()   # el logo de NEBULA CLUB BAR, el primer bar; ningún otro lo usa
+TV_MODES=('logo','limpia','franja')   # logo sobre el video, sin logo, o logo en una franja fuera del video
+def tv_brand():
+ """Marca del bar de esta solicitud, tal como está en su perfil. 'logo' es la huella del archivo: cambia cuando cargan otro."""
+ b=multibar.get(multibar.current_id()); logo=multibar.logo() if b['logo'] else (ROOT_LOGO,'') if b['id']==1 and b['name'].strip().lower()=='nebula club bar' else None
+ return {'id':b['id'],'name':b['name'],'logo':'%08x'%zlib.crc32(logo[0]) if logo else '','whatsapp':b['phone2'],'phone':b['phone'],'address':', '.join(x for x in (b['address'],b['city']) if x)}
 def tv_state():
- # Solo reproducción y mesa de cada solicitud: nada de nombres, celulares, créditos ni claves.
+ # Solo reproducción y mesa de cada solicitud: nada de nombres, celulares, créditos ni claves de clientes.
+ marca=tv_brand()
  with db() as c:
   c.execute('BEGIN IMMEDIATE')
   if not setting(c,'current'): nextsong(c)
   cur=c.execute("SELECT id,video,title,artist,thumb,mesa,genre,dedication FROM requests WHERE id=? AND status='playing'",(setting(c,'current') or 0,)).fetchone()
   queue=music.marked(rows(c,"SELECT id,title,artist,thumb,mesa FROM requests WHERE status='queued' ORDER BY "+music.ORDER)) if music.on(c,'show_next') else None
-  return {'room':setting(c,'room'),'paused':setting(c,'paused')=='1','current':clean(cur),'next':queue[0]['title'] if queue else None,'queue':queue,'auto':radio.info(c),'promos':[r['text'] for r in c.execute('SELECT text FROM promos ORDER BY id')],'contest':party.contest(c,public=True),'ranking':party.ranking(c)[:3] if party.flags(c)['on'] else []}
+  return {'bar':marca,'screen':{'mode':setting(c,'tv_mode'),'info':music.on(c,'tv_info')},'room':setting(c,'room'),'paused':setting(c,'paused')=='1','current':clean(cur),'next':queue[0]['title'] if queue else None,'queue':queue,'auto':radio.info(c),'promos':[r['text'] for r in c.execute('SELECT text FROM promos ORDER BY id')],'contest':party.contest(c,public=True),'ranking':party.ranking(c)[:3] if party.flags(c)['on'] else []}
 def kick():
  # Si todo estaba en silencio, arranca apenas hay música lista.
  with db() as c:
@@ -918,7 +925,7 @@ class Handler(BaseHTTPRequestHandler):
      u=c.execute('SELECT name,blocked,mesa,off FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
      me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'invites':c.execute("SELECT COUNT(*) FROM pq_invites i JOIN pq_rooms r ON r.id=i.room WHERE i.phone=? AND r.status='waiting'",(d['phone'],)).fetchone()[0],'off':clientes.off(u['off']),'credits':balance(c,d['phone']) if ok else None,'delivery':servicio.live(c,d['phone']) if ok else None}
     queue=music.marked(rows(c,"SELECT id,video,title,artist,thumb,mesa,genre,status FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER))
-    data={'delivery':servicio.delivers(c),'parques':parques.enabled(c),'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
+    data={'delivery':servicio.delivers(c),'parques':parques.enabled(c),'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'tv_mode':setting(c,'tv_mode'),'tv_info':music.on(c,'tv_info'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
      me=args.get('equipo',[''])[0]
      if re.fullmatch(r'e[a-z0-9]{6,20}',me): sound_mark(me,args.get('suena')==['1'])
@@ -1248,7 +1255,10 @@ class Handler(BaseHTTPRequestHandler):
     if self.owner(): owners.close(self.cookie('propietario'))
     return self.send(200,{'ok':True},cookie='session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict')
    if p=='/api/settings':
-    for key in ('autodj','show_next'):
+    if 'tv_mode' in d:
+     if d['tv_mode'] not in TV_MODES: return self.send(400,{'error':'Elige cómo se ve la pantalla de TV.'})
+     setval(c,'tv_mode',d['tv_mode'])
+    for key in ('autodj','show_next','tv_info'):
      if key in d: setval(c,key,'1' if d[key] else '0')
     if 'delivery' in d: setval(c,'domicilios','1' if d['delivery'] else '0')
     if 'room' in d: setval(c,'room',str(d['room']).strip()[:60] or 'NEBULA CLUB')

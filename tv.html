@@ -1,53 +1,64 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NEBULA CLUB BAR TV</title><link rel="icon" href="/logo.jpg"><style>
 html,body{margin:0;height:100%;background:#000;color:#fff;font:2.2vmin system-ui,sans-serif;overflow:hidden}[hidden]{display:none!important}
-#stage{display:flex;flex-direction:column;height:100%}#video{flex:1;min-height:0;position:relative}#video>*{position:absolute;top:0;left:0;width:100%;height:100%;border:0}
-#bar{display:flex;align-items:center;gap:2vmin;padding:1.2vmin 2vmin;background:#161022}#bar div{flex:1;min-width:0}#promo{color:#ffd166;font-weight:700}.fade{animation:fade .8s ease}@keyframes fade{from{opacity:0;transform:translateY(1vmin)}}#dedication{color:#ff9bd6}#wait .promo{font-size:1.6em;color:#ffd166}#title,#next{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#title{font-weight:700;font-size:1.3em}#next{color:#b4bfdf}
+#stage{position:fixed;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;background:#000}#video{flex:1;min-height:0;position:relative;overflow:hidden}#video>*{position:absolute;top:0;left:0;width:100%;height:100%;border:0}
+/* Todo lo que va sobre el video: no recibe toques y no le quita espacio. */
+#hud{position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none;text-shadow:0 .2vmin .5vmin #000,0 0 1.6vmin #000d}
+#brand{position:absolute;top:3vmin;right:3vmin;max-width:26vw;text-align:right}#brand img{display:block;margin-left:auto;max-width:24vw;max-height:18vmin;width:auto;height:auto;object-fit:contain}#brandName{font-size:2em;font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+#info{margin-top:1.2vmin;font-size:.95em;font-weight:600;line-height:1.35}#info b{display:block;font-size:1.15em;font-weight:800}#info span{display:block;overflow-wrap:anywhere}
+#song{position:absolute;left:0;bottom:0;box-sizing:border-box;width:32vw;padding:8vmin 5vmin 3.4vmin 3vmin;background:radial-gradient(130% 120% at 0 100%,#000c 0,#0006 45%,#0000 72%)}#title{font-weight:800;font-size:1.5em;line-height:1.15;max-height:2.3em;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}#artist{margin-top:.4vmin;font-size:1.1em;font-weight:600;color:#e6e9f7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#dedication{margin-top:.6vmin;color:#ffb3e0;font-weight:600}
+#line{position:relative;height:.6vmin;min-height:3px;margin-top:1.5vmin;border-radius:9px;background:#ffffff47}#fill{position:absolute;top:0;left:0;bottom:0;width:0;border-radius:9px;background:#8b3df0;background:linear-gradient(90deg,var(--a,#7c4dff),var(--b,#ff5fc4));transition:width .5s linear}#fill:after{content:'';position:absolute;right:-.7vmin;top:50%;width:1.4vmin;height:1.4vmin;margin-top:-.7vmin;border-radius:50%;background:#fff;box-shadow:0 0 1.6vmin #fff}
+#promo{position:absolute;top:3vmin;left:3vmin;max-width:44vw;color:#ffd166;font-weight:700;font-size:1.1em}#promo:empty,#dedication:empty,#artist:empty{display:none}.fade{animation:fade .8s ease}@keyframes fade{from{opacity:0;transform:translateY(1vmin)}}#wait .promo{font-size:1.6em;color:#ffd166}
+#fs{position:absolute;right:3vmin;bottom:3vmin;z-index:3}
+/* Logo fuera del video: una franja delgada abajo y nada encima. */
+.franja #hud{position:relative;flex:none;top:auto;left:auto;right:auto;bottom:auto;display:flex;align-items:center;padding:1.2vmin 2.4vmin;background:#0a0f22;text-shadow:none}.franja #song{position:static;order:1;flex:1;min-width:0;width:auto;padding:0;background:none}.franja #title{display:block;white-space:nowrap;text-overflow:ellipsis}.franja #promo{position:static;order:2;max-width:30vw;margin:0 3vmin}.franja #brand{position:static;order:3;display:flex;align-items:center;max-width:48vw}.franja #brand img{max-height:10vmin;max-width:18vw}.franja #info{margin:0 0 0 2vmin;text-align:left;font-size:.85em}.franja #fs{position:static;border-radius:0;padding:1vmin}
 button{font:inherit;border:0;border-radius:1.5vmin;padding:1.5vmin 3vmin;color:#fff;background:linear-gradient(135deg,#6442e8,#c026d3);cursor:pointer}button:focus{outline:.6vmin solid #ffd166}
 .full{position:fixed;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vmin;text-align:center;padding:4vmin;background:radial-gradient(circle at 50% 30%,#1d2750,#060915 70%)}
 .brandlogo{width:44vmin;height:44vmin;border-radius:5vmin;box-shadow:0 0 8vmin #c026d399;animation:float 3s ease-in-out infinite}@keyframes float{50%{transform:translateY(-2vmin) scale(1.04)}}
 h1{margin:0;font-size:6vmin;background:linear-gradient(90deg,#ffb86b,#ff6ec7,#9b8cff);-webkit-background-clip:text;background-clip:text;color:transparent}
-#main{flex:1;min-height:0;display:flex}#side{width:30%;min-width:0;display:flex;flex-direction:column;background:linear-gradient(180deg,#151c3a,#0f0a1c 60%);border-left:.4vmin solid #ffd166}
-#nowBox{display:flex;align-items:center;padding:1.6vmin;background:linear-gradient(120deg,#6d28d9,#be185d);border-bottom:.4vmin solid #ffd166}#nowBox img{width:11vmin;height:11vmin;object-fit:cover;border-radius:1.4vmin;margin-right:1.6vmin;flex:none}#nowBox div.t{flex:1;min-width:0}#nowBox small{display:block;color:#ffe08a;font-weight:800;font-size:.85em}#nowBox b{display:block;font-size:1.15em;line-height:1.2;max-height:2.4em;overflow:hidden}#nowBox span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f3e8ff}
-.eq{display:flex;align-items:flex-end;height:6vmin;margin-left:1vmin;flex:none}.eq i{width:.9vmin;height:100%;margin-left:.5vmin;border-radius:.5vmin;background:#ffd166;transform-origin:bottom;transform:scaleY(.25);animation:eq .7s ease-in-out infinite alternate}.eq i:nth-child(2){animation-duration:.5s;background:#ff6ec7}.eq i:nth-child(3){animation-duration:.85s}.eq i:nth-child(4){animation-duration:.6s;background:#ff6ec7}.eq.off i{animation:none}@keyframes eq{to{transform:scaleY(1)}}
-#side h2{margin:0;padding:1.6vmin 1.6vmin 1vmin;font-size:1.35em;color:#ffd166}#list{flex:1;min-height:0;overflow:hidden;position:relative}
-.row{display:flex;align-items:center;padding:1vmin 1.6vmin;border-bottom:1px solid #28335e}.row .n{width:2.2em;flex:none;font-size:1.4em;font-weight:800;color:#ffd166}.row.vip .n{color:#ff6ec7}.row img{width:7.4vmin;height:7.4vmin;object-fit:cover;border-radius:1vmin;margin-right:1.4vmin;flex:none}.row div.t{flex:1;min-width:0}.row b,.row span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row span{color:#cfc4ea;font-size:.88em}.row.in{animation:fade .6s ease}
-.empty{padding:5vmin 2vmin;text-align:center;font-size:1.5em;font-weight:800;color:#ffd166}
-@media (max-aspect-ratio:1/1){html,body{font-size:15px}#main{flex-direction:column}#video{flex:none;height:56.25vw;max-height:50vh}.row img{width:44px;height:44px}#nowBox img{width:60px;height:60px}.eq{height:30px}.eq i{width:5px}#side{width:100%;flex:1;min-height:0;border-left:0}#list{overflow-y:auto}}
-@media (prefers-reduced-motion:reduce){.eq i{animation:none;transform:scaleY(.6)}}
+#wait .brandlogo{width:auto;height:auto;max-width:70vw;max-height:40vmin;object-fit:contain;border-radius:0;box-shadow:none}
+@media (max-width:900px),(max-height:500px){html,body{font-size:13px}#brand{max-width:34vw}#brand img{max-width:32vw;max-height:84px}#song{width:44vw}}
+@media (max-aspect-ratio:1/1){html,body{font-size:15px}#brand{top:16px;right:16px;max-width:60vw}#brand img{max-width:46vw;max-height:104px}#fs{right:auto;left:16px;bottom:auto;top:16px;padding:10px 14px;font-size:13px}#promo{top:auto;bottom:150px;left:16px;max-width:80vw}#song{width:100%;padding:40px 16px 26px}.franja #hud{flex-wrap:wrap}.franja #song{flex-basis:100%;padding:0}.franja #brand{max-width:100%;margin-top:10px}}
+@media (prefers-reduced-motion:reduce){#fill{transition:none}}
 </style><link rel="stylesheet" href="/nebula/imagen.css?v=10"></head><body class="tv">
-<div id="stage"><div id="main"><div id="video"><div id="player"></div></div><div id="side" hidden><div id="nowBox"></div><h2 id="listTitle">🎵 PRÓXIMAS CANCIONES</h2><div id="list"></div></div></div><div id="bar"><div><div id="title"></div><div id="dedication"></div><div id="next"></div><div id="promo"></div></div><button id="fs">⛶ Pantalla completa</button></div></div>
-<div id="wait" class="full"><img class="brandlogo" src="/logo.jpg" alt="Nebula Club Bar"><h1>NEBULA CLUB BAR</h1><div id="room"></div><div id="hint">¡Pide tu canción y pon el ambiente!</div><div class="promo" id="waitPromo"></div><button id="start">▶ Iniciar pantalla</button></div>
+<div id="stage"><div id="video"><div id="player"></div></div><div id="hud"><div id="brand"><img id="brandImg" alt="" hidden><div id="brandName" hidden></div><div id="info" hidden><b id="infoName"></b><span id="infoPhone"></span><span id="infoPlace"></span></div></div><div id="promo"></div><div id="song" hidden><div id="title"></div><div id="artist"></div><div id="dedication"></div><div id="line"><div id="fill"></div></div></div></div><button id="fs" hidden>⛶ Pantalla completa</button></div>
+<div id="wait" class="full"><img class="brandlogo" id="waitImg" alt="" hidden><h1 id="waitName">NEBULA CLUB BAR</h1><div id="room"></div><div id="hint">¡Pide tu canción y pon el ambiente!</div><div class="promo" id="waitPromo"></div><button id="start">▶ Iniciar pantalla</button></div>
 <script>
-var $=function(id){return document.getElementById(id)},state=null,player=null,ready=false,started=false,loaded=0,reported=0,timer=null;
+var $=function(id){return document.getElementById(id)},state=null,player=null,ready=false,started=false,loaded=0,reported=0,timer=null,barId=0,fault='';
 function full(){var e=document.documentElement,f=e.requestFullscreen||e.webkitRequestFullscreen;if(document.fullscreenElement||document.webkitFullscreenElement){(document.exitFullscreen||document.webkitExitFullscreen).call(document)}else if(f){f.call(e)}}
 $('fs').onclick=full;
+// El botón solo sale cuando hace falta: si ya está en pantalla completa, o el equipo no la ofrece, se esconde.
+function askFull(){var e=document.documentElement,can=e.requestFullscreen||e.webkitRequestFullscreen,now=document.fullscreenElement||document.webkitFullscreenElement||(innerWidth>=screen.width&&innerHeight>=screen.height),was=$('fs').hidden;$('fs').hidden=!started||!can||!!now;if(was!==$('fs').hidden)fit()}
+// El video cubre toda la pantalla aunque no sea 16:9. En un celular vertical, o en una pantalla demasiado ancha, se ve completo y sin recortes.
+function fit(){var v=$('video'),p=$('player'),W=v.clientWidth,H=v.clientHeight,k=W/H,w=W,h=H;if(!p||!W||!H)return;if(document.body.className.indexOf('franja')<0&&k>1.3&&k<2.25){if(k<16/9)w=H*16/9;else h=W*9/16}
+ p.style.width=Math.ceil(w)+'px';p.style.height=Math.ceil(h)+'px';p.style.left=Math.floor((W-w)/2)+'px';p.style.top=Math.floor(H-h)+'px'}   // lo que sobra se recorta arriba: abajo van las letras
+function resized(){fit();askFull()}
+addEventListener('resize',resized);['fullscreenchange','webkitfullscreenchange'].forEach(function(n){document.addEventListener(n,function(){setTimeout(resized,150)})});
 $('start').onclick=function(){started=true;$('start').hidden=true;if(!document.fullscreenElement)full();var s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s);paint()};
 var turn=0,shown='';
 function notices(){var s=state||{},list=(s.promos||[]).map(function(p){return '📣 '+p}),k=s.contest;
  if(k)list.unshift(k.status==='open'?'🎁 Concurso: '+k.title+' · '+k.count+' participando. ¡Entra desde tu celular!':'🎉 ¡Mesa '+k.winner+' ganó: '+k.title+'!');
- if(s.ranking&&s.ranking.length)list.push('🏆 Juegos · '+s.ranking.map(function(x){return 'Mesa '+x.mesa+': '+x.points}).join('  ·  '));return list}
-function promo(){var p=notices(),t=p.length?p[turn%p.length]:'';if(t===shown)return;shown=t;['promo','waitPromo'].forEach(function(id){var e=$(id);e.textContent=t;e.className=e.className.replace(' fade','');void e.offsetWidth;e.className+=' fade'})}
+ if(s.ranking&&s.ranking.length)list.push('🏆 Juegos · '+s.ranking.map(function(x){return 'Mesa '+x.mesa+': '+x.points}).join('  ·  '));if(s.next)list.push('🎵 Sigue: '+s.next);return list}
+// Sobre el video cada aviso sale 8 segundos y descansa 16, para no estorbar. En la franja y en la espera se quedan.
+function promo(){var p=notices(),still=!$('wait').hidden||document.body.className.indexOf('franja')>=0,t=fault||(p.length?still?p[turn%p.length]:turn%3?'':p[Math.floor(turn/3)%p.length]:'');if(t===shown)return;shown=t;['promo','waitPromo'].forEach(function(id){var e=$(id);e.textContent=t;e.className=e.className.replace(' fade','');void e.offsetWidth;e.className+=' fade'})}
 setInterval(function(){turn++;promo()},8000);
-// Lista de la cola: se actualiza por separado del reproductor y conserva las filas que no cambian.
-var rowsById={},queueKey='',nowKey='',topAt=0;
-function node(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
-function cover(src){var i=node('img');i.alt='';if(/^https:/.test(src||''))i.src=src;else i.style.visibility='hidden';return i}
-function who(x){return x.mesa==='DJ'?(x.genre?'🎧 Auto · '+x.genre:'🎧 Música automática'):x.mesa==='Barra'?'👑 Administrador':'🪑 Mesa '+x.mesa}
-function sub(x){return (x.artist?x.artist+' · ':'')+who(x)}
-function paintNow(x){var key=JSON.stringify([x&&x.id,state.paused]);if(key===nowKey)return;nowKey=key;var b=$('nowBox');b.innerHTML='';b.style.display=x?'':'none';if(!x)return;
- var t=node('div','t'),eq=node('div','eq'+(state.paused?' off':''));t.appendChild(node('small','',state.paused?'⏸ EN PAUSA':'🔊 SONANDO AHORA'));t.appendChild(node('b','',x.title));t.appendChild(node('span','',sub(x)));for(var i=0;i<4;i++)eq.appendChild(node('i'));b.appendChild(cover(x.thumb));b.appendChild(t);b.appendChild(eq)}
-function paintQueue(){var q=state.queue,list=$('list');$('side').hidden=!q;if(!q)return;paintNow(state.current);var key=JSON.stringify(q);if(key===queueKey)return;queueKey=key;
- var first={},keep={},i;for(i in rowsById)first[i]=rowsById[i].offsetTop;$('listTitle').textContent='🎵 PRÓXIMAS CANCIONES'+(q.length?' ('+q.length+')':'');
- if(!q.length){rowsById={};list.innerHTML='';list.appendChild(node('div','empty','¡Pide tu canción y pon el ambiente!'));return}
- var e=list.querySelector('.empty');if(e)list.removeChild(e);
- q.forEach(function(x,n){var r=rowsById[x.id];if(!r){r=node('div','row in');r.appendChild(node('div','n'));r.appendChild(cover(x.thumb));var t=node('div','t');t.appendChild(node('b','',x.title));t.appendChild(node('span','',sub(x)));r.appendChild(t)}
-  r.className='row'+(x.priority?' vip':'')+(rowsById[x.id]?'':' in');r.firstChild.textContent=n+1;keep[x.id]=r;if(list.children[n]!==r)list.insertBefore(r,list.children[n]||null)});
- for(i in rowsById)if(!keep[i]&&rowsById[i].parentNode)list.removeChild(rowsById[i]);rowsById=keep;
- Object.keys(keep).forEach(function(id){var d=first[id]===undefined?0:first[id]-keep[id].offsetTop;if(d&&keep[id].animate)keep[id].animate([{transform:'translateY('+d+'px)'},{transform:'none'}],{duration:600,easing:'ease-out'})})}
-// En el televisor nadie puede deslizar: si la lista no cabe, avanza sola y vuelve al inicio.
-setInterval(function(){var l=$('list'),max=l.scrollHeight-l.clientHeight;if(getComputedStyle(l).overflowY!=='hidden')return;var h=l.firstChild&&l.firstChild.offsetHeight||1,page=Math.max(1,Math.floor(l.clientHeight/h))*h;topAt=max<=2||topAt>=max-2?0:Math.min(max,topAt+page);if(l.scrollTo&&'scrollBehavior' in l.style)l.scrollTo({top:topAt,behavior:'smooth'});else l.scrollTop=topAt},7000);
-function paint(){if(!state)return;paintQueue();var x=state.current;$('room').textContent=(/^(turockola|nebula)/i.test(state.room)||state.room===document.querySelector('h1').textContent)?'':state.room;$('wait').hidden=started&&!!x;
- $('title').textContent=x?(state.paused?'⏸ ':'♫ ')+x.title:'';$('dedication').textContent=x&&x.dedication?'💌 '+x.dedication:'';$('next').textContent=state.next?'Sigue: '+state.next:state.auto&&state.auto.on&&state.auto.genre?'🎧 Si nadie pide, sigue: '+state.auto.genre:'';
+// La marca sale del perfil del bar al que pertenece esta pantalla y se actualiza sola. Si llegara el dato de otro bar, no se pinta.
+var brandKey='',logoNow='';
+function put(id,t){$(id).textContent=t;$(id).hidden=!t}
+function showLogo(src){var on=state.screen.mode!=='limpia',name=state.bar.name;$('brandImg').hidden=!src||!on;$('brandName').hidden=!!src||!on;$('brandName').textContent=name;$('waitImg').hidden=!src;if(src){$('brandImg').src=src;$('waitImg').src=src}$('brandImg').alt=$('waitImg').alt='Logo de '+name}
+function brand(){var b=state.bar,v=state.screen,key=JSON.stringify([b,v]);if(key===brandKey)return;brandKey=key;
+ document.body.className='tv'+(v.mode==='franja'?' franja':'');document.title=b.name+' TV';$('waitName').textContent=b.name;
+ $('info').hidden=!v.info;$('infoName').textContent=b.name;$('infoName').hidden=!b.logo&&v.mode!=='limpia';put('infoPhone',b.whatsapp?'WhatsApp '+b.whatsapp:b.phone?'Tel. '+b.phone:'');put('infoPlace',b.address);
+ var src=b.logo?'/logo.jpg?v='+b.logo:'';if(!src){logoNow='';showLogo('')}else if(src===logoNow)showLogo(src);else{var i=new Image();i.onload=function(){if(state.bar.logo===b.logo){logoNow=src;showLogo(src)}};i.onerror=function(){if(!logoNow)showLogo('');brandKey=''};i.src=src}
+ fit()}
+// Línea de reproducción con el tiempo real del video.
+setInterval(function(){var d=0,t=0;try{if(ready&&loaded){d=player.getDuration()||0;t=player.getCurrentTime()||0}}catch(e){}$('fill').style.width=(d?Math.min(100,t/d*100):0)+'%'},500);
+// Letras: las que trae el propio video en YouTube. Se prefieren las escritas por personas, en español si las hay.
+var wordsFor=0;
+function words(){try{var L=player.getOption('captions','tracklist')||[],good=L.filter(function(x){return x.kind!=='asr'}),es=good.filter(function(x){return /^es/.test(x.languageCode)})[0]||good[0];
+ player.setOption('captions','fontSize',2);player.setOption('captions','displaySettings',{color:'#fff',backgroundOpacity:0,windowOpacity:0,charEdgeStyle:4,fontSizeIncrement:2});
+ if(es&&wordsFor!==loaded){wordsFor=loaded;player.setOption('captions','track',{languageCode:es.languageCode})}}catch(e){}}
+function paint(){if(!state)return;brand();var x=state.current,name=state.bar.name;$('room').textContent=(/^(turockola|nebula)/i.test(state.room)||state.room===name)?'':state.room;$('wait').hidden=started&&!!x;askFull();
+ $('song').hidden=!x;$('title').textContent=x?(state.paused?'⏸ ':'')+x.title:'';$('artist').textContent=x&&x.artist||'';$('dedication').textContent=x&&x.dedication?'💌 '+x.dedication:'';if(x&&loaded!==x.id)fault='';
  promo();if(!started||!ready)return;
  if(!x){if(loaded){player.stopVideo();loaded=0}return}
  if(loaded!==x.id){loaded=x.id;player.loadVideoById(x.video)}
@@ -55,8 +66,8 @@ function paint(){if(!state)return;paintQueue();var x=state.current;$('room').tex
 function ended(error){var id=loaded;fetch('/api/tv/ended',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,error:!!error})}).then(function(r){return r.json()}).then(function(r){
  // Si el servidor aún no la da por terminada, se intenta de nuevo en unos segundos.
  if(!r.advanced&&state.current&&state.current.id===id)setTimeout(function(){if(loaded===id)ended(error)},5000)}).catch(function(){setTimeout(function(){if(loaded===id)ended(error)},5000)})}
-window.onYouTubeIframeAPIReady=function(){player=new YT.Player('player',{width:'100%',height:'100%',playerVars:{autoplay:1,controls:0,rel:0,playsinline:1},events:{onReady:function(){ready=true;paint()},onStateChange:function(e){if(e.data===0&&reported!==loaded){reported=loaded;ended()}},onError:function(){$('next').textContent='Este video no se puede reproducir. En breve sigue la música…';if(reported!==loaded){reported=loaded;ended(true)}}}})};
-function receive(d){state=d;paint()}
+window.onYouTubeIframeAPIReady=function(){player=new YT.Player('player',{width:'100%',height:'100%',playerVars:{autoplay:1,controls:0,rel:0,playsinline:1,cc_load_policy:1,cc_lang_pref:'es',iv_load_policy:3},events:{onApiChange:words,onReady:function(){ready=true;fit();paint()},onStateChange:function(e){if(e.data===0&&reported!==loaded){reported=loaded;ended()}},onError:function(){fault='Este video no se puede reproducir. En breve sigue la música…';promo();if(reported!==loaded){reported=loaded;ended(true)}}}})};
+function receive(d){if(barId&&d.bar.id!==barId){location.reload();return}barId=d.bar.id;state=d;paint()}
 // Avisa al servidor que esta pantalla está dando sonido.
 setInterval(function(){if(started&&ready)fetch('/api/tv/alive').catch(function(){})},3000);
 function poll(){if(!timer)timer=setInterval(function(){fetch('/api/tv/state').then(function(r){return r.json()}).then(receive).catch(function(){})},3000)}

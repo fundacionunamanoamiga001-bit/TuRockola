@@ -116,3 +116,6 @@ Diarias, 7 por base, en `backups/` de cada bar y `backups-plataforma/`. Están e
 `bajas.py` archiva, reactiva y elimina bares. Estados en `bars.status`: `active`, `suspended`, `archived` y `deleted` (solo queda el nombre). `bar_bajas` es de solo agregar.
 
 `nebula/logos.js` abre en grande el logo del bar al tocarlo y prepara los logos nuevos sin perder calidad. `/api/logo` dice de qué bar es y si ya cargó uno.
+
+## Pantalla de TV
+`/api/tv/state` y `/api/tv/events` llevan `bar` (nombre, contacto y huella `logo` del archivo, siempre del bar de la dirección) y `screen` (`tv_mode`: `logo`, `limpia` o `franja`; `tv_info`). La página guarda el id del bar y se recarga si llegara otro. La cola no se dibuja, pero sigue igual en el servidor. Las letras son los subtítulos del reproductor de YouTube: su tamaño se pide con `setOption('captions',…)`; el color y la sombra dependen de YouTube. Las normas de YouTube (*Required Minimum Functionality*) no admiten elementos encima del reproductor incrustado: el modo `franja` es el que los deja fuera.

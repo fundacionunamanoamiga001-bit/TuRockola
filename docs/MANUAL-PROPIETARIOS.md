@@ -13,6 +13,7 @@ Si el enlace venció, pide uno nuevo a NEBULA CLUB.
 1. En **Nombre, logo y datos del bar** sube tu logo y escribe tu mensaje de bienvenida.
 2. En **Enlace para tus clientes** toca **Imprimir código para las mesas** y pon el código QR en cada mesa.
 3. En el televisor o computador abre **Pantalla de televisión** y toca **Iniciar pantalla**. Deja esa página abierta: por ahí suena la música.
+   El video ocupa toda la pantalla, con el logo de tu bar arriba a la derecha y la canción abajo a la izquierda. El logo, el nombre, el WhatsApp (campo **Otro teléfono o WhatsApp**) y la dirección salen de los datos de tu bar: si los cambias, la TV se actualiza sola. En **Configuración general** eliges pantalla completa con logo, sin logo, o el logo en una franja fuera del video, y si se muestran los datos. Las letras aparecen cuando el video las trae en YouTube.
 4. En **Configuración** define cuántos créditos cuesta una canción.
 5. Si tu plan incluye punto de venta, crea tus productos y abre la caja antes de vender.
 
