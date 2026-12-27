@@ -110,3 +110,5 @@ Diarias, 7 por base, en `backups/` de cada bar y `backups-plataforma/`. Están e
 - `admin_song` y `/api/control` `play` nunca cambian la canción actual. Solo la cambian el final del video, `next`, eliminar o bloquear la que suena.
 - `requests.asked_by` guarda qué administrador la pidió. Ese nombre y el del cliente solo salen en `music.fila` (panel y POS), nunca en `/api/state` ni en la TV.
 - `YOUTUBE_API_URL` existe para simular YouTube en las pruebas; en producción no se configura.
+
+`categorias.py` guarda las categorías del POS (`pos_categories`); los productos conservan el nombre de su categoría y al renombrarla se actualizan juntos. La paleta común está en `nebula/imagen.css`.

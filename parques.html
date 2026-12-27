@@ -1,24 +1,24 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Parqués · NEBULA CLUB BAR</title><link rel="icon" href="/logo.jpg">
 <style>
-*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:linear-gradient(#2a1152,#0c0818 420px) #0c0818;color:#fff;font:16px/1.4 system-ui,sans-serif;min-height:100vh}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:linear-gradient(#151c3a,#0c0818 420px) #0c0818;color:#fff;font:16px/1.4 system-ui,sans-serif;min-height:100vh}
 main{max-width:1100px;margin:auto;padding:12px}header{display:flex;align-items:center;gap:10px;margin-bottom:10px}header img{width:44px;height:44px;border-radius:10px}header b{flex:1}
-.card{background:#1b1430;border:1px solid #3d2d66;border-radius:18px;padding:14px;margin:10px 0}h2{font-size:19px;margin:0 0 8px}
-button,.link{font:inherit;font-weight:700;color:#fff;background:linear-gradient(135deg,#7c3aed,#c026d3);border:0;border-radius:12px;padding:12px 14px;min-height:46px;cursor:pointer;text-decoration:none;display:inline-block}
-button.alt,.link{background:#332653}button.red{background:#a11d4a}button:disabled{opacity:.45}
+.card{background:#10162e;border:1px solid #28335e;border-radius:18px;padding:14px;margin:10px 0}h2{font-size:19px;margin:0 0 8px}
+button,.link{font:inherit;font-weight:700;color:#fff;background:linear-gradient(135deg,#6442e8,#c026d3);border:0;border-radius:12px;padding:12px 14px;min-height:46px;cursor:pointer;text-decoration:none;display:inline-block}
+button.alt,.link{background:#222c56}button.red{background:#a11d4a}button:disabled{opacity:.45}
 input,select{font:inherit;width:100%;padding:12px;border-radius:12px;border:1px solid #4a3878;background:#130d24;color:#fff;margin:4px 0}
-.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.muted{color:#bdb2d6;font-size:14px}
-.row{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#261e40;border-radius:12px;padding:10px;margin:6px 0;flex-wrap:wrap}.row small{display:block;color:#bdb2d6}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.muted{color:#b4bfdf;font-size:14px}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#151c3a;border-radius:12px;padding:10px;margin:6px 0;flex-wrap:wrap}.row small{display:block;color:#b4bfdf}
 .dot{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px;border:1px solid #fff8}
 .cols{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}.cols>div{min-width:0}@media(min-width:900px){.cols{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start}}
-#boardBox{overflow:auto;border-radius:18px;background:#120c22;border:1px solid #3d2d66;max-height:85vh}#board{display:block;width:100%;height:auto;touch-action:manipulation}#boardBox.zoom #board{width:230%}
-#turn{font-size:18px;font-weight:700}#dice{display:flex;gap:10px;margin:8px 0;justify-content:center}.die{width:58px;height:58px;border-radius:12px;background:#fff;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);padding:7px}.die i{width:11px;height:11px;border-radius:50%;background:#1b1430;place-self:center}.die.used{opacity:.3}
+#boardBox{overflow:auto;border-radius:18px;background:#120c22;border:1px solid #28335e;max-height:85vh}#board{display:block;width:100%;height:auto;touch-action:manipulation}#boardBox.zoom #board{width:230%}
+#turn{font-size:18px;font-weight:700}#dice{display:flex;gap:10px;margin:8px 0;justify-content:center}.die{width:58px;height:58px;border-radius:12px;background:#fff;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);padding:7px}.die i{width:11px;height:11px;border-radius:50%;background:#10162e;place-self:center}.die.used{opacity:.3}
 .rolling{animation:shake .5s}@keyframes shake{25%{transform:rotate(40deg) translateY(-8px)}75%{transform:rotate(-40deg)}}
 .move{animation:pulse 1s infinite;cursor:pointer}@keyframes pulse{50%{stroke:#fff;stroke-width:9}}
-#chatList{max-height:220px;overflow:auto}#chatList p{margin:4px 0;overflow-wrap:anywhere}.chips{display:flex;gap:6px;overflow-x:auto;padding:6px 0}.chips button{white-space:nowrap;background:#332653;min-height:40px;padding:8px 10px}
+#chatList{max-height:220px;overflow:auto}#chatList p{margin:4px 0;overflow-wrap:anywhere}.chips{display:flex;gap:6px;overflow-x:auto;padding:6px 0}.chips button{white-space:nowrap;background:#222c56;min-height:40px;padding:8px 10px}
 #msg{position:fixed;left:12px;right:12px;bottom:14px;background:#ffd166;color:#221;border-radius:12px;padding:12px;font-weight:700;z-index:9;max-width:600px;margin:auto}
 #party{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:8}#party span{position:absolute;top:-40px;font-size:28px;animation:fall 3.5s linear forwards}@keyframes fall{to{transform:translateY(110vh) rotate(540deg)}}
-</style><link rel="stylesheet" href="/nebula/imagen.css?v=9"><script src="/nebula/atras.js?v=2"></script></head><body><main>
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=10"><script src="/nebula/atras.js?v=2"></script></head><body><main>
 <header><img src="/logo.jpg" alt=""><b>🎲 PARQUÉS<br><span class="muted">NEBULA CLUB BAR</span></b><a class="link" id="exit" href="/cliente">← Volver</a></header>
 <div id="closed" class="card" hidden></div>
 <section id="lobby" hidden>
@@ -63,13 +63,13 @@ const sv=(t,a,parent,text)=>{let e=document.createElementNS(NS,t);for(let k in a
 const pt=(i,r)=>{let a=i/84*2*Math.PI-Math.PI/2;return[500+r*Math.cos(a),500+r*Math.sin(a)]};
 function spot(seat,rel){if(rel<83)return pt((seat*7+rel)%84,400);let lane=(seat*7+83)%84;return rel<88?pt(lane,368-(rel-83)*29):pt(lane,205)}
 function drawBoard(svg,v,onPiece){svg.replaceChildren();let by={};v.players.forEach((p,i)=>{if(!p.left)by[p.seat]=i});
- sv('circle',{cx:500,cy:500,r:496,fill:'#171030',stroke:'#4c2889','stroke-width':6},svg);
+ sv('circle',{cx:500,cy:500,r:496,fill:'#171030',stroke:'#28335e','stroke-width':6},svg);
  sv('circle',{cx:500,cy:500,r:400,fill:'none',stroke:'#2d2150','stroke-width':34},svg);
  for(let s=0;s<12;s++){let c=COLORS[s],used=s in by;for(let k=83;k<88;k++){let[x,y]=spot(s,k);sv('circle',{cx:x,cy:y,r:13,fill:c,opacity:used?.75:.25},svg)}
   let[jx,jy]=pt(s*7+3,458);sv('circle',{cx:jx,cy:jy,r:37,fill:c,opacity:used?.35:.12,stroke:c,'stroke-width':3},svg)}
  for(let i=0;i<84;i++){let[x,y]=pt(i,400),start=i%7===0,safe=i%7===4;sv('circle',{cx:x,cy:y,r:14,fill:start?COLORS[i/7]:safe?'#f8fafc':'#4a3b7a'},svg);
-  if(start||safe)sv('text',{x,y:y+6,'text-anchor':'middle','font-size':18,fill:start?'#fff':'#7c3aed'},svg,start?'➤':'★')}
- sv('circle',{cx:500,cy:500,r:178,fill:'#2a1152',stroke:'#ffd166','stroke-width':4},svg);sv('image',{href:'/logo.jpg',x:405,y:370,width:190,height:190},svg);
+  if(start||safe)sv('text',{x,y:y+6,'text-anchor':'middle','font-size':18,fill:start?'#fff':'#6442e8'},svg,start?'➤':'★')}
+ sv('circle',{cx:500,cy:500,r:178,fill:'#151c3a',stroke:'#ffd166','stroke-width':4},svg);sv('image',{href:'/logo.jpg',x:405,y:370,width:190,height:190},svg);
  sv('text',{x:500,y:610,'text-anchor':'middle','font-size':34,fill:'#ffd166','font-weight':700},svg,'META');
  let groups={};v.players.forEach((p,i)=>{if(p.left)return;p.pieces.forEach((rel,n)=>{let k=rel<0?'j'+i+'-'+n:rel<83?'t'+(p.seat*7+rel)%84:'l'+p.seat+'-'+rel;(groups[k]=groups[k]||[]).push({i,n,rel,p})})});
  for(let list of Object.values(groups))list.forEach((q,j)=>{let x,y;if(q.rel<0){[x,y]=pt(q.p.seat*7+3,458);x+=q.n%2?15:-15;y+=q.n<2?-15:15}else{[x,y]=spot(q.p.seat,q.rel);if(list.length>1){let a=j/list.length*2*Math.PI;x+=11*Math.cos(a);y+=11*Math.sin(a)}}

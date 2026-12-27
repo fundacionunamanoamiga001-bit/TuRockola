@@ -867,8 +867,8 @@ class Handler(BaseHTTPRequestHandler):
     data=Path(f.name).read_bytes()
    self.send_response(200); self.send_header('Content-Type','application/octet-stream'); self.send_header('Content-Disposition','attachment; filename="copia-nebula-club.db"'); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.end_headers(); self.wfile.write(data); return
   if p=='/api/pos/photo':
-   pid=(args.get('id') or ['0'])[0]
-   with db() as c: data=pos.photo(self,c,int(pid) if re.fullmatch(r'\d{1,9}',pid) else 0)
+   pid,cat=((args.get(k) or ['0'])[0] for k in ('id','cat')); whole=lambda v:int(v) if re.fullmatch(r'\d{1,9}',v) else 0
+   with db() as c: data=pos.photo(self,c,whole(pid),whole(cat))
    if not data: return self.send(404,{'error':'Sin imagen'})
    return self.send(200,data,'image/png' if data[:4]==b'\x89PNG' else 'image/jpeg',cache='private, max-age=86400')
   if p=='/api/pos/registros':

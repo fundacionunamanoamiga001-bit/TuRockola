@@ -1,7 +1,7 @@
 """TuRockola POS. Dinero en pesos enteros. Todo permiso, precio, existencia y saldo se valida aquí.
 Los créditos musicales son aparte: nunca mueven la caja."""
 import base64, datetime, hashlib, hmac, json, os, re, secrets, sqlite3, time
-import multibar, music, perfiles, productos, servicio
+import categorias, multibar, music, perfiles, productos, servicio
 
 PERMS={'ventas':'Registrar consumos y ventas','cobrar':'Cobrar','pedidos':'Gestionar pedidos','mesas':'Mesas y cuentas',
  'productos':'Productos y precios','inventario':'Inventario','caja':'Abrir y cerrar caja','retiros':'Retiros de caja',
@@ -65,6 +65,7 @@ def setup(c):
  for key,value in (('pos_name','NEBULA CLUB BAR'),('pos_nit',''),('pos_methods',json.dumps([CASH,'Transferencia','Tarjeta','Otro'])),('pos_salt',secrets.token_hex(16))):
   c.execute('INSERT OR IGNORE INTO settings VALUES(?,?)',(key,value))
  servicio.setup(c)
+ categorias.setup(c)
 
 def backup(db_path):
  """Copia diaria de la base en la carpeta backups; conserva las últimas."""
@@ -139,15 +140,19 @@ def set_code(c,pid,code,auto=False):
  other=by_code(c,code)
  if other and other['id']!=pid: raise Stop('Ese código ya es de %s%s.'%(other['name'],'' if other['active'] else ' (desactivado)'),409)
  c.execute('UPDATE pos_products SET code=? WHERE id=?',(code,pid)); return code
-def set_photo(c,pid,v):
- if v=='': c.execute('DELETE FROM pos_photos WHERE product=?',(pid,)); c.execute('UPDATE pos_products SET photo=0 WHERE id=?',(pid,)); return
+def image_of(v):
  try: data=base64.b64decode(str(v).split(',')[-1],validate=True)
  except Exception: raise Stop('No se pudo leer la imagen.')
  if len(data)>90000 or not (data[:4]==b'\x89PNG' or data[:3]==b'\xff\xd8\xff'): raise Stop('La imagen debe ser una foto JPG o PNG pequeña.')
+ return data
+def set_photo(c,pid,v):
+ if v=='': c.execute('DELETE FROM pos_photos WHERE product=?',(pid,)); c.execute('UPDATE pos_products SET photo=0 WHERE id=?',(pid,)); return
+ data=image_of(v)
  c.execute('INSERT OR REPLACE INTO pos_photos VALUES(?,?)',(pid,data)); c.execute('UPDATE pos_products SET photo=? WHERE id=?',(int(time.time()),pid))
-def photo(h,c,pid):
- """Imagen de un producto del bar, solo para su personal."""
+def photo(h,c,pid,category=0):
+ """Imagen de un producto o de una categoría del bar, solo para su personal."""
  if not current(h,c): return None
+ if category: return categorias.picture(c,category)
  r=one(c,'SELECT data FROM pos_photos WHERE product=?',pid); return bytes(r['data']) if r else None
 LOW="active=1 AND track=1 AND stock<=minimum"
 def low_after(c,sid):
@@ -512,6 +517,7 @@ def read(c,user,what,q):
  if what in servicio.READS: return servicio.read(c,user,what,q)
  finance='finanzas' in user['perms']
  if what=='me': return {'user':user,'perm_names':PERMS,'roles':ROLES,'methods':methods(c),'name':setting(c,'pos_name'),'nit':setting(c,'pos_nit'),'cash_open':bool(open_cash(c)),'low':val(c,'SELECT COUNT(*) FROM pos_products WHERE '+LOW) if any(p in user['perms'] for p in ('inventario','productos')) else 0}
+ if what=='categories': return {'items':categorias.listing(c),'kinds':list(categorias.KINDS)}
  if what=='products':
   items=rows(c,'SELECT * FROM pos_products ORDER BY active DESC,category,name'); kept=held(c)
   for x in items: x['held']=kept.get(x['id'],0)
@@ -609,6 +615,7 @@ def post(h,c,path,d,admin_password):
 def write(c,user,action,d,admin_password):
  now=int(time.time()); force=d.get('force') is True; ok={'ok':True}
  if action in servicio.WRITES: return servicio.write(c,user,action,d)
+ if action in ('category','category_move','category_remove'): return categorias.write(c,user,action,d)
  if action=='product':
   need(user,'productos')
   if d.get('remove'):
@@ -616,6 +623,7 @@ def write(c,user,action,d,admin_password):
    log(c,user,'Desactivó producto' if p['active'] else 'Activó producto',p['name']); return ok
   name=words(d.get('name'),60); category=words(d.get('category'),30) or 'General'
   if len(name)<2: raise Stop('Escribe el nombre del producto.')
+  category=categorias.ensure(c,category)
   price=number(d.get('price'),'Precio de venta',0); cost=number(d.get('cost',0),'Precio de compra',0)
   minimum=number(d.get('minimum',0),'Alerta mínima',0,100000); track=1 if d.get('track',True) else 0
   if one(c,'SELECT 1 FROM pos_products WHERE lower(name)=lower(?) AND id!=?',name,ident(d.get('id'))): raise Stop('Ya existe un producto con ese nombre.',409)
