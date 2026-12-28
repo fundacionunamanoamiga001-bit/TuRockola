@@ -1131,7 +1131,7 @@ class Handler(BaseHTTPRequestHandler):
    except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
   if p.startswith('/api/pos/'):
    with db() as c: result=pos.post(self,c,p,d,(lambda secret:multibar.check_main('admin',secret)) if multibar.current_id()==1 else None)
-   if result[0]==200 and p in ('/api/pos/product','/api/pos/category','/api/pos/category_move','/api/pos/category_remove'): productos.changed(multibar.current_id())   # el catálogo aprende después, aparte de la operación del bar
+   if result[0]==200 and p in ('/api/pos/product','/api/pos/category','/api/pos/category_assign','/api/pos/category_remove'): productos.changed(multibar.current_id())   # el catálogo aprende después, aparte de la operación del bar
    if p=='/api/pos/login' and result[0]==403:
     with lock: attempts.setdefault(self.ip(),[]).append(time.time())
     multibar.security_event('ingreso fallido de empleado','bar %d'%multibar.current_id(),self.ip())

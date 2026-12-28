@@ -125,3 +125,6 @@ La pantalla avisa con `POST /api/tv/ended {id,error:true,code}`. Es pública, as
 
 ## Edición total (`edicion.py`, `nebula/edicion.js`)
 `GET /api/super/ficha?kind&bar&ref` (`kind=bar` para solo el establecimiento) y `POST /api/super/ficha_guardar` con `person`, `access`, `role`, `establishment`, `config` y `demo`: solo los campos cambiados. Se valida todo antes de escribir, en una transacción de `plataforma.db` y otra del bar. `access`, `role`, `config.off` y toda la cuenta súper exigen `auth`. El acceso es propio de NEBULA: el correo vive en la tabla de cada cuenta y `usuarios` es el directorio; su `id` se conserva al cambiar de tipo o bar. Un empleado que cambia de bar sí estrena fila en `pos_users`, porque cada bar tiene su base. `cambios` es el registro con valor anterior y nuevo. `multibar.renamed` lleva el nombre nuevo a `room` y `pos_name`.
+
+## Categorías de productos (`categorias.py`)
+`POST /api/pos/product` exige `category` al crear; al editar sin ella conserva la actual. `category_assign {items:[{product,to}]}` cambia solo la categoría, todo o nada. `category_toggle` activa o desactiva. `offer()` agrega una única vez a cada bar las categorías que le falten (`pos_categories_offer`), sin tocar productos ni reponer las eliminadas. `HINTS` propone la categoría según el nombre; nunca se aplica sin que alguien confirme.

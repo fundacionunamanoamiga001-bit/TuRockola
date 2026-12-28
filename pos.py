@@ -517,7 +517,7 @@ def read(c,user,what,q):
  if what in servicio.READS: return servicio.read(c,user,what,q)
  finance='finanzas' in user['perms']
  if what=='me': return {'user':user,'perm_names':PERMS,'roles':ROLES,'methods':methods(c),'name':setting(c,'pos_name'),'nit':setting(c,'pos_nit'),'cash_open':bool(open_cash(c)),'low':val(c,'SELECT COUNT(*) FROM pos_products WHERE '+LOW) if any(p in user['perms'] for p in ('inventario','productos')) else 0}
- if what=='categories': return {'items':categorias.listing(c),'kinds':list(categorias.KINDS)}
+ if what=='categories': return {'items':categorias.listing(c),'kinds':list(categorias.KINDS),'hints':[[n,w,dict(categorias.OFFER)[n]] for n,w in categorias.HINTS]}
  if what=='products':
   items=rows(c,'SELECT * FROM pos_products ORDER BY active DESC,category,name'); kept=held(c)
   for x in items: x['held']=kept.get(x['id'],0)
@@ -620,14 +620,16 @@ def post(h,c,path,d,admin_password):
 def write(c,user,action,d,admin_password):
  now=int(time.time()); force=d.get('force') is True; ok={'ok':True}
  if action in servicio.WRITES: return servicio.write(c,user,action,d)
- if action in ('category','category_move','category_remove'): return categorias.write(c,user,action,d)
+ if action in ('category','category_move','category_remove','category_toggle','category_assign'): return categorias.write(c,user,action,d)
  if action=='product':
   need(user,'productos')
   if d.get('remove'):
    p=product(c,d.get('id'),False); c.execute('UPDATE pos_products SET active=1-active WHERE id=?',(p['id'],))
    log(c,user,'Desactivó producto' if p['active'] else 'Activó producto',p['name']); return ok
-  name=words(d.get('name'),60); category=words(d.get('category'),30) or 'General'
+  name=words(d.get('name'),60); category=words(d.get('category'),30)
   if len(name)<2: raise Stop('Escribe el nombre del producto.')
+  if not category and d.get('id'): category=product(c,d.get('id'),False)['category']   # sin categoría en el envío, conserva la que tiene
+  if not category: raise Stop('Elige la categoría del producto.')
   category=categorias.ensure(c,category)
   price=number(d.get('price'),'Precio de venta',0); cost=number(d.get('cost',0),'Precio de compra',0)
   minimum=number(d.get('minimum',0),'Alerta mínima',0,100000); track=1 if d.get('track',True) else 0
