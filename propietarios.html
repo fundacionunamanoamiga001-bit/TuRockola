@@ -23,10 +23,13 @@ form{display:grid;gap:14px}
 .top{display:flex;align-items:center;gap:12px}.top img{width:64px;height:64px;border-radius:16px;object-fit:cover;flex:none}.top div{flex:1;min-width:0}.top h1{font-size:22px;line-height:1.2;overflow-wrap:anywhere}
 .state{display:inline-block;border-radius:20px;padding:3px 12px;font-size:14px;font-weight:600;background:#14532d;color:#dcfce7}.state.off{background:#7f1d1d;color:#fee2e2}
 .hello{margin-top:18px;font-size:18px}
-.groups{display:grid;gap:14px;margin-top:14px}@media(min-width:720px){.groups{grid-template-columns:1fr 1fr}}.groups .card{margin:0}
-.nums{display:flex;flex-wrap:wrap;gap:10px 28px}.nums div{font-size:14px;color:#b4bfdf}.nums b{display:block;font-size:28px;line-height:1.2;color:#ffd166;font-variant-numeric:tabular-nums}
-.song{margin-top:12px;padding-top:12px;border-top:1px solid #28335e;overflow-wrap:anywhere}
-ol{margin:12px 0 0;padding:12px 0 0 22px;border-top:1px solid #28335e}li{padding:2px 0;overflow-wrap:anywhere}
+.day{padding:20px 18px 6px;background:radial-gradient(120% 90% at 100% 0,#3a2a8a66 0,#3a2a8a00 60%),#10162ee6}.dayhead{display:flex;align-items:center;justify-content:space-between;gap:10px}.dayhead h2{margin:0}
+.cash{display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:600;color:#c3cdea}.cash::before{content:'';width:9px;height:9px;border-radius:50%;background:#7886b0}.cash.on::before{background:#34d399;box-shadow:0 0 0 4px #34d39926}
+.take{margin-top:14px;font-size:clamp(40px,13vw,58px);font-weight:800;line-height:1.05;letter-spacing:-.03em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.take+p{margin-top:2px}
+.trio{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:8px;margin-top:16px}.trio div{background:#1a2247;border-radius:14px;padding:12px 8px;text-align:center;font-size:13px;line-height:1.25;color:#b4bfdf}.trio b{display:block;font-size:26px;line-height:1.15;color:#fff;font-variant-numeric:tabular-nums}
+.playing{display:flex;align-items:center;gap:12px;margin-top:10px;background:#1a2247;border-radius:14px;padding:12px}.playing i{flex:none;display:grid;place-items:center;width:46px;height:46px;border-radius:12px;font-style:normal;font-size:24px;background:linear-gradient(140deg,#a23cf0,#6a22c4)}.playing i svg{width:26px;height:26px}.playing.off i{background:#2a3568}.playing div{min-width:0;flex:1;font-size:13px;color:#b4bfdf}.playing b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:16px;line-height:1.3;color:#fff;font-weight:700;overflow-wrap:anywhere}
+.day details{margin-top:6px}.facts{margin:0 0 8px}.facts div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-top:1px solid #28335e}.facts dt{color:#b4bfdf}.facts dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}.day h3{margin:10px 0 0;font-size:16px}ol{margin:4px 0 12px;padding:0 0 0 22px}li{padding:4px 0;overflow-wrap:anywhere}
+#plan .paynow{min-height:50px;font-size:16px;font-weight:700;background:#222c56}
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}@media(min-width:620px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(min-width:900px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .tile{position:relative;flex-direction:column;gap:6px;min-height:108px;border-radius:20px;text-align:center;line-height:1.2;padding:12px 8px}.tile i{font-style:normal;font-size:34px;line-height:1}
 .tile.closed{background:#241d3a;color:#a99fc4;cursor:default}.tile small{font-weight:400;font-size:12px}
@@ -48,16 +51,16 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
  <div class="top"><img id="logo" alt=""><div><h1 id="barName"></h1><span class="state" id="barState"></span></div><button class="alt" id="out">Salir</button></div>
  <p class="hello" id="hello"></p><div class="acts" id="profileActs"></div>
  <section class="card notice" id="due" hidden><h2 id="dueTitle"></h2><p class="muted" id="dueText"></p></section>
- <button type="button" class="paynow" id="payNow" hidden>PAGAR MI MENSUALIDAD</button>
+ <div id="payTop"><button type="button" class="paynow" id="payNow" hidden>PAGAR MI MENSUALIDAD</button>
  <section class="card" id="billBox" hidden><h2>Tu mensualidad</h2><dl class="bill" id="bill"></dl>
   <form id="nequiForm" hidden style="margin-top:14px"><label>Celular de tu cuenta Nequi<input id="nequiPhone" inputmode="numeric" autocomplete="tel-national" maxlength="16" placeholder="300 123 4567" required></label><button class="wide" id="nequiBtn"></button><p class="muted">Te llega una notificación a tu app Nequi. Al aprobarla, tu suscripción se renueva sola.</p></form>
   <div id="nequiWait" hidden style="margin-top:14px" role="status"><h2 id="nequiTitle"></h2><p id="nequiText"></p><div class="acts"><button type="button" class="alt" id="nequiCancel">Cancelar cobro</button></div></div>
-  <p id="nequiOff" hidden style="margin-top:14px"></p><div class="acts" id="billMore"></div></section>
+  <p id="nequiOff" hidden style="margin-top:14px"></p><div class="acts" id="billMore"></div></section></div>
  <section class="card notice" id="verify" hidden><h2 id="verifyTitle"></h2><p class="muted" id="verifyText"></p><div class="acts"><button id="verifyBtn">Enviar correo de confirmación</button></div></section>
  <section class="card notice" id="paused" hidden><h2>Establecimiento suspendido</h2><p class="muted">Tus datos siguen guardados. Si es por un pago pendiente, se reactiva solo cuando el pago se apruebe. Comunícate con el administrador de NEBULA CLUB para reactivarlo.</p></section>
- <section class="card" id="plan"><h2>Mi plan</h2><p><b id="planName"></b> <span class="state" id="planState"></span></p><p class="muted" id="planText"></p><form id="payForm" hidden style="margin-top:14px;max-width:420px"><label>Plan<select id="payPlan"></select></label><label>Forma de pago<select id="payCycle"></select></label><p class="muted" id="payText"></p><button id="payBtn"></button></form><p class="acts" id="help"></p><details id="payHist"><summary>Historial de pagos</summary><div id="pays"></div></details></section>
- <div class="groups" id="groups"></div>
+ <section class="card day" id="groups" hidden></section>
  <section class="card" id="access"><h2>Administrar mi bar</h2><div class="tiles" id="tiles"></div></section>
+ <section class="card" id="plan"><h2>Mi plan</h2><p><b id="planName"></b> <span class="state" id="planState"></span></p><p class="muted" id="planText"></p><form id="payForm" hidden style="margin-top:14px;max-width:420px"><label>Plan<select id="payPlan"></select></label><label>Forma de pago<select id="payCycle"></select></label><p class="muted" id="payText"></p><button id="payBtn"></button></form><p class="acts" id="help"></p><div id="paySlot"></div><details id="payHist"><summary>Historial de pagos</summary><div id="pays"></div></details></section>
  <section class="card" id="share"><h2>Enlace para tus clientes</h2><div class="side"><div class="qr" id="qr"></div><div><p class="muted" id="link"></p><div class="acts"><button type="button" id="printQr">Imprimir código para las mesas</button><button type="button" class="alt" id="copyLink">Copiar enlace</button></div></div></div></section>
  <section class="card" id="brandBox" hidden><details><summary>Nombre, logo y datos del bar</summary><form id="brandForm"><label>Nombre del bar<input name="name" maxlength="40" required></label><label>Logo (JPG o PNG)<input type="file" id="brandLogo" accept="image/png,image/jpeg"></label><label>Mensaje de bienvenida<input name="welcome" maxlength="140"></label><label>Dirección<input name="address" maxlength="80"></label><label>Ciudad<input name="city" maxlength="40"></label><label>Teléfono<input name="phone" maxlength="20" inputmode="tel"></label><button>Guardar cambios</button></form></details></section>
  <section class="card"><h2>Mi cuenta</h2><p class="muted" id="account"></p>
@@ -76,19 +79,24 @@ const reveal=(box,...ids)=>$(box).onchange=()=>{for(let i of ids)$(i).type=$(box
 reveal('see','pass');reveal('seeFresh','freshOld','fresh1','fresh2');
 const money=n=>'$'+Number(n).toLocaleString('es-CO'),num=n=>Number(n).toLocaleString('es-CO');
 function askFresh(first){mustChange=first;$('freshForm').reset();$('seeFresh').onchange();$('freshTitle').textContent=first?'Crea tu contraseña':'Contraseña nueva';if(!first&&invited)$('freshTitle').textContent='Activa tu cuenta';$('freshNote').textContent=!first&&invited?'Crea la contraseña con la que entrarás a tu portal.':first?'Estás usando una contraseña temporal. Crea una que solo tú conozcas para entrar a tu bar.':'Al guardarla se cierran tus sesiones abiertas en otros equipos.';$('oldBox').hidden=!first;$('freshOld').required=first;gate('fresh')}
-function group(title,pairs,...more){let d=el('section','card'),n=el('div','nums');n.append(...pairs.map(([v,t])=>{let x=el('div','',t);x.prepend(el('b','',v));return x}));d.append(el('h2','',title),n,...more.filter(Boolean));return d}
+const cell=(v,x)=>{let d=el('div','',x);d.prepend(el('b','',v));return d},some=(n,one,many)=>n===1?one:many;
+// «Hoy en tu bar»: lo de hoy a la vista; lo acumulado, guardado en «Más datos». Solo aparece lo que el dueño tiene permitido.
+let moreOpen=false;
+function today(s){let c=s.clients,u=s.music,p=s.pos,t=s.stats,out=[],trio=[],facts=[],head=el('div','dayhead');head.append(el('h2','','Hoy en tu bar'));if(p)head.append(el('span','cash'+(p.cash?' on':''),p.cash?'Caja abierta':'Caja cerrada'));out.push(head);
+ if(p){out.push(el('div','take',money(p.money)),el('p','muted','recaudado hoy'));trio.push(cell(num(p.sales),some(p.sales,'venta pagada','ventas pagadas')),cell(num(p.open),some(p.open,'cuenta abierta','cuentas abiertas')))}
+ if(u)trio.push(cell(num(u.today),some(u.today,'canción pedida','canciones pedidas')));if(c&&trio.length<3)trio.push(cell(num(c.online),some(c.online,'cliente conectado','clientes conectados')));
+ if(trio.length){let d=el('div','trio');d.append(...trio);out.push(d)}
+ if(u){let d=el('div','playing'+(u.now&&!u.paused?'':' off')),x=el('div','',u.now?(u.paused?'En pausa':'Sonando ahora')+' · ':'');x.append(u.queue?num(u.queue)+' en la cola':'cola vacía');if(!u.now)x.textContent=u.queue?num(u.queue)+' en la cola':'Cola vacía';x.append(el('b','',u.now?u.now.title:'No hay música sonando'));d.append(icono(el('i','','🎵')),x);out.push(d)}
+ if(c)facts.push(['Clientes registrados',c.total],['Clientes conectados ahora',c.online],['Créditos disponibles',c.credits]);if(t)facts.push(['Canciones en 7 días',t.week],['Canciones en total',t.total],['Créditos consumidos',t.used]);
+ if(facts.length){let d=el('details'),l=el('dl','facts');d.open=moreOpen;d.ontoggle=()=>{moreOpen=d.open};l.append(...facts.map(([k,v])=>{let r=el('div');r.append(el('dt','',k),el('dd','',num(v)));return r}));d.append(el('summary','','Más datos'),l);if(t&&t.top.length){let o=el('ol');o.append(...t.top.map(x=>el('li','',x.title+(x.times>1?' · '+x.times+' veces':''))));d.append(el('h3','','Lo más pedido en 7 días'),o)}out.push(d)}
+ $('groups').hidden=out.length<2;$('groups').replaceChildren(...out)}
 const TILES={clientes:['👥','admin#clientes'],musica:['🎵','admin#musica'],juegos:['🎮','admin#juegos'],parques:['🎲','parques?admin'],solos:['💞','admin#solos'],mensajes:['💬','admin#mensajes'],pos:['💼','pos'],productos:['🍺','pos#productos'],tv:['📺','tv'],estadisticas:['📊','admin#estadisticas'],configuracion:['⚙️','admin#configuracion']};
 function paint(){let b=data.bar,s=data.summary,base='/bar/'+b.slug;
  document.title=b.name+' · Portal para propietarios';$('barName').textContent=b.name;$('logo').hidden=!b.active;if(b.active){let src=base+'/logo.jpg';if(($('logo').getAttribute('src')||'').split('?')[0]!==src)$('logo').src=src}
  $('barState').textContent=b.active?'Activo':'Suspendido';$('barState').className='state'+(b.active?'':' off');$('paused').hidden=b.active;
  $('hello').textContent='Te damos la bienvenida, '+data.owner.name+'.';
  let m=data.owner.email;$('verify').hidden=data.verified||!!m&&!data.mail;$('verifyTitle').textContent=m?'Confirma tu correo (opcional)':'Registra tu correo';$('verifyText').textContent=!m?'Es tu usuario para entrar a NEBULA. Agrégalo abajo, en Mi cuenta.':data.mail?'Confirma '+m+' para poder recuperar tu contraseña si la olvidas.':'El envío de correos todavía no está activado. Si olvidas tu contraseña, pide al administrador de NEBULA CLUB que la restablezca.';$('verifyBtn').hidden=!m||!data.mail;
- let c=s.clients,u=s.music,p=s.pos,t=s.stats,g=[];
- if(c)g.push(group('Clientes',[[num(c.total),'registrados'],[num(c.online),'conectados ahora'],[num(c.credits),'créditos disponibles']]));
- if(u){let x=el('p','song');x.append(el('span','muted',u.now?(u.paused?'En pausa: ':'Sonando: '):''),u.now?u.now.title:'No hay música sonando.');g.push(group('Actividad musical',[[num(u.today),'canciones pedidas hoy'],[num(u.queue),'en la cola']],x))}
- if(p)g.push(group('Ventas POS',[[money(p.money),'recaudado hoy'],[num(p.sales),'ventas pagadas hoy'],[num(p.open),'cuentas abiertas']],el('p','song muted',p.cash?'La caja está abierta.':'La caja está cerrada.')));
- if(t){let list=el('ol');list.append(...t.top.map(x=>el('li','',x.title+' ('+x.times+')')));g.push(group('Estadísticas',[[num(t.week),'canciones en 7 días'],[num(t.total),'canciones en total'],[num(t.used),'créditos consumidos']],t.top.length&&list))}
- $('groups').replaceChildren(...g);
+ today(s);
  $('access').hidden=!b.active;let wait=s.messages?s.messages.services+s.messages.orders:0;
  $('tiles').replaceChildren(...(data.modules.length?[...data.modules].sort((a,b)=>(b.key==='pos')-(a.key==='pos')).map(x=>{let [icon,to]=TILES[x.key],on=x.state==='on',a=el(on?'a':'div','btn tile'+(on?'':' closed'));if(on){a.href=base+'/'+to;if(x.key==='tv'){a.target='_blank';a.rel='noopener'}}a.append(icono(el('i','',icon)),el('span','',x.key==='mensajes'?'Mensajes y pedidos':x.name));if(!on)a.append(el('small','','No habilitado en tu bar'));if(x.key==='mensajes'&&wait)a.append(el('em','',wait));return a}):[el('p','muted','Tu cuenta todavía no tiene secciones asignadas. Pídelas al administrador de NEBULA CLUB.')]));
  $('account').textContent='Usuario: '+data.owner.username+(m?' · Correo: '+m+(data.verified?' (verificado)':' (sin verificar)'):' · Sin correo')}
@@ -104,6 +112,8 @@ function paintPlan(){let s=data.subscription,P=data.plans,k=s.state;$('planName'
 let billOpen=false,watching='';
 function paintBill(){let s=data.subscription,b=data.bill,o=b.open,left=s.expires?Math.ceil((s.expires*1000-Date.now())/864e5):0,late=s.expires&&s.expires*1000<=Date.now()&&s.expires!==s.starts;
  let soon=!s.exempt&&s.expires&&s.expires!==s.starts&&left<=5;$('due').hidden=!soon;if(soon){$('dueTitle').textContent=late?'Tu mensualidad está vencida':left<=1?'Tu mensualidad vence en 1 día':'Tu mensualidad vence en '+left+' días';$('dueText').textContent=(late?'Venció el ':'Vence el ')+day(s.expires)+'. Al confirmarse el pago, tu bar '+(data.bar.active?'sigue activo.':'se reactiva solo.')}
+ // El botón de pago va arriba y grande solo cuando hay algo por pagar pronto; si no, dentro de «Mi plan».
+ let slot=$(soon||!s.expires||s.expires===s.starts||s.state!=='activa'?'payTop':'paySlot');if($('payNow').parentNode!==slot)slot.append($('payNow'),$('billBox'));
  $('payNow').hidden=s.exempt||billOpen||!!o;$('billBox').hidden=s.exempt||!(billOpen||o);
  let row=(k,v,c)=>{let d=el('div');d.append(el('dt','',k),el('dd',c||'',v));return d};
  $('bill').replaceChildren(row('Establecimiento',data.bar.name),row('Plan',b.plan?b.plan+' '+b.cycle:'Sin plan asignado'),row('Valor a pagar',b.amount?money(o?o.amount:b.amount):'Por definir','big'),row(late?'Venció el':'Fecha de vencimiento',s.expires&&s.expires!==s.starts?day(s.expires):'Sin primer pago'),row('Estado',s.state_name));
