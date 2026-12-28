@@ -247,6 +247,7 @@ def post(action,d,token,ip):
   if 'configuracion' not in owner['perms']: raise Stop('Tu cuenta no tiene permiso para cambiar la configuración.',403)
   bar=multibar.get(owner['bar_id']); data=multibar.fields({k:d[k] for k in ('name','welcome','address','city','phone','color1','color2','logo') if k in d},bar)   # el bar sale de la sesión
   with multibar.platform() as c: c.execute('UPDATE bars SET %s WHERE id=?'%','.join(k+'=?' for k in data),list(data.values())+[bar['id']]); multibar.audit(c,bar['id'],'El propietario cambió la marca',data['name'])
+  multibar.renamed(bar['id'],bar['name'],data['name'])
   log(owner,'Cambió nombre, logo o datos del bar'); return {'ok':True},None,None
  if action=='verify_send':
   if not owner['email']: raise Stop('Primero registra tu correo.')

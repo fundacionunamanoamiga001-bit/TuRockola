@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -320,7 +320,7 @@ def init_bar(bar_id):
    counts=c.execute('SELECT (SELECT COUNT(*) FROM customers),(SELECT COUNT(*) FROM credits),(SELECT COALESCE(SUM(delta),0) FROM credits),(SELECT COUNT(*) FROM requests)').fetchone()
    print('Bar',bar_id,'| base:',multibar.path(),'| clientes: %d | movimientos: %d | créditos: %d | solicitudes: %d'%tuple(counts),flush=True)
 for _bar in multibar.all_bars(): init_bar(_bar['id'])
-cuentas.setup(); productos.start(); rescate.setup_platform()
+cuentas.setup(); productos.start(); rescate.setup_platform(); edicion.setup()
 def daily_backup():
  while True:
   try:
@@ -817,7 +817,11 @@ class Handler(BaseHTTPRequestHandler):
     who=(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('bar') or [''])[0]
     try: return self.send(200,bajas.check(int(who) if re.fullmatch(r'\d{1,6}',who) else 0))
     except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
-   if p=='/api/super/usuarios': return self.send(200,cuentas.listing())
+   if p=='/api/super/usuarios': return self.send(200,{**cuentas.listing(),'changes':edicion.recent()})
+   if p=='/api/super/ficha':
+    q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query); whole=lambda k:int(q[k][0]) if re.fullmatch(r'\d{1,9}',(q.get(k) or [''])[0]) else -1
+    try: return self.send(200,edicion.sheet((q.get('kind') or [''])[0],whole('bar'),max(whole('ref'),0)))
+    except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
    args=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
    if p=='/api/super/perfil':
     with multibar.platform() as c: return self.send(200,perfiles.with_logo(perfiles.view(c,'super',0),1))
@@ -846,7 +850,7 @@ class Handler(BaseHTTPRequestHandler):
   if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
   try:
    n=int(self.headers.get('Content-Length','0'))
-   if n>(700000 if ok else 2000) or n<0: raise ValueError()
+   if n>(900000 if ok else 2000) or n<0: raise ValueError()
    d=json.loads(self.rfile.read(n)); assert isinstance(d,dict)
   except Exception: return self.send(400,{'error':'Solicitud inválida o imagen demasiado grande.'})
   if p=='/api/super/login':
@@ -908,7 +912,11 @@ class Handler(BaseHTTPRequestHandler):
    if action.startswith('usuario_'):
     if action in ('usuario_clave','usuario_eliminar','usuario_mover','usuario_codigo'): self.prove_super(d)
     if action=='usuario_eliminar' and d.get('confirm') is not True: raise multibar.Stop('Confirma que quieres eliminar la cuenta.')
-    return self.send(200,cuentas.manage(action,d,self.ip()))
+    before=cuentas.get(str(d.get('kind')),cuentas.number(d.get('bar')),cuentas.number(d.get('ref'))) if action in edicion.ACTS and action!='usuario_crear' else None
+    out=cuentas.manage(action,d,self.ip()); edicion.acted(action,d,out,before,self.ip()); return self.send(200,out)
+   if action=='ficha_guardar':
+    if edicion.sensitive(d): self.prove_super(d)
+    return self.send(200,edicion.save(d,self.ip()))
    if action.startswith('owner_'): return self.send(200,owners.manage(action,d,self.ip()))
    if action.startswith('seller_'): return self.send(200,vendedores.manage(action,d))
    if action=='onboard': return self.send(200,owners.onboard(d,init_bar))

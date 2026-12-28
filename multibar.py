@@ -157,7 +157,7 @@ def slugify(name):
  s=unicodedata.normalize('NFKD',name).encode('ascii','ignore').decode().lower()
  return re.sub(r'[^a-z0-9]+','-',s).strip('-')[:30]
 def fields(d,old=None):
- out={k:clean(d[k],n) if k in d else (old or {}).get(k,'') for k,n in (('name',40),('address',80),('city',40),('phone',20),('email',80),('welcome',140),('phone2',20),('hours',120),('about',300))}
+ out={k:clean(d[k],n) if k in d else (old or {}).get(k,'') for k,n in (('name',40),('address',80),('city',40),('phone',20),('email',80),('welcome',140),('phone2',20),('hours',120),('about',300),('department',40),('category',40))}
  if len(out['name'])<3: raise Stop('Escribe el nombre del bar (mínimo 3 letras).')
  if out['email'] and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+',out['email']): raise Stop('El correo no es válido.')
  for k in ('color1','color2'):
@@ -170,6 +170,15 @@ def fields(d,old=None):
   if len(data)>300000 or not (data[:4]==b'\x89PNG' or data[:3]==b'\xff\xd8\xff'): raise Stop('El logo debe ser una imagen JPG o PNG pequeña.')
   out['logo']=data
  return out
+def renamed(bar_id,old,new,skip=()):
+ """El nombre del bar también está en sus recibos y en la pantalla de los clientes: se cambia ahí si era el mismo. Lo que ya se vendió no se toca."""
+ if old==new or not os.path.exists(path(bar_id)): return
+ db=sqlite3.connect(path(bar_id),timeout=15)
+ try:
+  with db:
+   for k in ('room','pos_name'):
+    if k not in skip: db.execute('UPDATE settings SET value=? WHERE key=? AND lower(value)=lower(?)',(new,k,old))
+ finally: db.close()
 def credentials(d,bar_id=0):
  import cuentas
  name=clean(d.get('admin_name'),50); mail=cuentas.required(d.get('email')); cuentas.check_free(mail); password=str(d.get('password',''))
@@ -242,6 +251,7 @@ def action(name,d,init_bar):
   data=fields(d,bar)
   with platform() as c:
    c.execute('UPDATE bars SET %s WHERE id=?'%','.join(k+'=?' for k in data),list(data.values())+[bar['id']]); audit(c,bar['id'],'Editó el bar',data['name'])
+  renamed(bar['id'],bar['name'],data['name'])
  elif name=='status':
   import bajas
   return bajas.toggle(bar,d.get('active') is True)

@@ -117,3 +117,13 @@ En **Bares** hay tres partes: **BARES ACTIVOS**, **BARES ARCHIVADOS** e **HISTOR
 - **Archivar:** nadie de ese bar puede entrar y no recibe operaciones. Conserva ventas, inventario y reportes. Se recupera con **Reactivar**.
 - **Eliminar definitivamente:** solo aparece en bares archivados que no guardan registros contables de los últimos 10 años (Ley 962 de 2005, artículo 28), sin suscripción pagada ni cuentas pendientes. Antes se guarda una copia en `/data/bajas`.
 - El primer bar se puede archivar, pero no eliminar: su base sostiene la plataforma.
+
+## Edición total de cuentas y establecimientos
+En **Usuarios → GESTIÓN DE USUARIOS Y ESTABLECIMIENTOS** busca por establecimiento, propietario, correo o teléfono, y filtra por tipo, establecimiento, ciudad y estado. Abre una cuenta y toca **EDITAR INFORMACIÓN**: verás hasta seis pestañas, según el tipo de cuenta. El punto amarillo indica dónde hay cambios sin guardar.
+
+- **El correo es el ingreso.** Al cambiarlo, la persona entra con el nuevo y con su misma contraseña. No se acepta un correo que ya use otra cuenta.
+- **Contraseñas:** en Acceso y credenciales puedes generar una temporal, asignar una, pedir que la cambie al entrar, cerrar sesiones o desbloquear. Nunca se puede ver la actual.
+- **Cambios delicados** (correo, usuario, rol, permisos, estado, módulos y todo lo de tu propia cuenta): NEBULA muestra la lista de cambios y pide tu contraseña.
+- **Tu cuenta** no se puede desactivar, mover ni degradar. Antes de cambiar tu correo, genera tu código de recuperación.
+- **Nombre del bar:** al cambiarlo se actualiza en recibos, clientes, TV y paneles. Las ventas ya hechas no se modifican. El enlace /bar/… no cambia, para no dañar los códigos QR.
+- **Registro de modificaciones:** quién, qué cuenta, qué dato, valor anterior y nuevo, fecha y hora. No guarda contraseñas ni imágenes.

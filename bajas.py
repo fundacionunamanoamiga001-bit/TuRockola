@@ -103,7 +103,7 @@ def remove(d):
   c.execute("DELETE FROM usuarios WHERE bar_id=? AND kind IN ('propietario','administrador','empleado')",(b['id'],))
   # Queda solo el nombre y el número, para que los pagos y el historial sigan diciendo de quién eran.
   c.execute("UPDATE bars SET slug=?,address='',city='',phone='',email='',welcome='',logo=NULL WHERE id=?",('eliminado-%d'%b['id'],b['id']))
-  extra=[k for k in ('phone2','hours','about') if k in b]
+  extra=[k for k in ('phone2','hours','about','department','category') if k in b]
   if extra: c.execute('UPDATE bars SET %s WHERE id=?'%','.join(k+"=''" for k in extra),(b['id'],))
   note(c,b,'Eliminó definitivamente el bar',reason,'deleted','Copia de seguridad: bar-%s.db'%mark)
  shutil.rmtree(os.path.dirname(multibar.path(b['id'])),ignore_errors=True)

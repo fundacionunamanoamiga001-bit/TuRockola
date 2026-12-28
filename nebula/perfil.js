@@ -73,5 +73,5 @@ function nuevoLogo(){document.querySelectorAll('img[src*="logo.jpg"]').forEach(f
 function boton(texto,fn,url){var b=el('button','pfBoton'),t=el('span','',texto),cara=null,lista=false;b.type='button';b.onclick=fn;b.append(t);
  if(url&&window.IntersectionObserver){var leer=function(){pedir(url).then(function(d){lista=true;if(cara)cara.remove();cara=null;if(d.photo){cara=el('img','pfMini');cara.src=d.photo;cara.alt='';b.prepend(cara)}},function(){lista=false})};
   caras.push(leer);new IntersectionObserver(function(x){if(x[x.length-1].isIntersecting){if(!lista)leer()}else lista=false}).observe(b)}return b}
-window.Perfil={abrir:abrir,boton:boton};
+window.Perfil={abrir:abrir,boton:boton,imagen:imagen};
 })();

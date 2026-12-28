@@ -1112,6 +1112,53 @@ class T(unittest.TestCase):
    for _ in range(8): old(); moved+=err(st()['current']['id'],150)
    self.assertLessEqual(moved,5); last=st()['current']['id']; self.assertEqual(W("SELECT result FROM music_fallas WHERE request=?",last),[('en espera',)]); old(1000); ok(tv(B+'/api/tv/ended',{'id':last})); self.assertEqual(W('SELECT status FROM requests WHERE id=?',last),[('rejected',)])
   finally: YT.update(on=False,v={},s=[],calls=[]); stop(); start()
+ def test_22o_edicion_total_de_cuentas_y_establecimientos(self):
+  ok=self.ok; stop(); start(); X='/api/super/'; plan=T.P['premium']['id']; bars=[]
+  for i,n in enumerate(('Edita Uno','Edita Dos')):
+   r=ok(SU(X+'onboard',{'name':n,'city':'Cali','plan':plan,'owner_name':'Dueña Total %d'%i,'owner_email':'total%d@ed.co'%i})); o=Person(); ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-total-%d'%i,'invite':True})); bars.append({**r,'b':'/bar/'+r['slug']})
+  A,B=bars; items=lambda: ok(SU(X+'usuarios'))['items']; find=lambda mail: next(u for u in items() if u['email']==mail); key=lambda u:{'kind':u['kind'],'bar':u['bar_id'],'ref':u['ref']}; sheet=lambda k: ok(SU(X+'ficha?kind=%s&bar=%d&ref=%d'%(k['kind'],k['bar'],k['ref']))); put=lambda k,**v: SU(X+'ficha_guardar',{**k,**v})
+  def enter(m,p,**k): w=Person(); return w,w('/api/entrar',{'email':m,'password':p,**k})
+  mk=lambda kind,name,mail,bar,**k: ok(SU(X+'usuario_crear',{'kind':kind,'name':name,'email':mail,'bar':bar,'password':'inicial-22-o','force':False,**k})); mk('empleado','Eva Empleada','eva@ed.co',A['bar'],role='mesero'); mk('administrador','Ada Admin','ada@ed.co',A['bar']); mk('vendedor','Vito Vende','vito@ed.co',0)
+  mails=('total0@ed.co','eva@ed.co','ada@ed.co','vito@ed.co'); own,emp,adm,ven=(key(find(m)) for m in mails); ident=lambda m: sheet(key(find(m)))['account']['id']; before={m:ident(m) for m in mails}; count=len(items())
+  # Nadie más puede leer ni guardar una ficha, y sin la contraseña del súper no se toca el acceso, el rol, el estado ni los módulos.
+  w,_=enter('total0@ed.co','clave-total-0')
+  for who in (Person(),w): self.assertEqual(who(X+'ficha?kind=propietario&bar=%d&ref=%d'%(own['bar'],own['ref']))[0],401); self.assertEqual(who(X+'ficha_guardar',{**own,'person':{'name':'Intruso Total'}})[0],401)
+  for v in ({'access':{'email':'x@ed.co'}},{'role':{'perms':[]}},{'role':{'status':'inactivo'}},{'config':{'off':['pos']}}): self.assertEqual(put(own,**v)[0],403,v)
+  # El correo cambia el ingreso de verdad y conserva la contraseña y el número de cuenta.
+  JPG='data:image/jpeg;base64,/9j/4AAQSkZJRg=='
+  ok(put(own,person={'name':'Dora Nueva','phone':'3001234567','photo':JPG})); ok(put(own,access={'email':'dora@ed.co','username':'doranueva'},auth=SUPER_KEY)); s=sheet(own); self.assertEqual((s['account']['name'],s['account']['email'],s['account']['username'],bool(s['photo'])),('Dora Nueva','dora@ed.co','doranueva',True))
+  self.assertEqual(ok(enter('dora@ed.co','clave-total-0')[1])['url'],'/propietarios'); self.assertEqual(enter('total0@ed.co','clave-total-0')[1][0],403); self.assertEqual(ident('dora@ed.co'),before['total0@ed.co'])
+  for mail in ('eva@ed.co','TOTAL1@ed.co','vito@ed.co'): self.assertEqual(put(own,access={'email':mail},auth=SUPER_KEY)[0],409)
+  self.assertEqual(put(own,access={'email':''},auth=SUPER_KEY)[0],400); self.assertEqual(put(own,person={'phone':'abc'})[0],400)
+  # Todo o nada: si una parte está mal no se guarda ninguna.
+  for v in ({'establishment':{'name':'x'}},{'config':{'cost':999}},{'establishment':{'phone':'abc'}}): self.assertEqual(put(own,person={'name':'No Queda'},**v)[0],400); self.assertEqual(sheet(own)['account']['name'],'Dora Nueva')
+  # Rol y permisos: solo valores que existen; un campo inventado no cuela nada.
+  ok(put(emp,person={'full_name':'Eva María Empleada','sign':'Eva M.'},role={'role':'cajero','perms':['ventas','cobrar']},auth=SUPER_KEY)); s=sheet(emp); self.assertEqual((s['account']['role'],sorted(s['account']['perms']),s['account']['name'],s['person'][1]['value']),('cajero',['cobrar','ventas'],'Eva María Empleada','Eva M.'))
+  for v in ({'role':'dios'},{'perms':['todo']},{'status':'x'}): self.assertEqual(put(emp,role=v,auth=SUPER_KEY)[0],400)
+  ok(put(emp,person={'admin':1,'password':'zzz','role':'administrador','active':0})); self.assertEqual(sheet(emp)['account']['role'],'cajero')
+  e,x=enter('eva@ed.co','inicial-22-o'); ok(x); me=ok(e(A['b']+'/api/pos/me'))['user']; self.assertEqual((me['name'],sorted(me['perms'])),('Eva M.',['cobrar','ventas']))
+  ok(put(emp,role={'status':'inactivo'},auth=SUPER_KEY)); self.assertEqual(e(A['b']+'/api/pos/me')[0],401); self.assertEqual(enter('eva@ed.co','inicial-22-o')[1][0],403); ok(put(emp,role={'status':'activo'},auth=SUPER_KEY)); e,x=enter('eva@ed.co','inicial-22-o'); ok(x)
+  ok(put(ven,person={'city':'Pasto'},role={'status':'suspendido'},auth=SUPER_KEY)); self.assertEqual(find('vito@ed.co')['city'],'Pasto'); self.assertEqual(enter('vito@ed.co','inicial-22-o')[1][0],403); self.assertEqual(put(ven,establishment={'name':'Nada'})[0],400)
+  # El establecimiento: se ve en recibos, clientes, TV y panel. El otro bar no cambia en nada.
+  PNG='data:image/png;base64,iVBORw0KGgo='; other=lambda: (sheet({'kind':'bar','bar':B['bar'],'ref':0})['bar'],ok(Person()(B['b']+'/api/tv/state'))['bar']); was=other(); slug=sheet(own)['bar']['slug']
+  ok(put(own,establishment={'name':'Bar Renombrado','department':'Valle del Cauca','category':'Discoteca','city':'Palmira','phone2':'3009990000','address':'Calle 5 # 6-7','about':'Salsa','logo':PNG},config={'cost':3,'tv_mode':'franja','autodj':False,'pos_nit':'900123'}))
+  tv=ok(Person()(A['b']+'/api/tv/state')); self.assertEqual((tv['bar']['name'],tv['bar']['whatsapp'],tv['bar']['address'],tv['screen']['mode'],tv['room'],bool(tv['bar']['logo'])),('Bar Renombrado','3009990000','Calle 5 # 6-7, Palmira','franja','Bar Renombrado',True))
+  me=ok(e(A['b']+'/api/pos/me')); self.assertEqual((me['name'],me['nit']),('Bar Renombrado','900123')); self.assertEqual(Person()(A['b']+'/logo.jpg',raw=True)[1],b'\x89PNG\r\n\x1a\n')
+  c=Person(); ok(c(A['b']+'/api/access',{'phone':'3105550999','name':'Cliente Edita','mesa':'1'})); card=ok(c(A['b']+'/api/perfil/cliente'))['bar']; self.assertEqual((card['name'],card['department'],card['category']),('Bar Renombrado','Valle del Cauca','Discoteca')); self.assertEqual(ok(c(A['b']+'/api/state'))['cost'],3)
+  self.assertEqual(sheet(own)['bar']['slug'],slug); self.assertEqual(other(),was)
+  bar={'kind':'bar','bar':A['bar'],'ref':0}; ok(put(bar,config={'off':['games']},auth=SUPER_KEY)); self.assertEqual(sheet(own)['bar']['off'],['games']); self.assertEqual(put(bar,person={'name':'Nadie Aquí'})[0],400)
+  # Cambiar de bar no cambia el número de la cuenta, su correo ni su contraseña.
+  r=ok(SU(X+'usuario_mover',{**adm,'to_kind':'administrador','to_bar':B['bar'],'auth':SUPER_KEY})); self.assertEqual((r['ref'],ident('ada@ed.co')),(adm['ref'],before['ada@ed.co'])); self.assertEqual(ok(enter('ada@ed.co','inicial-22-o')[1])['url'],B['b']+'/admin')
+  ok(SU(X+'usuario_mover',{**emp,'to_kind':'empleado','to_bar':B['bar'],'auth':SUPER_KEY})); self.assertEqual(ident('eva@ed.co'),before['eva@ed.co']); self.assertEqual(ok(enter('eva@ed.co','inicial-22-o')[1])['url'],B['b']+'/pos'); emp=key(find('eva@ed.co'))
+  # Demostración es solo una marca. No se crearon ni borraron cuentas.
+  ok(put(emp,demo=True)); self.assertTrue(find('eva@ed.co')['demo']); self.assertEqual(len(items()),count)
+  p=ok(SU(X+'usuario_clave',{**emp,'generate':True,'force':True,'auth':SUPER_KEY}))['password']; self.assertTrue(ok(enter('eva@ed.co',p)[1]).get('change')); ok(enter('eva@ed.co',p,new='la-mia-propia-22')[1])
+  # Súper administrador: siempre pide la contraseña, y no se puede degradar, desactivar ni mover.
+  sup=key(next(u for u in items() if u['kind']=='super')); self.assertEqual(put(sup,person={'name':'Jefe Nuevo'})[0],403); ok(put(sup,person={'name':'Jefe Nuevo'},auth=SUPER_KEY)); self.assertEqual(sheet(sup)['account']['name'],'Jefe Nuevo'); self.assertEqual(put(sup,role={'status':'inactivo'},auth=SUPER_KEY)[0],409); self.assertEqual(put(sup,establishment={'name':'Otro Nombre'},auth=SUPER_KEY)[0],400)
+  # Registro: quién, qué cuenta, qué campo, antes y después. Nunca contraseñas ni imágenes.
+  L=ok(SU(X+'usuarios'))['changes']; text=json.dumps(L,ensure_ascii=False)+str([list(r) for r in sql('SELECT * FROM cambios')]); row=next(x for x in L if x['field'].startswith('Correo') and x['after']=='dora@ed.co'); self.assertEqual(row['before'],'total0@ed.co'); self.assertTrue(row['actor'] and row['created'])
+  for x in (p,'la-mia-propia-22',SUPER_KEY,'inicial-22-o','base64','iVBOR'): self.assertNotIn(x,text)
+  self.assertTrue(any(x['field']=='Nombre del bar' and (x['before'],x['after'])==('Edita Uno','Bar Renombrado') for x in L)); a=[sheet(key(find(m)))['account'] for m in ('dora@ed.co','eva@ed.co')]; stop(); start(); self.assertEqual([sheet(key(find(m)))['account'] for m in ('dora@ed.co','eva@ed.co')],a)
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

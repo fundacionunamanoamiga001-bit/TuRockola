@@ -199,12 +199,13 @@ def unlock(a):
 # ---------- gestión general (la sesión del súper administrador ya se validó) ----------
 def listing():
  import pos
- book,found=sync(); now=int(time.time()); bars={b['id']:b['name'] for b in multibar.all_bars()}; out=[]
+ book,found=sync(); now=int(time.time()); places={b['id']:b for b in multibar.all_bars()}; bars={i:b['name'] for i,b in places.items()}; out=[]
+ with multibar.platform() as c: towns={r['id']:(r['city'],r['status']) for r in c.execute('SELECT id,city,status FROM sellers')}
  for a in found:
   r=book[key(a)]
   perms=['Control total de NEBULA'] if a['kind']=='super' else ['Panel completo de su bar'] if a['kind'] in ('admin','administrador') else [owners.PERMS[p] for p in a['perms']] if a['kind']=='propietario' else [pos.PERMS[p] for p in a['perms'] if p in pos.PERMS] if a['kind']=='empleado' else ['Portal de vendedores']
   out.append({'kind':a['kind'],'bar_id':a['bar_id'],'ref':a['ref'],'type':KINDS[a['kind']],'name':a['name'],'email':a['email'],'phone':a['phone'],'username':a['username'],'role':a['role'],'perms':a['perms'],'perm_names':perms,'bar':bars.get(a['bar_id'],''),'active':a['active'],'locked':r['locked']>now,
-   'must_change':bool(a['must'] or r['must_change']),'created':a['created'],'last_login':max(a['last_login'],r['last_login']),'repeated':bool(a['email']) and not r['email'],'fixed':a['kind'] in MAIN,'sign':a.get('sign','')})
+   'must_change':bool(a['must'] or r['must_change']),'created':a['created'],'last_login':max(a['last_login'],r['last_login']),'repeated':bool(a['email']) and not r['email'],'fixed':a['kind'] in MAIN,'sign':a.get('sign',''),'demo':bool(r['demo']),'city':towns.get(a['ref'],('',))[0] if a['kind']=='vendedor' else places.get(a['bar_id'],{}).get('city','')})
  with multibar.platform() as c:
   history=[dict(x) for x in c.execute("SELECT a.action,a.detail,a.created,b.name AS bar FROM audit a LEFT JOIN bars b ON b.id=a.bar_id WHERE a.action LIKE '%ontraseña%' OR a.action LIKE '%usuario%' ORDER BY a.id DESC LIMIT 60")]; code=c.execute('SELECT created FROM super_recovery').fetchone()
  return {'items':out,'registros':requests(),'kinds':{k:KINDS[k] for k in MOVABLE},'roles':list(pos.ROLES),'role_perms':pos.ROLES,'pos_perms':pos.PERMS,'owner_perms':owners.PERMS,'history':history,'recovery':code['created'] if code else 0}
@@ -322,7 +323,12 @@ def manage(action,d,ip=''):
   if (to,bar_id)==(kind,a['bar_id']): raise Stop('Ya tiene ese tipo y ese bar.')
   if not a['email']: raise Stop('Primero asígnale un correo.',409)
   if not a['hash']: raise Stop('Primero genérale una contraseña: la que tiene es de un sistema anterior.',409)
-  if to==kind=='propietario':
+  if to==kind=='administrador':   # mismo tipo: la cuenta conserva su número, solo cambia de bar
+   with multibar.platform() as c:
+    user=a['username'] if not c.execute('SELECT 1 FROM bar_admins WHERE bar_id=? AND username=?',(bar_id,a['username'])).fetchone() else free_username(c,'bar_admins',a['email'],'WHERE bar_id=?',(bar_id,))
+    c.execute('UPDATE bar_admins SET bar_id=?,username=? WHERE id=?',(bar_id,user,a['ref']))
+   revoke(a); ref=a['ref']
+  elif to==kind=='propietario':
    perfiles.free_name(bar_id,a['name'])
    with multibar.platform() as c: c.execute('UPDATE owners SET bar_id=? WHERE id=?',(bar_id,a['ref']))
    ref=a['ref']
@@ -337,6 +343,8 @@ def manage(action,d,ip=''):
    if not a['active']:
     with photo_db(to,bar_id) as c: c.execute('UPDATE %s SET %s WHERE id=?'%(perfiles.TABLE[to],"status='inactivo'" if to=='vendedor' else 'active=0'),(ref,))
    remove(a)
+  # El número de la cuenta en el directorio de NEBULA es el mismo antes y después, con su último acceso y sus marcas.
+  with multibar.platform() as c: c.execute('DELETE FROM usuarios WHERE kind=? AND bar_id=? AND ref=? AND id!=?',(to,bar_id,ref,a['row']['id'])); c.execute('INSERT OR REPLACE INTO usuarios(id,kind,bar_id,ref,email,must_change,last_login,demo) VALUES(?,?,?,?,?,?,?,?)',(a['row']['id'],to,bar_id,ref,'',1 if to in ('administrador','empleado') and (a['must'] or a['row']['must_change']) else 0,a['row']['last_login'],a['row']['demo']))
   sync(); name=lambda k,b:KINDS[k]+(' de '+multibar.get(b)['name'] if b else ''); note(bar_id,'Cambió tipo o bar de un usuario','%s: %s → %s'%(label,name(kind,a['bar_id']),name(to,bar_id))); return {'ok':True,'kind':to,'bar':bar_id,'ref':ref}
  raise Stop('No encontrado.',404)
 def person(d,old=None):

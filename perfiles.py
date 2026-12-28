@@ -17,7 +17,7 @@ FIELDS={
  'empleado':(('full_name','Nombre y apellidos','text',60),('phone','Teléfono','tel',20),('email','Correo electrónico','email',80),USER),
  'cliente':(('name','Nombre y apellidos','text',60),('phone','Número de celular','tel',20),('email','Correo electrónico (opcional)','email',80)),
 }
-BAR=(('name','Nombre del bar','text',40),('address','Dirección','text',80),('city','Ciudad','text',40),('phone','Teléfono','tel',20),('phone2','Otro teléfono o WhatsApp','tel',20),('email','Correo electrónico','email',80),
+BAR=(('name','Nombre del bar','text',40),('address','Dirección','text',80),('city','Ciudad','text',40),('department','Departamento','text',40),('category','Categoría del negocio','text',40),('phone','Teléfono','tel',20),('phone2','Otro teléfono o WhatsApp','tel',20),('email','Correo electrónico','email',80),
  ('hours','Horario de atención','text',120),('about','Información comercial','area',300),('welcome','Mensaje de bienvenida','text',140))
 TITLE={'super':'Súper administrador','admin':'Administrador principal','administrador':'Administrador','propietario':'Propietario','vendedor':'Vendedor','empleado':'Empleado','cliente':'Cliente','bar':'Datos del bar'}
 SHORTEST={'super':10,'admin':10,'administrador':8,'propietario':10,'vendedor':10,'empleado':8,'cliente':6}
@@ -31,7 +31,7 @@ PHOTOS='CREATE TABLE IF NOT EXISTS profile_photos(kind TEXT NOT NULL,ref TEXT NO
 def setup():
  with multibar.platform() as c:
   c.execute(PHOTOS)
-  for table,items in (('bars',('phone2','hours','about')),('bar_admins',('phone','email')),('owners',('phone',)),('sellers',('email',))): columns(c,table,items)
+  for table,items in (('bars',('phone2','hours','about','department','category')),('bar_admins',('phone','email')),('owners',('phone',)),('sellers',('email',))): columns(c,table,items)
 def setup_bar(c):
  c.execute(PHOTOS); columns(c,'pos_users',('full_name','phone','email')); columns(c,'customers',('clave',))
  # De qué administrador es cada sesión: 0 la clave principal, -1 el superadministrador, o el número de su cuenta.
@@ -195,9 +195,10 @@ def bar_save(bar_id,d,who):
  with multibar.platform() as c:
   c.execute('UPDATE bars SET %s WHERE id=?'%','.join(k+'=?' for k in data),list(data.values())+[bar_id]); set_photo(c,'bar',bar_id,image)
   if changed: multibar.audit(c,bar_id,'Editó los datos del bar','%s · %s'%(who,', '.join(changed)))
+ if 'name' in changed: multibar.renamed(bar_id,b['name'],data['name'])
  return changed
 def bar_card():
  """Lo que un cliente ve del bar donde está."""
  b=multibar.get(multibar.current_id())
  with multibar.platform() as c: pic=photo(c,'bar',b['id'])
- return {**{k:b[k] for k in ('name','address','city','phone','phone2','hours','about')},'photo':pic}
+ return {**{k:b[k] for k in ('name','address','city','department','category','phone','phone2','hours','about')},'photo':pic}
