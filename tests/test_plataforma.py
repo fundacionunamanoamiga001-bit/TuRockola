@@ -1214,6 +1214,20 @@ class T(unittest.TestCase):
   # Muchos envíos: por páginas, sin saltos ni repetidos.
   for _ in range(42): send('20',[{'product':0,'price':100,'qty':1}])
   r=ok(a(P+'rounds?place=20')); s=ok(a(P+'rounds?place=20&before=%d'%r['items'][-1]['id'])); self.assertEqual((len(r['items']),r['more'],len(s['items']),s['more'],len({x['id'] for x in r['items']+s['items']})),(40,True,2,False,42)); db.close()
+ def test_22r_orden_de_los_botones_del_panel(self):
+  ok=self.ok; stop(); start(); X='/api/super/'; plan=T.P['premium']['id']; B=[]; U='api/panel/botones'
+  for i in (1,2):
+   r=ok(SU(X+'onboard',{'name':'Bar Botones %d'%i,'plan':plan,'owner_name':'Dueña','owner_email':'botones%d@c.co'%i})); o=Person(); ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-botones-22r','invite':True})); ok(o('/api/owner/login',{'login':r['username'],'password':'clave-botones-22r'})); B.append(('/bar/%s/'%r['slug'],o,r['bar']))
+  (P,a,bid),(Q,b,_)=B; dump=lambda:[x for x in sqlite3.connect(DATA+'/bares/%d/rockola.db'%bid).iterdump() if 'botones:' not in x and 'sqlite_sequence' not in x]
+  self.assertEqual(ok(a(P+U))['orden'],[]); before=dump(); mine=['Mesas','POS – PUNTO DE VENTA','Configuración']
+  self.assertEqual(ok(a(P+U,{'orden':mine}))['orden'],mine); self.assertEqual(before,dump()); stop(); start(); self.assertEqual(ok(a(P+U))['orden'],mine)
+  # Nadie sin sesión, de otro bar o empleado lo ve ni lo cambia; el otro bar conserva el suyo.
+  ok(a(P+'api/pos/user',{'name':'Mesera B','email':'mb22r@c.co','role':'mesero','perms':['ventas','mesas'],'password':'segura-22r-x','force':False})); m=Person(); ok(m('/api/entrar',{'email':'mb22r@c.co','password':'segura-22r-x'}))
+  for who in (Person(),b,m): self.assertEqual((who(P+U)[0],who(P+U,{'orden':[]})[0]),(401,401))
+  self.assertEqual((ok(b(Q+U))['orden'],ok(a(P+U))['orden']),([],mine))
+  for bad in (None,'x',{},[1],[''],['a','a'],['x'*81],[str(i) for i in range(61)]): self.assertEqual(a(P+U,{'orden':bad})[0],400,bad)
+  self.assertEqual(ok(a(P+U))['orden'],mine); self.assertEqual(ok(a(P+U,{'orden':[]}))['orden'],[]); self.assertEqual(before[:1],dump()[:1])
+  self.assertIn('/nebula/ordenar.js',ok(Person()('/admin'))); self.assertNotIn('ordenar.js',ok(Person()('/cliente')))
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -939,9 +939,17 @@ class Handler(BaseHTTPRequestHandler):
    result=multibar.action(action,d,init_bar)
    return self.send(200,result)
   except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+ def panel_buttons(self,d):
+  """Posición de los botones del panel, solo de la cuenta que tiene la sesión."""
+  who=botones.key(self.admin_session(),self.owner())
+  if not who: return self.send(401,{'error':'Inicia sesión como administrador.'})
+  with db() as c:
+   if d is not None and not botones.save(c,who,d.get('orden')): return self.send(400,{'error':'El orden no es válido.'})
+   return self.send(200,{'orden':botones.read(c,who)})
  def get_bar(self):
   u=urllib.parse.urlparse(self.path); p=u.path; args=urllib.parse.parse_qs(u.query)
   if p.startswith('/api/perfil/'): return self.profile_get(p)
+  if p=='/api/panel/botones': return self.panel_buttons(None)
   if p=='/pos': return self.send(200,(ROOT/'pos.html').read_bytes(),'text/html; charset=utf-8')
   if p=='/api/pos/backup':
    if not self.auth(): return self.send(401,{'error':'Solo el administrador.'})
@@ -1118,6 +1126,7 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c: reason=clientes.denied(c,self.device(c),p,d)
    if reason: return self.send(403,{'error':reason})
   if p.startswith('/api/perfil/'): return self.profile_post(p,d)
+  if p=='/api/panel/botones': return self.panel_buttons(d)
   if p=='/api/pos/login':
    ip=self.ip(); now=time.time()
    with lock:

@@ -126,6 +126,10 @@ La pantalla avisa con `POST /api/tv/ended {id,error:true,code}`. Es pública, as
 ## Edición total (`edicion.py`, `nebula/edicion.js`)
 `GET /api/super/ficha?kind&bar&ref` (`kind=bar` para solo el establecimiento) y `POST /api/super/ficha_guardar` con `person`, `access`, `role`, `establishment`, `config` y `demo`: solo los campos cambiados. Se valida todo antes de escribir, en una transacción de `plataforma.db` y otra del bar. `access`, `role`, `config.off` y toda la cuenta súper exigen `auth`. El acceso es propio de NEBULA: el correo vive en la tabla de cada cuenta y `usuarios` es el directorio; su `id` se conserva al cambiar de tipo o bar. Un empleado que cambia de bar sí estrena fila en `pos_users`, porque cada bar tiene su base. `cambios` es el registro con valor anterior y nuevo. `multibar.renamed` lleva el nombre nuevo a `room` y `pos_name`.
 
+## Orden de los botones del panel (`botones.py`, `nebula/ordenar.js`)
+
+`GET/POST /api/panel/botones {orden:[nombres]}`. Se guarda por cuenta en `settings` de la base del bar (`botones:admin` o `botones:propietario:ID`); lista vacía = orden original. En la página solo se cambia la propiedad CSS `order`: los botones, sus permisos y sus funciones no se tocan.
+
 ## Hora de los pedidos por mesa (`rondas.py`)
 
 Cada envío a una cuenta (`pos.add_items`) agrega una fila en `pos_rounds` de la base del bar, dentro de la misma transacción: bar, mesa, cuenta, quién, productos, cantidades y hora (segundos UTC; se muestra en America/Bogota). La venta directa de mostrador no se registra. Unos disparadores de la base impiden cambiar o borrar filas; solo `account` cambia al unir cuentas. `accounts` devuelve `last` y `clock`; el contador usa el reloj del servidor. Historial: `GET rounds?place=MESA&before=ID`, de 40 en 40. Las cuentas anteriores a esta función muestran la hora de su último producto.
