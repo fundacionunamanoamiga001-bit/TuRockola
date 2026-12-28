@@ -2,6 +2,14 @@
 
 Con esta guía pones tu bar a funcionar en NEBULA CLUB. Todo se puede hacer desde el celular.
 
+## Prueba gratuita de 24 horas
+
+En la página de NEBULA CLUB toca **Solicitar demostración**, llena tus datos, sube tu logo y acepta los términos. Entras de una vez a tu portal, con todos los módulos por 24 horas. Después entras por **Acceso propietarios** con tu correo y tu contraseña.
+
+- Tu portal, el panel del bar y el POS muestran cuánto tiempo queda. Avisan cuando faltan 6 horas, 2 horas y 30 minutos.
+- Al terminar, el bar queda en pausa. No se borra nada: al contratar un plan sigues donde ibas.
+- Durante la prueba tus clientes entran con tu código QR o tu enlace.
+
 ## Entrar por primera vez
 1. Abre el enlace personal que recibiste. Sirve una sola vez y vence en 7 días.
 2. Crea tu contraseña, de mínimo 10 caracteres. Anota tu usuario: aparece al terminar.

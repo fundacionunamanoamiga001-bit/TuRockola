@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -320,7 +320,7 @@ def init_bar(bar_id):
    counts=c.execute('SELECT (SELECT COUNT(*) FROM customers),(SELECT COUNT(*) FROM credits),(SELECT COALESCE(SUM(delta),0) FROM credits),(SELECT COUNT(*) FROM requests)').fetchone()
    print('Bar',bar_id,'| base:',multibar.path(),'| clientes: %d | movimientos: %d | créditos: %d | solicitudes: %d'%tuple(counts),flush=True)
 for _bar in multibar.all_bars(): init_bar(_bar['id'])
-cuentas.setup(); productos.start(); rescate.setup_platform(); edicion.setup()
+cuentas.setup(); productos.start(); rescate.setup_platform(); edicion.setup(); autorregistro.setup(); autorregistro.start()
 def daily_backup():
  while True:
   try:
@@ -513,6 +513,9 @@ class Handler(BaseHTTPRequestHandler):
    bar_id=bar['id']; prefix='/bar/'+bar['slug']; p=m[2] or '/'
    self.path=p+('?'+u.query if u.query else '')
   bar=multibar.get(bar_id); multibar.enter(bar_id,prefix)
+  if bar['status']=='active' and autorregistro.expire(bar_id): bar=multibar.get(bar_id)   # el segundo en que se cumplen las 24 horas
+  ended=autorregistro.message(bar_id) if bar['status']=='suspended' else None
+  if ended: return self.send_error_page(503,ended,p,'/propietarios','Entrar a mi portal')
   if bar['status']!='active': return self.send_error_page(503,'Este establecimiento ya no está en funcionamiento.' if bar['status']=='archived' else 'Este establecimiento está suspendido. Comunícate con el administrador de la plataforma.',p,'/entrar','Ir a la entrada de NEBULA')
   off=multibar.module_off(bar,p)
   if off: return self.send_error_page(403,'Este módulo no está habilitado en este bar: %s.'%off.lower(),p)
@@ -550,7 +553,7 @@ class Handler(BaseHTTPRequestHandler):
   """Bares activos para que el cliente elija dónde está: solo nombre, ciudad y si lleva domicilios."""
   out=[]
   for b in multibar.all_bars():
-   if b['status']!='active': continue
+   if b['status']!='active' or autorregistro.info(b['id']): continue   # un bar en prueba sin revisar no sale en la lista pública: sus clientes entran con su QR
    with multibar.use(b['id']), db() as c: out.append({'name':b['name'],'city':b['city'],'base':'' if b['id']==1 else '/bar/'+b['slug'],'delivery':bool(servicio.delivers(c))})
   return out
  def login_area(self,method,p):
@@ -610,10 +613,20 @@ class Handler(BaseHTTPRequestHandler):
   if method=='GET':
    code,data,ctype,cache=sitio.get(p); return self.send(code,data,ctype,cache=cache)
   if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
+  if p=='/api/sitio/registro': return self.self_register()
   d=self.body_json(4000)
   if d is None: return self.send(400,{'error':'Solicitud inválida'})
   try: return self.send(200,sitio.post(p,d,self.ip()))
   except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+ def self_register(self):
+  """Un propietario crea su bar desde la página comercial y queda con su sesión abierta."""
+  d=self.body_json(450000)   # incluye el logo
+  if d is None: return self.send(400,{'error':'Solicitud inválida o logo demasiado pesado.'})
+  try: data,token=autorregistro.register(d,self.ip(),init_bar)
+  except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+  old=self.cookie('propietario')
+  if old: owners.close(old)
+  return self.send(200,data,cookie='propietario=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s'%(token,owners.SESSION,'; Secure' if SECURE else ''))
  def owner_area(self,method,p):
   """Portal para propietarios: aparte del acceso de clientes, de /admin y de /super."""
   self.raw_page=True; token=self.cookie('propietario'); action=p.rsplit('/',1)[1]
@@ -812,6 +825,10 @@ class Handler(BaseHTTPRequestHandler):
    if not ok: return self.send(401,{'error':'Solo el superadministrador.','configured':multibar.configured(PASSWORD)})
    if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),**vendedores.panel(),'leads':sitio.leads(),'registros':len(cuentas.requests()),'security':multibar.security_items(),'public_host':sitio.HOST})
    if p=='/api/super/catalog': return self.send(200,productos.panel())
+   if p=='/api/super/autorregistros': autorregistro.tick(); return self.send(200,autorregistro.listing())
+   if p=='/api/super/autorregistro_logo':
+    who=(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('bar') or [''])[0]; raw=autorregistro.logo(int(who)) if re.fullmatch(r'\d{1,6}',who) else None
+    return self.send(200,raw,'image/png' if raw[:4]==b'\x89PNG' else 'image/jpeg') if raw else self.send(404,{'error':'Sin logo.'})
    if p=='/api/super/bajas': return self.send(200,{'items':bajas.listing()})
    if p=='/api/super/bar_check':
     who=(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('bar') or [''])[0]

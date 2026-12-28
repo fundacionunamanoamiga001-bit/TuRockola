@@ -6,7 +6,7 @@ import multibar, nequi
 from multibar import Stop
 
 DAY=86400
-STATES={'prueba':'Prueba gratuita','activa':'Activa','pendiente':'Pendiente de pago','vencida':'Vencida','suspendida':'Suspendida','sin_plan':'Sin plan'}
+STATES={'prueba':'Prueba gratuita','activa':'Activa','pendiente':'Pendiente de pago','vencida':'Vencida','suspendida':'Suspendida','sin_plan':'Sin plan','finalizada':'Prueba finalizada'}
 PAY_STATES={'creado':'Iniciado','pendiente':'En proceso','aprobado':'Aprobado','rechazado':'Rechazado','anulado':'Anulado','abandonado':'Vencido','revisar':'Por revisar'}
 CYCLES={'mensual':('monthly','month_days'),'anual':('yearly','year_days')}
 PUBLIC=os.environ.get('WOMPI_PUBLIC_KEY',''); PRIVATE=os.environ.get('WOMPI_PRIVATE_KEY','')
@@ -14,6 +14,7 @@ INTEGRITY=os.environ.get('WOMPI_INTEGRITY_SECRET',''); EVENTS=os.environ.get('WO
 SANDBOX=PUBLIC.startswith('pub_test_')
 API=os.environ.get('WOMPI_API_URL','https://sandbox.wompi.co/v1' if SANDBOX else 'https://production.wompi.co/v1')
 CHECKOUT='https://checkout.wompi.co/p/'
+own_trial=trial_over=lambda *a:False   # autorregistro.py las conecta: solo cambian los bares que se registraron solos
 notify=None   # app.py la conecta con el envío de correos: notify(bar_id, asunto, texto)
 def ready(): return bool(PUBLIC and INTEGRITY and EVENTS)
 
@@ -118,6 +119,7 @@ def save_plan(d):
 def status(s,now=None,grace=None):
  now=now or int(time.time())
  if not s: return 'sin_plan'
+ if trial_over(s,now): return 'finalizada'
  if s['suspended']: return 'suspendida'
  if s['exempt']: return 'activa'
  if not s['plan_id']: return 'sin_plan'
@@ -130,7 +132,7 @@ def summary(bar_id):
   s=c.execute('SELECT s.*,p.name AS plan,p.modules FROM subscriptions s LEFT JOIN plans p ON p.id=s.plan_id WHERE s.bar_id=?',(bar_id,)).fetchone()
   bar=c.execute('SELECT status FROM bars WHERE id=?',(bar_id,)).fetchone()
   pays=[dict(r) for r in c.execute('SELECT y.id,y.reference,y.cycle,y.amount,y.method,y.status,y.note,y.created,y.paid_at,y.period_from,y.period_to,p.name AS plan FROM payments y LEFT JOIN plans p ON p.id=y.plan_id WHERE y.bar_id=? ORDER BY y.id DESC LIMIT 24',(bar_id,))]
- state='suspendida' if bar and bar['status']!='active' else status(s)
+ state='suspendida' if bar and bar['status']!='active' and not (s and s['suspended'] and trial_over(s)) else status(s)
  for p in pays:
   p['status_name']=pay_name(p)
   if p['method']=='Manual': p['note']=''   # la nota del pago manual es interna
@@ -319,6 +321,7 @@ def tick():
  for s in subs:
   state=status(s,now,grace); left=s['expires']-now
   key='%d:%s'%(s['expires'],'fin' if left<=0 else '1' if left<=DAY else '5' if left<=5*DAY else '')
+  if s['trial'] and own_trial(s['bar_id']): continue   # las pruebas de 24 horas tienen sus propios avisos y su cierre
   if not key.endswith(':') and key!=s['noticed'] and s['expires']!=s['starts']:
    with multibar.platform() as c: c.execute('UPDATE subscriptions SET noticed=? WHERE bar_id=?',(key,s['bar_id']))
    if notify: notify(s['bar_id'],'Tu mensualidad venció' if left<=0 else 'Tu mensualidad vence en 1 día' if left<=DAY else 'Tu mensualidad vence en 5 días' if left>4*DAY else 'Tu mensualidad vence pronto','Tu suscripción %s el %s. Entra a tu portal y toca PAGAR MI MENSUALIDAD para renovarla.'%('venció' if left<=0 else 'vence',date(s['expires'])))

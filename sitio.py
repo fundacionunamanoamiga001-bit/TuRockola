@@ -14,7 +14,7 @@ def setup():
  with multibar.platform() as c:
   c.execute('CREATE TABLE IF NOT EXISTS leads(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,name TEXT NOT NULL,bar TEXT NOT NULL,city TEXT NOT NULL,phone TEXT NOT NULL,email TEXT NOT NULL,plan TEXT NOT NULL,message TEXT NOT NULL,consent INTEGER NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL)')
 def owns(p,host):
- return p in ('/nebula-club','/nebula-club/','/privacidad','/manual','/api/sitio/solicitud') or p.startswith('/nebula/') or (p=='/' and host.split(':')[0].lower() in HOSTS)
+ return p in ('/nebula-club','/nebula-club/','/privacidad','/manual','/api/sitio/solicitud','/api/sitio/registro','/terminos') or p.startswith('/nebula/') or (p=='/' and host.split(':')[0].lower() in HOSTS)
 def open_form(conf):
  # La ley pide identificar a quien recibe los datos: sin esa información el formulario no se muestra ni recibe.
  return bool(conf['legal_name'] and conf['email'])
@@ -26,6 +26,9 @@ def get(p):
   return 200,f.read_bytes(),TYPES[f.suffix],'public, max-age=86400'
  if p=='/manual': return 200,manual('MANUAL-PROPIETARIOS','/propietarios'),text,'no-store'
  conf=billing.settings()
+ if p=='/terminos':
+  import autorregistro
+  return 200,(HEAD%'Términos y condiciones'+autorregistro.TERMS+'</main></body></html>').encode(),text,'no-store'
  if p=='/privacidad': return 200,privacy(conf).encode(),text,'no-store'
  data={'plans':billing.offered(),'prices':conf['public_prices']=='1','whatsapp':conf['whatsapp'],'email':conf['email'],'form':open_form(conf)}
  page=(ROOT/'comercial.html').read_text(encoding='utf-8').replace('/*DATOS*/null',json.dumps(data,ensure_ascii=False).replace('<','\\u003c'),1)

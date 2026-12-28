@@ -1244,6 +1244,43 @@ class T(unittest.TestCase):
   ok(a(P+'user',{'name':'Mesero E','email':'me22s@c.co','role':'mesero','perms':['ventas','mesas'],'password':'segura-22s-x','force':False})); m=Person(); ok(m('/api/entrar',{'email':'me22s@c.co','password':'segura-22s-x'}))
   self.assertEqual(m(P+'add',{'mesa':'4','items':[{'product':x,'qty':1}],'discount':100})[0],403); ok(m(P+'add',{'mesa':'4','items':[{'product':x,'qty':1}],'discount':0}))
   s=acc('4'); self.assertEqual((s['subtotal'],s['discount'],stock()),(25000,1500,12))
+ def test_22t_autorregistro_y_prueba_de_24_horas(self):
+  import base64,struct,zlib
+  ok=self.ok; stop(); start(); R='/api/sitio/registro'; chunk=lambda k,d:struct.pack('>I',len(d))+k+d+struct.pack('>I',zlib.crc32(k+d))
+  png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',4,4,8,2,0,0,0))+chunk(b'IDAT',zlib.compress((b'\0'+b'\xff\0\0'*4)*4))+chunk(b'IEND',b''); logo='data:image/png;base64,'+base64.b64encode(png).decode()
+  form={'name':'Lucía Prueba','email':'Lucia22t@c.co','phone':'300 555 2201','password':'clave-auto-22t','confirm':'clave-auto-22t','bar':'Bar Autónomo','city':'Cali','address':'','type':'Bar','logo':logo,'terms':True}
+  count=lambda:sql('SELECT COUNT(*) n FROM bars')[0]['n']; was=count(); old=sql("SELECT * FROM subscriptions ORDER BY bar_id"); page=ok(Person()('/admin'))
+  bad=[('terms',False),('name','L'),('email','no-es'),('email',''),('phone','123'),('password','corta'),('confirm','otra-clave-22t'),('bar','a'),('city',''),('type','Nave'),('logo',''),('logo','data:image/png;base64,'+base64.b64encode(png[:30]).decode()),('logo',base64.b64encode(b'<svg onload=1>').decode()),('email','horas1@c.co'),('web','x')]
+  for k,v in bad: self.assertIn(Person()(R,{**form,k:v})[0],(400,409),(k,v))
+  self.assertEqual(count(),was)
+  # Dos envíos a la vez: un solo bar.
+  got=[]; one,two=Person(),Person(); th=[threading.Thread(target=lambda q=q:got.append((q,q(R,form)))) for q in (one,two)]; [x.start() for x in th]; [x.join() for x in th]
+  self.assertEqual(sorted(g[1][0] for g in got),[200,409]); a=next(q for q,r in got if r[0]==200); self.assertEqual(count(),was+1); s=ok(a('/api/owner/state')); P='/bar/%s/'%s['bar']['slug']; i=s['bar']['id']
+  self.assertEqual((s['bar']['name'],s['must_change'],s['subscription']['state'],s['trial']['state'],s['trial']['ends']-s['trial']['starts'],all(m['state']=='on' for m in s['modules'])),('Bar Autónomo',False,'prueba','activa',86400,True)); self.assertTrue(86390<s['trial']['left']<=86400)
+  self.assertEqual(Person()(P+'logo.jpg',raw=True)[1],png); r=sql('SELECT * FROM autorregistro WHERE bar_id=?',i)[0]; self.assertEqual((r['state'],r['ends']-r['starts'],r['registered']),('activa',86400,r['starts'])); self.assertNotIn('clave-auto-22t',str(sql('SELECT * FROM owners')))
+  # Duplicados, incluso con otro correo.
+  for e in ({'phone':'3005552299','bar':'Otro Bar T'},{'email':'x22t@c.co','bar':'Otro Bar T'},{'email':'x22t@c.co','phone':'3005552299','bar':'BAR autonomo','city':'cali'}): self.assertEqual(Person()(R,{**form,**e})[0],409,e)
+  b=Person(); ok(b(R,{**form,'email':'b22t@c.co','phone':'3005552202','city':'Pasto'})); sb=ok(b('/api/owner/state')); self.assertEqual(sb['bar']['slug'],'bar-autonomo-2'); Q='/bar/bar-autonomo-2/'
+  # Módulos reales, y cada bar lo suyo.
+  ok(a(P+'api/pos/product',{'name':'Cerveza T','price':5000,'cost':2000,'stock':9})); self.assertEqual(ok(b(Q+'api/pos/products'))['items'],[]); self.assertNotEqual(b(P+'api/pos/products')[0],200); self.assertNotEqual(b(P+'api/admin/clients')[0],200); self.assertEqual(b('/api/super/autorregistros')[0],401)
+  self.assertIn('PRUEBA=',ok(a(P+'admin'))); self.assertNotIn('Bar Autónomo',[x['name'] for x in ok(Person()('/api/entrar/bares'))['items']])
+  # Salir y volver a entrar por el acceso de siempre.
+  ok(a('/api/owner/logout',{})); self.assertEqual(a('/api/owner/state')[0],401); ok(a('/api/owner/login',{'login':'lucia22t@c.co','password':'clave-auto-22t'})); self.assertEqual(ok(Person()('/api/entrar',{'email':'lucia22t@c.co','password':'clave-auto-22t'}))['url'],'/propietarios')
+  row=lambda:next(x for x in ok(SU('/api/super/autorregistros'))['items'] if x['bar']==i); x=row(); self.assertEqual((x['name'],x['owner'],x['email'],x['city'],x['state'],x['contracted'],x['logo']),('Bar Autónomo','Lucía Prueba','lucia22t@c.co','Cali','activa',False,True)); self.assertEqual(SU('/api/super/autorregistro_logo?bar=%d'%i,raw=True)[1],png); self.assertEqual(Person()('/api/super/autorregistro_logo?bar=%d'%i)[0],401)
+  # Un segundo antes sigue abierto; al cumplirse, se cierra en la siguiente solicitud y no se borra nada.
+  now=int(time.time()); sql('UPDATE subscriptions SET expires=? WHERE bar_id=?',now+3,i); self.assertEqual(a(P+'api/pos/products')[0],200); time.sleep(4); code,err=a(P+'api/pos/products'); self.assertEqual(code,503); self.assertIn('prueba gratuita',err['error'])
+  s=ok(a('/api/owner/state')); self.assertEqual((s['trial']['state'],s['trial']['left'],s['subscription']['state_name'],s['bar']['active']),('finalizada',0,'Prueba finalizada',False)); self.assertEqual((row()['state'],sql('SELECT state FROM autorregistro WHERE bar_id=?',i)[0]['state']),('finalizada','finalizada')); stop(); start(); self.assertEqual(a(P+'api/pos/products')[0],503)
+  self.assertEqual(ok(a('/api/entrar',{'email':'lucia22t@c.co','password':'clave-auto-22t'}))['url'],'/propietarios'); self.assertEqual(b(Q+'api/pos/products')[0],200)
+  # Ampliar, activar a mano, suspender y contratar.
+  ok(SU('/api/super/sub_extend',{'bar':i,'days':1})); self.assertEqual((row()['state'],[p['name'] for p in ok(a(P+'api/pos/products'))['items']]),('activa',['Cerveza T'])); self.assertTrue(86380<ok(a('/api/owner/state'))['trial']['left']<=86400)
+  ok(SU('/api/super/status',{'bar':i,'active':False})); self.assertEqual((row()['state'],a(P+'api/pos/products')[0]),('suspendida',503)); ok(SU('/api/super/status',{'bar':i,'active':True})); self.assertEqual(row()['state'],'activa')
+
+  sql('UPDATE subscriptions SET hold_until=0,expires=? WHERE bar_id=?',int(time.time())-1,i); self.assertEqual(a(P+'api/pos/products')[0],503); ok(SU('/api/super/status',{'bar':i,'active':True})); self.assertEqual(a(P+'api/pos/products')[0],200)
+  sql('UPDATE subscriptions SET hold_until=0 WHERE bar_id=?',i); self.assertEqual(a(P+'api/pos/products')[0],503); ok(SU('/api/super/sub_pay',{'bar':i,'plan':T.P['premium']['id'],'cycle':'mensual','amount':90000,'note':'transferencia 22t'}))
+  self.assertEqual([p['name'] for p in ok(a(P+'api/pos/products'))['items']],['Cerveza T']); s=ok(a('/api/owner/state')); self.assertNotIn('trial',s); self.assertEqual(s['subscription']['state'],'activa'); x=row(); self.assertEqual((x['state'],x['contracted']),('contratada',True)); self.assertNotIn('PRUEBA=',ok(a(P+'admin')))
+  # Los bares de siempre, igual: ni su suscripción ni su página cambiaron.
+  self.assertEqual(old,[r for r in sql('SELECT * FROM subscriptions ORDER BY bar_id') if r['bar_id'] in {o['bar_id'] for o in old}]); self.assertEqual(page,ok(Person()('/admin'))); self.assertNotIn('PRUEBA=',page)
+  self.assertIn('id="registro">Solicitar demostración</a>',ok(Person()('/nebula-club'))); self.assertIn('24 horas',ok(Person()('/terminos')))
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

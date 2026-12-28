@@ -79,6 +79,8 @@ def render(raw):
   extra+='<style>:root{--a:%s;--b:%s}</style>'%(a,b)
  off=disabled(bar)
  if off: extra+='<script>window.OFF_MODULES=%s</script>'%json.dumps(off)
+ import autorregistro
+ extra+=autorregistro.tag(bar['id'])
  return text.replace('</head>',extra+'</head>',1).encode()
 
 def logo():
