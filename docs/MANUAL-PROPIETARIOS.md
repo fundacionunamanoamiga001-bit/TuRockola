@@ -33,6 +33,7 @@ Si el enlace venció, pide uno nuevo a NEBULA CLUB.
 3. Al terminar elige:
 - **COBRAR:** muestra el resumen, eliges el medio de pago y confirmas. Solo ahí se registra la venta y sale el comprobante.
 - **GUARDAR CUENTA:** la deja pendiente, con un nombre si quieres. La encuentras en **Pendientes** para seguir agregando, cobrarla o cancelarla.
+- **En el celular:** el botón **GUARDAR**, abajo, hace lo mismo sin abrir el carrito. Toca **Revisar** para ver el carrito, cambiar cantidades o elegir la mesa.
 - **Mesa o barra:** toca el nombre de la cuenta, arriba, y elige el lugar. Todo lo que guardes queda ahí hasta cobrarlo.
 
 Si cambias de pantalla o cierras la página, lo que no guardaste sigue en ese mismo equipo y con ese mismo usuario. Para verlo desde otro equipo, usa **GUARDAR CUENTA**.
