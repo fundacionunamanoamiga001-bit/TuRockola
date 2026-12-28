@@ -1228,6 +1228,19 @@ class T(unittest.TestCase):
   for bad in (None,'x',{},[1],[''],['a','a'],['x'*81],[str(i) for i in range(61)]): self.assertEqual(a(P+U,{'orden':bad})[0],400,bad)
   self.assertEqual(ok(a(P+U))['orden'],mine); self.assertEqual(ok(a(P+U,{'orden':[]}))['orden'],[]); self.assertEqual(before[:1],dump()[:1])
   self.assertIn('/nebula/ordenar.js',ok(Person()('/admin'))); self.assertNotIn('ordenar.js',ok(Person()('/cliente')))
+ def test_22s_enviar_a_mesa_o_barra_con_descuento(self):
+  ok=self.ok; stop(); start(); r=ok(SU('/api/super/onboard',{'name':'Bar Envios','plan':T.P['premium']['id'],'owner_name':'Dueña','owner_email':'envios@c.co'})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-envios-22s','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-envios-22s'})); P='/bar/%s/api/pos/'%r['slug']
+  x=ok(a(P+'product',{'name':'Cerveza E','price':5000,'cost':1000,'stock':20}))['id']; acc=lambda k:next(s for s in ok(a(P+'accounts'))['accounts'] if s['mesa']==k); send=lambda k,q,**e:a(P+'add',{'mesa':k,'items':[{'product':x,'qty':q}],**e}); stock=lambda:next(p['stock'] for p in ok(a(P+'products'))['items'] if p['id']==x)
+  ok(send('4',2)); self.assertEqual((acc('4')['discount'],acc('4')['balance']),(0,10000))
+  # Se suma a lo que había: productos y descuento. El mismo envío repetido no se registra dos veces.
+  for _ in range(2): ok(send('4',1,expected=5000,discount=1000,key='envio-22s-1'))
+  ok(send('4',1,discount=500)); s=acc('4'); self.assertEqual((s['subtotal'],s['discount'],s['balance'],sum(i['qty'] for i in s['items']),stock()),(20000,1500,18500,4,16))
+  ok(send('barra 2',3,discount=2000)); s=acc('barra 2'); self.assertEqual((s['balance'],len(ok(a(P+'rounds?place=barra%202'))['items'])),(13000,1))
+  # Un descuento imposible no deja nada a medias.
+  for bad in (5001,-1,'x',True): self.assertNotEqual(send('4',1,discount=bad)[0],200,bad)
+  ok(a(P+'user',{'name':'Mesero E','email':'me22s@c.co','role':'mesero','perms':['ventas','mesas'],'password':'segura-22s-x','force':False})); m=Person(); ok(m('/api/entrar',{'email':'me22s@c.co','password':'segura-22s-x'}))
+  self.assertEqual(m(P+'add',{'mesa':'4','items':[{'product':x,'qty':1}],'discount':100})[0],403); ok(m(P+'add',{'mesa':'4','items':[{'product':x,'qty':1}],'discount':0}))
+  s=acc('4'); self.assertEqual((s['subtotal'],s['discount'],stock()),(25000,1500,12))
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

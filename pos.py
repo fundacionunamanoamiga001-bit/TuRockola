@@ -749,6 +749,7 @@ def write(c,user,action,d,admin_password):
    if not mesa: raise Stop('Escribe el número de mesa.')
    sid=table_account(c,user,mesa)
   c.execute('UPDATE pos_sales SET asked=0 WHERE id=?',(sid,)); before=totals(c,sid)['subtotal']; add_items(c,user,sid,d.get('items'),force,over=over_items(user,d)); same_total(d,totals(c,sid)['subtotal']-before)
+  if d.get('discount'): discount(c,user,sid,totals(c,sid)['discount']+number(d['discount'],'Descuento',0,totals(c,sid)['subtotal']-before))   # el de una venta directa que se envía: se suma al que ya tenga la cuenta
   s=account(c,sid); log(c,user,'Agregó consumo','%s · cuenta %d'%(name_of(s),sid)); return {'ok':True,'sale':sid,'place':name_of(s),'balance':pending_total(c,s['mesa']) if s['mesa'] else totals(c,sid)['balance'],'low':low_after(c,sid)}
  if action=='open_table':
   need(user,'mesas'); mesa=mesa_name(d.get('mesa',''))
