@@ -126,7 +126,7 @@ Los demás bares ven el nombre, la categoría y el precio de venta como referenc
 - Un empleado sin permiso de productos ve qué producto es, pero no puede ponerle precio.
 
 ## Editar perfil
-El botón **EDITAR PERFIL** está arriba en tu portal y en el panel del bar. Cambia tu foto, nombre, teléfono, correo, usuario y contraseña. Para cambiar el correo, el usuario o la contraseña debes escribir la contraseña actual. **Cancelar** no guarda nada.
+El botón **EDITAR PERFIL** está arriba en tu portal; en el panel del bar es el botón **Editar mi perfil**. En ese panel, **Resumen del bar** muestra clientes, mesas ocupadas y pendientes. Desde ahí también abres tu portal: plan, pagos, código QR y salir. Cambia tu foto, nombre, teléfono, correo, usuario y contraseña. Para cambiar el correo, el usuario o la contraseña debes escribir la contraseña actual. **Cancelar** no guarda nada.
 
 - **Logo del bar** (recuadro amarillo) es el que ven todos en las pantallas. **Mi foto** es solo tuya: cambiarla no cambia el logo. Sube la imagen del logo, no una captura de pantalla.
 - **Logo y datos del bar** es la segunda pestaña: nombre, logo, foto, dirección, teléfonos, horario e información comercial. Tus clientes ven esos datos en su perfil.
