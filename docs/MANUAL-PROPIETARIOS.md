@@ -65,7 +65,7 @@ Si cambias de pantalla o cierras la página, lo que no guardaste sigue en ese mi
 En **Empleados y permisos** creas a cada empleado con su propio usuario y contraseña, y eliges qué puede hacer. Allí también lo editas, lo desactivas o le restableces la contraseña. Cada empleado entra por **Empleados**, al pie de la pantalla principal de tu bar. Cada venta, cobro y anulación queda con su nombre. El comprobante es interno: no reemplaza la factura electrónica.
 
 ## Tu plan y tus pagos
-En **Mi plan** ves el estado, la fecha de renovación y el historial. El botón **PAGAR MI MENSUALIDAD** está ahí; pasa arriba, en grande, cuando faltan 5 días o menos.
+En **Mi plan y pagos** ves el estado, la fecha de renovación y el historial. El botón **PAGAR MI MENSUALIDAD** está ahí; aparece también en la pantalla principal, en grande, cuando faltan 5 días o menos.
 
 - **Prueba gratuita:** usas tu plan sin pagar hasta la fecha indicada.
 - **Activa:** estás al día.
@@ -80,7 +80,7 @@ Para pagar con Nequi:
 3. Abre tu app Nequi, revisa las notificaciones y acepta el cobro antes de 45 minutos.
 4. Cuando Nequi lo confirma, tu suscripción se renueva sola. No tienes que enviar comprobantes.
 
-Si Wompi está habilitado, también puedes pagar desde **Mi plan**. En **Historial de pagos** está el comprobante de cada pago aprobado. Si sale "en proceso", espera: **no pagues dos veces**.
+Si Wompi está habilitado, también puedes pagar desde **Mi plan y pagos**. En **Historial de pagos** está el comprobante de cada pago aprobado. Si sale "en proceso", espera: **no pagues dos veces**.
 
 Si cambias de plan antes de vencer, los días que te quedan se convierten según el valor del plan nuevo.
 
