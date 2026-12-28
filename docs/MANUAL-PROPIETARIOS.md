@@ -128,7 +128,7 @@ Los demás bares ven el nombre, la categoría y el precio de venta como referenc
 - Un empleado sin permiso de productos ve qué producto es, pero no puede ponerle precio.
 
 ## Editar perfil
-**Mover los botones del panel del bar:** al final del menú toca **Organizar botones**, mantén presionado un botón, arrástralo a su lugar y toca **Guardar orden**. Solo cambia para tu cuenta. **Orden original** lo deja como venía.
+**Mover los botones** de **Administrar mi bar** (en tu portal) o del panel del bar: debajo de los botones toca **Organizar botones**, mantén presionado un botón, arrástralo a su lugar y toca **Guardar orden**. Solo cambia para tu cuenta, y cada pantalla guarda su propio orden. **Orden original** lo deja como venía.
 
 El botón **EDITAR PERFIL** está arriba en tu portal; en el panel del bar está en **Configuración**, en **Mi cuenta**, junto con el acceso a tu plan, pagos, código QR y salir. Cambia tu foto, nombre, teléfono, correo, usuario y contraseña. Para cambiar el correo, el usuario o la contraseña debes escribir la contraseña actual. **Cancelar** no guarda nada.
 

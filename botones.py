@@ -1,8 +1,10 @@
-"""Orden visual de los botones del panel del bar. Cada cuenta tiene el suyo: mover los botones de una no cambia los de otra.
+"""Orden visual de los botones del panel del bar y de los del portal del propietario (cada pantalla, su orden). Cada cuenta tiene el suyo: mover los botones de una no cambia los de otra.
 Solo se guarda la lista de nombres en su orden, en la tabla de ajustes del bar que ya existe. No toca permisos, módulos ni funciones."""
 import json
 
-def key(admin,owner): return 'botones:admin' if admin else 'botones:propietario:%d'%owner['id'] if owner else ''
+def key(admin,owner,portal=False):
+ if portal: return 'botones:portal:%d'%owner['id'] if owner else ''
+ return 'botones:admin' if admin else 'botones:propietario:%d'%owner['id'] if owner else ''
 def read(c,who):
  r=c.execute('SELECT value FROM settings WHERE key=?',(who,)).fetchone()
  try: v=json.loads(r[0]) if r else []

@@ -128,7 +128,7 @@ La pantalla avisa con `POST /api/tv/ended {id,error:true,code}`. Es pública, as
 
 ## Orden de los botones del panel (`botones.py`, `nebula/ordenar.js`)
 
-`GET/POST /api/panel/botones {orden:[nombres]}`. Se guarda por cuenta en `settings` de la base del bar (`botones:admin` o `botones:propietario:ID`); lista vacía = orden original. En la página solo se cambia la propiedad CSS `order`: los botones, sus permisos y sus funciones no se tocan.
+`GET/POST /api/panel/botones {orden:[nombres]}`. Se guarda por cuenta en `settings` de la base del bar (`botones:admin` o `botones:propietario:ID`; el portal del propietario, con `panel=portal`, en `botones:portal:ID`); lista vacía = orden original. En la página solo se cambia la propiedad CSS `order`: los botones, sus permisos y sus funciones no se tocan.
 
 ## Hora de los pedidos por mesa (`rondas.py`)
 

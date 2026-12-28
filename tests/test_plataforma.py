@@ -1227,7 +1227,10 @@ class T(unittest.TestCase):
   self.assertEqual((ok(b(Q+U))['orden'],ok(a(P+U))['orden']),([],mine))
   for bad in (None,'x',{},[1],[''],['a','a'],['x'*81],[str(i) for i in range(61)]): self.assertEqual(a(P+U,{'orden':bad})[0],400,bad)
   self.assertEqual(ok(a(P+U))['orden'],mine); self.assertEqual(ok(a(P+U,{'orden':[]}))['orden'],[]); self.assertEqual(before[:1],dump()[:1])
-  self.assertIn('/nebula/ordenar.js',ok(Person()('/admin'))); self.assertNotIn('ordenar.js',ok(Person()('/cliente')))
+  # El portal del propietario guarda el suyo aparte, y solo lo cambia el propietario de ese bar.
+  G=P+U+'?panel=portal'; two=['Música','Sistema POS']; ok(a(P+U,{'orden':mine})); self.assertEqual(ok(a(G))['orden'],[]); self.assertEqual(ok(a(P+U,{'orden':two,'panel':'portal'}))['orden'],two); self.assertEqual((ok(a(G))['orden'],ok(a(P+U))['orden']),(two,mine))
+  for who in (Person(),b,m): self.assertEqual((who(G)[0],who(P+U,{'orden':[],'panel':'portal'})[0]),(401,401))
+  self.assertIn('/nebula/ordenar.js',ok(Person()('/propietarios'))); self.assertIn('/nebula/ordenar.js',ok(Person()('/admin'))); self.assertNotIn('ordenar.js',ok(Person()('/cliente')))
  def test_22s_enviar_a_mesa_o_barra_con_descuento(self):
   ok=self.ok; stop(); start(); r=ok(SU('/api/super/onboard',{'name':'Bar Envios','plan':T.P['premium']['id'],'owner_name':'Dueña','owner_email':'envios@c.co'})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-envios-22s','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-envios-22s'})); P='/bar/%s/api/pos/'%r['slug']
   x=ok(a(P+'product',{'name':'Cerveza E','price':5000,'cost':1000,'stock':20}))['id']; acc=lambda k:next(s for s in ok(a(P+'accounts'))['accounts'] if s['mesa']==k); send=lambda k,q,**e:a(P+'add',{'mesa':k,'items':[{'product':x,'qty':q}],**e}); stock=lambda:next(p['stock'] for p in ok(a(P+'products'))['items'] if p['id']==x)
