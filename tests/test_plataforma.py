@@ -1182,6 +1182,38 @@ class T(unittest.TestCase):
   # La propuesta por nombre acierta con los ejemplos y no adivina lo que no reconoce.
   import importlib; sys.path.insert(0,ROOT); C=importlib.import_module('categorias'); say=lambda n: next((h for h,w in C.HINTS if re.search(w,C.plain(n))),'')
   for n,c in (('Águila','Cervezas'),('Aguardiente Antioqueño','Aguardiente'),('Coca-Cola','Refrescos'),('Agua Cristal','Aguas'),('Aguardiente Cristal','Aguardiente'),('Old Parr 12','Whisky'),('Ron Medellín Añejo','Ron'),('Red Bull','Energizantes'),('Papas Margarita','Snacks'),('Margarita de fresa','Cócteles'),('Servicio de mesa','')): self.assertEqual(say(n),c,n)
+ def test_22q_hora_del_ultimo_pedido_por_mesa(self):
+  ok=self.ok; stop(); start(); X='/api/super/'; plan=T.P['premium']['id']; B=[]
+  for i in (1,2):
+   r=ok(SU(X+'onboard',{'name':'Bar Horas %d'%i,'plan':plan,'owner_name':'Dueña Horas','owner_email':'horas%d@c.co'%i})); o=Person(); ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-horas-22q','invite':True})); ok(o('/api/owner/login',{'login':r['username'],'password':'clave-horas-22q'})); B.append(('/bar/%s/api/pos/'%r['slug'],o,r['bar']))
+  (P,a,bid),(Q,b,_)=B; beer,coke=[ok(a(P+'product',{'name':n,'price':v,'cost':1000,'stock':50}))['id'] for n,v in (('Cerveza H',5000),('Gaseosa H',3000))]; db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%bid); db.row_factory=sqlite3.Row
+  spot=lambda k,p=P,o=a: next(x for x in ok(o(p+'accounts'))['places'] if x['key']==k); hist=lambda k,p=P,o=a: ok(o(p+'rounds?place='+urllib.parse.quote(k)))['items']; send=lambda k,items,**e: ok(a(P+'add',{'mesa':k,'items':items,**e})); acc=lambda sid: next(x for x in ok(a(P+'accounts'))['accounts'] if x['id']==sid)
+  m=Person(); ok(a(P+'user',{'name':'Mesera Horas','email':'mh@h.co','role':'mesero','perms':['ventas','mesas'],'password':'segura-22q-x','force':False})); ok(m('/api/entrar',{'email':'mh@h.co','password':'segura-22q-x'}))
+  # Un primer pedido guarda su hora; el segundo la cambia; el historial conserva los dos, aunque sea el mismo producto.
+  self.assertEqual((spot('5')['last'],hist('5')),(0,[])); t0=int(time.time()); sid=ok(m(P+'add',{'mesa':'5','items':[{'product':beer,'qty':2}]}))['sale']; one=spot('5')['last']; self.assertTrue(t0<=one<=time.time()); time.sleep(1.2)
+  send('5',[{'product':beer,'qty':3},{'product':0,'name':'Cover','price':7000,'qty':1}],key='misma-22q'); two=spot('5')['last']; self.assertGreater(two,one); a(P+'add',{'mesa':'5','items':[{'product':beer,'qty':3},{'product':0,'name':'Cover','price':7000,'qty':1}],'key':'misma-22q'})
+  h=hist('5'); self.assertEqual([(x['created'],x['actor'],[(i['name'],i['qty'],i['price']) for i in x['items']],x['open']) for x in h][1],(one,'Mesera Horas',[('Cerveza H',2,5000)],True)); self.assertEqual((len(h),h[0]['created'],[(i['name'],i['qty']) for i in h[0]['items']]),(2,two,[('Cerveza H',3),('Cover',1)]))
+  row=db.execute('SELECT * FROM pos_rounds ORDER BY id').fetchone(); self.assertEqual((row['bar'],row['mesa'],row['sale']),(bid,'5',sid)); self.assertTrue(row['user'])
+  # Un pedido que falla no deja registro; la venta de mostrador no es de ninguna mesa.
+  self.assertNotEqual(a(P+'add',{'mesa':'5','items':[{'product':beer,'qty':1},{'product':99999,'qty':1}]})[0],200); ok(a(P+'cash_open',{'base':0})); ok(a(P+'sale',{'items':[{'product':coke,'qty':1}],'method':'Efectivo','expected':3000})); self.assertEqual(db.execute('SELECT COUNT(*) FROM pos_rounds').fetchone()[0],2)
+  # Ni la base permite cambiarlo o borrarlo.
+  for q in ('UPDATE pos_rounds SET created=1','UPDATE pos_rounds SET items=\'[]\'','DELETE FROM pos_rounds'):
+   with self.assertRaises(sqlite3.DatabaseError): db.execute(q)
+   db.rollback()
+  # Cada mesa y cada bar, lo suyo.
+  send('6',[{'product':coke,'qty':1}]); self.assertEqual((len(hist('6')),len(hist('5')),hist('5',Q,b),spot('5',Q,b)['last']),(1,2,[],0)); self.assertNotEqual(b(P+'rounds?place=5')[0],200); self.assertEqual(Person()(P+'rounds?place=5')[0],401)
+  for bad in ("x' OR 1=1 --",'#abc','#','','%'): self.assertEqual(hist(bad),[])
+  # Trasladar: la hora sigue a la cuenta y el pedido conserva la mesa donde se hizo. Unir: gana el más reciente.
+  ok(a(P+'move',{'sale':sid,'to':'7'})); self.assertEqual((spot('7')['last'],spot('5')['last'],len(hist('5')),{x['mesa'] for x in hist('7')}),(two,0,2,{'5'}))
+  six=next(x['id'] for x in ok(a(P+'accounts'))['accounts'] if x['mesa']=='6'); late=spot('6')['last']; ok(a(P+'merge',{'sale':six,'into':sid})); self.assertEqual((spot('7')['last'],len(hist('7'))),(max(late,two),3))
+  # Reiniciar el sistema, cobrar (la mesa queda libre) y volver a abrirla: nada se pierde.
+  before=hist('7'); stop(); start(); self.assertEqual(hist('7'),before); self.assertEqual(acc(sid)['last']['created'],late)
+  ok(a(P+'pay',{'sale':sid,'method':'Efectivo','amount':acc(sid)['balance']})); self.assertEqual((spot('7')['state'],spot('7')['last'],len(hist('5'))),('libre',0,2)); ok(a(P+'close_table',{'mesa':'5'})); send('5',[{'product':coke,'qty':2}]); h=hist('5'); self.assertEqual([x['open'] for x in h],[True,False,False]); self.assertEqual([x['created'] for x in h[1:]],[two,one])
+  # Cuenta anterior a esta función: muestra la hora de su último producto, sin inventar pedidos en el historial.
+  ok(a(P+'add',{'mesa':'9','items':[{'product':coke,'qty':1}]})); old=next(x['id'] for x in ok(a(P+'accounts'))['accounts'] if x['mesa']=='9'); db.execute('UPDATE pos_rounds SET account=0 WHERE account=?',(old,)); db.commit(); self.assertEqual((acc(old)['last']['id'],acc(old)['last']['items']),(0,[])); self.assertGreater(spot('9')['last'],0)
+  # Muchos envíos: por páginas, sin saltos ni repetidos.
+  for _ in range(42): send('20',[{'product':0,'price':100,'qty':1}])
+  r=ok(a(P+'rounds?place=20')); s=ok(a(P+'rounds?place=20&before=%d'%r['items'][-1]['id'])); self.assertEqual((len(r['items']),r['more'],len(s['items']),s['more'],len({x['id'] for x in r['items']+s['items']})),(40,True,2,False,42)); db.close()
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

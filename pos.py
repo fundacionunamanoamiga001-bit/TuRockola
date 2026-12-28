@@ -1,7 +1,7 @@
 """TuRockola POS. Dinero en pesos enteros. Todo permiso, precio, existencia y saldo se valida aquí.
 Los créditos musicales son aparte: nunca mueven la caja."""
 import base64, datetime, hashlib, hmac, json, os, re, secrets, sqlite3, time
-import categorias, multibar, music, perfiles, productos, servicio
+import categorias, multibar, music, perfiles, productos, servicio, rondas
 
 PERMS={'ventas':'Registrar consumos y ventas','cobrar':'Cobrar','pedidos':'Gestionar pedidos','mesas':'Mesas y cuentas',
  'productos':'Productos y precios','inventario':'Inventario','caja':'Abrir y cerrar caja','retiros':'Retiros de caja',
@@ -65,7 +65,7 @@ def setup(c):
  for key,value in (('pos_name','NEBULA CLUB BAR'),('pos_nit',''),('pos_methods',json.dumps([CASH,'Transferencia','Tarjeta','Otro'])),('pos_salt',secrets.token_hex(16))):
   c.execute('INSERT OR IGNORE INTO settings VALUES(?,?)',(key,value))
  servicio.setup(c)
- categorias.setup(c)
+ categorias.setup(c); rondas.setup(c)
 
 def backup(db_path):
  """Copia diaria de la base en la carpeta backups; conserva las últimas."""
@@ -243,23 +243,26 @@ def edit_order(c,user,d):
  same_total(d,total); c.execute('UPDATE orders SET items=? WHERE id=?',(json.dumps(out,ensure_ascii=False),o['id']))
  log(c,user,'Editó pedido','Pedido %d · %s'%(o['id'],', '.join('%d × %s'%(x['qty'],x['name']) for x in out))); return {'ok':True}
 
-def add_items(c,user,sid,items,force=False,order_id=None,prices=None,over=(),why='cuenta abierta'):
+def add_items(c,user,sid,items,force=False,order_id=None,prices=None,over=(),why='cuenta abierta',keep=True):
  """El mismo producto, al mismo precio y del mismo empleado, queda en una sola línea de la cuenta."""
  if not isinstance(items,list) or not 1<=len(items)<=50: raise Stop('Agrega al menos un producto.')
+ sent=[]
  for x in items:
   if not isinstance(x,dict): raise Stop('Producto no válido.')
   qty=number(x.get('qty'),'Cantidad',1,999)
   if x.get('product')==0 and type(x['product']) is int:   # valor escrito en la calculadora: sin inventario ni costo
-   c.execute('INSERT INTO pos_items(sale,product,name,qty,price,cost,actor,created) VALUES(?,0,?,?,?,0,?,?)',(sid,words(x.get('name'),60) or FREE,qty,number(x.get('price'),'Valor',1),user['name'],int(time.time()))); continue
+   c.execute('INSERT INTO pos_items(sale,product,name,qty,price,cost,actor,created) VALUES(?,0,?,?,?,0,?,?)',(sid,words(x.get('name'),60) or FREE,qty,number(x.get('price'),'Valor',1),user['name'],int(time.time()))); sent.append((0,words(x.get('name'),60) or FREE,qty,x['price'])); continue
   p=product(c,x.get('product')); price=(prices or {}).get(p['id'],p['price'])
   if x.get('price') is not None and x['price']!=price:
    if 'productos' not in user['perms']: raise Stop('Tu usuario no puede cambiar precios.',403)
    price=number(x['price'],'Precio',1); log(c,user,'Cambió precio al vender','%s · $%d → $%d · cuenta %d'%(p['name'],p['price'],price,sid))
   if p['id'] in over: stock(c,{**user,'perms':[*user['perms'],'negativo']},p['id'],-qty,why,'cuenta %d'%sid,True)
   else: stock(c,user,p['id'],-qty,why,'cuenta %d'%sid,force)
+  sent.append((p['id'],p['name'],qty,price))
   same=None if order_id else one(c,'SELECT id FROM pos_items WHERE sale=? AND product=? AND name=? AND price=? AND cost=? AND actor=? AND order_id IS NULL AND returned=0 AND qty>0 ORDER BY id LIMIT 1',sid,p['id'],p['name'],price,p['cost'],user['name'])
   if same: c.execute('UPDATE pos_items SET qty=qty+? WHERE id=?',(qty,same['id'])); continue
   c.execute('INSERT INTO pos_items(sale,product,name,qty,price,cost,order_id,actor,created) VALUES(?,?,?,?,?,?,?,?,?)',(sid,p['id'],p['name'],qty,price,p['cost'],order_id,user['name'],int(time.time())))
+ if keep: rondas.record(c,user,sid,sent,order_id)   # cada envío queda aparte, con su hora
 
 def close_if_paid(c,user,sid):
  t=totals(c,sid)
@@ -278,6 +281,7 @@ def merge(c,user,source,into):
  """Une dos cuentas abiertas: pasan consumos, pagos y descuento. La de origen queda como unificada."""
  if source['id']==into['id']: raise Stop('Es la misma cuenta.')
  for t in ('pos_items','pos_payments'): c.execute('UPDATE %s SET sale=? WHERE sale=?'%t,(into['id'],source['id']))
+ rondas.merged(c,source['id'],into['id'])
  c.execute('UPDATE pos_sales SET discount=discount+?,asked=0 WHERE id=?',(source['discount'],into['id']))
  c.execute("UPDATE pos_sales SET status='merged',discount=0,void_reason=?,closed_by=? WHERE id=?",('Unificada en la cuenta %d'%into['id'],user['name'],source['id']))
  settle(c,source['mesa']); log(c,user,'Unificó cuentas','%s (cuenta %d) → %s (cuenta %d)'%(label(source['mesa']),source['id'],label(into['mesa']),into['id']))
@@ -290,12 +294,12 @@ def board(c):
  bill={r['mesa'] for r in c.execute("SELECT mesa FROM services WHERE kind='cuenta' AND status='pending'")}
  places+=[{'key':m,'kind':'otra','number':0} for m in sorted((set(by)|set(clients))-known-{''})]
  for p in places:
-  balance=paid=items=0; since=None; asked=False
+  balance=paid=items=0; since=None; asked=False; late=0
   for s in by.get(p['key'],[]):
    n=items_of(c,s['id']); t=totals(c,s['id'])
-   if n or t['paid']: balance+=t['balance']; paid+=t['paid']; items+=n; since=min(since or s['opened'],s['opened']); asked=asked or bool(s['asked'])
+   if n or t['paid']: balance+=t['balance']; paid+=t['paid']; items+=n; since=min(since or s['opened'],s['opened']); asked=asked or bool(s['asked']); late=max(late,(rondas.last(c,s['id']) or {'created':0})['created'])
   busy_=since is not None
-  p.update(name=label(p['key']),balance=balance,items=items,since=since,clients=clients.get(p['key'],0),state='libre' if not busy_ else 'cobrar' if asked or paid or p['key'] in bill else 'ocupada')
+  p.update(name=label(p['key']),balance=balance,items=items,since=since,last=late,clients=clients.get(p['key'],0),state='libre' if not busy_ else 'cobrar' if asked or paid or p['key'] in bill else 'ocupada')
  return places
 
 def pending(c):
@@ -303,7 +307,7 @@ def pending(c):
  out=[]
  for s in rows(c,"SELECT id,title,opened,opened_by,asked,fiado FROM pos_sales WHERE mesa='' AND status='open' ORDER BY id"):
   t=totals(c,s['id']); n=items_of(c,s['id'])
-  if n or t['paid']: out.append({'key':'#%d'%s['id'],'kind':'fiado' if s['fiado'] else 'pendiente','fiado':s['fiado'],'number':s['id'],'name':s['title'] or 'Cuenta %d'%s['id'],'balance':t['balance'],'items':n,'since':s['opened'],'by':s['opened_by'],'clients':0,'state':'cobrar' if s['asked'] or t['paid'] else 'ocupada'})
+  if n or t['paid']: out.append({'key':'#%d'%s['id'],'kind':'fiado' if s['fiado'] else 'pendiente','fiado':s['fiado'],'number':s['id'],'name':s['title'] or 'Cuenta %d'%s['id'],'balance':t['balance'],'items':n,'since':s['opened'],'last':(rondas.last(c,s['id']) or {'created':0})['created'],'by':s['opened_by'],'clients':0,'state':'cobrar' if s['asked'] or t['paid'] else 'ocupada'})
  return out
 def held(c):
  """Unidades apartadas en cuentas abiertas: ya no están disponibles, pero todavía no se han vendido."""
@@ -542,7 +546,10 @@ def read(c,user,what,q):
  if what=='accounts':
   need(user,'mesas','ventas','cobrar')
   mesas=[r['mesa'] for r in c.execute("SELECT DISTINCT mesa FROM customers WHERE mesa!='' UNION SELECT DISTINCT mesa FROM pos_sales WHERE status='open' AND mesa!=''")]
-  return {'accounts':[detail(c,r['id'],finance) for r in c.execute("SELECT id FROM pos_sales WHERE status='open' ORDER BY mesa,id").fetchall()],'mesas':sorted(mesas,key=lambda m:(not m.isdigit(),int(m) if m.isdigit() else 0,m)),'places':board(c),'pending':pending(c)}
+  return {'clock':time.time(),'accounts':[{**detail(c,r['id'],finance),'last':rondas.last(c,r['id'])} for r in c.execute("SELECT id FROM pos_sales WHERE status='open' ORDER BY mesa,id").fetchall()],'mesas':sorted(mesas,key=lambda m:(not m.isdigit(),int(m) if m.isdigit() else 0,m)),'places':board(c),'pending':pending(c)}
+ if what=='rounds':
+  need(user,'mesas','ventas','cobrar'); key=str(q.get('place') or '')[:60]; old=str(q.get('before') or '')
+  return {'clock':time.time(),**rondas.history(c,key,int(old) if old.isdigit() and len(old)<12 else 0)}
  if what=='sales':
   need(user,'cobrar','reportes','anular','ventas'); mine=only_mine(user)
   if q.get('period'): return {**sales_of(c,q['period'],mine,finance,where=q.get('place','')),'own':mine is not None}
@@ -669,7 +676,7 @@ def write(c,user,action,d,admin_password):
   need(user,'pedidos'); return edit_order(c,user,d)
  if action=='sale':
   # Venta de mostrador: se registra y se cobra en un solo paso.
-  need(user,'cobrar'); sid=new_account(c,user,''); add_items(c,user,sid,d.get('items'),force,over=over_items(user,d),why='venta')
+  need(user,'cobrar'); sid=new_account(c,user,''); add_items(c,user,sid,d.get('items'),force,over=over_items(user,d),why='venta',keep=False)   # venta de mostrador: no es de ninguna mesa
   discount(c,user,sid,d.get('discount',0)); same_total(d,totals(c,sid)['total'])
   if totals(c,sid)['total']: pay(c,user,sid,d.get('method'),totals(c,sid)['total'])
   else: close_if_paid(c,user,sid)
