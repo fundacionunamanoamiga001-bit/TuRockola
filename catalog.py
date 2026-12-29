@@ -29,7 +29,7 @@ def seconds(iso):
 # búsqueda se guarda y se comparte entre los bares, y cuando el día se agota no se insiste: se responde con lo que ya se conoce.
 SHARED=72000       # una búsqueda automática (categorías, géneros) sirve a los demás bares durante 20 horas
 ASKED=604800       # lo que busca una persona sirve 7 días
-KEEP=2592000       # nada se conserva más de 30 días
+KEEP=2160000       # nada se conserva más de 25 días (YouTube permite 30)
 PROBE=900          # agotada la cuota se vuelve a probar cada 15 minutos, por si Google la amplía
 WAITS=(.5,1.5)     # pausas entre reintentos de una falla pasajera
 closed=[0,None]    # hasta cuándo no buscar, y por qué
@@ -66,6 +66,13 @@ def saved(key,age):
   finally: c.close()
   return json.loads(r[0]) if r else None
  except Exception: return None   # lo guardado es una ayuda: si falla, se consulta a YouTube
+def prune():
+ try:
+  c=shelf()
+  try:
+   with c: c.execute('DELETE FROM busquedas WHERE created<?',(int(time.time())-KEEP,))
+  finally: c.close()
+ except Exception as e: print('Búsquedas guardadas:',type(e).__name__,flush=True)
 def save(key,data):
  try:
   c=shelf()
@@ -101,7 +108,7 @@ def known(c,q,limit=15):
  want=set(plain(q).split()); found={}
  if not want: return []
  skip={r[0] for r in c.execute('SELECT video FROM blocked UNION SELECT video FROM no_disponible')}
- pool=rows(c,"SELECT video,title,artist,thumb FROM requests WHERE status!='rejected' ORDER BY id DESC LIMIT 5000")+rows(c,'SELECT video,title,artist,thumb FROM featured WHERE hidden=0')+rows(c,'SELECT video,title,artist,thumb FROM auto_library WHERE hidden=0 AND strikes<2')
+ pool=rows(c,"SELECT video,title,artist,thumb FROM requests WHERE status!='rejected' AND title!='Canción no disponible' ORDER BY id DESC LIMIT 5000")+rows(c,'SELECT video,title,artist,thumb FROM featured WHERE hidden=0')+rows(c,'SELECT video,title,artist,thumb FROM auto_library WHERE hidden=0 AND strikes<2')
  for r in rows(c,'SELECT cache FROM categories'): pool+=json.loads(r['cache'])
  for x in pool:
   if x['video'] in skip or x['video'] in found or not x['title']: continue
@@ -131,7 +138,7 @@ def categories(c,all_=False):
 
 def top(c,since=0,limit=24):
  return rows(c,"""SELECT video,MAX(title) AS title,MAX(artist) AS artist,MAX(thumb) AS thumb,MAX(seconds) AS seconds,COUNT(*) AS times FROM requests
-  WHERE phone IS NOT NULL AND status!='rejected' AND created>=? AND video NOT IN (SELECT video FROM blocked) GROUP BY video ORDER BY times DESC,MAX(id) DESC LIMIT ?""",since,limit)
+  WHERE phone IS NOT NULL AND status!='rejected' AND title!='Canción no disponible' AND created>=? AND video NOT IN (SELECT video FROM blocked) GROUP BY video ORDER BY times DESC,MAX(id) DESC LIMIT ?""",since,limit)
 
 def songs(db,cid,key,artist,report):
  with db() as c:

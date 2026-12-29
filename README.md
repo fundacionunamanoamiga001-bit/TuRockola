@@ -99,7 +99,7 @@ máximo uno por mesa al día y código de verificación; márcalos como ENTREGAD
 ## Género musical automático
 En `/admin` → **Género musical automático** se elige qué suena cuando no hay solicitudes (15 géneros, Crossover y Todos).
 El cambio entra en la siguiente canción. Las canciones se buscan en YouTube, solo videos públicos, insertables y disponibles
-en Colombia, y quedan guardadas por género: se renuevan cada 3 días, con máximo 40 búsquedas diarias. Si YouTube falla,
+en Colombia, y quedan guardadas por género: se renuevan cada 3 días, con máximo 20 búsquedas diarias entre todos los bares. Si YouTube falla,
 sigue sonando lo guardado y, si no hay nada, la lista del DJ. Un video automático que no se pueda reproducir se salta solo.
 
 ## Plataforma multibar

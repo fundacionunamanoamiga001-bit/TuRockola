@@ -4,8 +4,8 @@ import catalog
 
 FRESH=259200        # cada género se renueva cada 3 días
 RETRY=900           # espera tras un error de YouTube
-KEEP=2592000        # lo que YouTube no vuelve a mostrar en 30 días sale de la biblioteca
-BUDGET=DAILY=40            # búsquedas máximas al día: el resto de la cuota queda para los clientes
+KEEP=2160000        # lo que YouTube no vuelve a mostrar en 25 días sale de la biblioteca
+BUDGET=DAILY=20            # búsquedas máximas al día: el resto de la cuota queda para los clientes
 GENRES=[
  ('regueton','Reguetón',('reguetón éxitos video oficial','reguetón clásico video oficial','reguetón nuevo video oficial')),
  ('salsa','Salsa',('salsa éxitos video oficial','salsa romántica video oficial','salsa clásica Cali Colombia')),

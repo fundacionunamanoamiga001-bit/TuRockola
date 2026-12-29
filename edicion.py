@@ -9,7 +9,7 @@ SELLER={'activo':'Activo','suspendido':'Suspendido','inactivo':'Desactivado'}
 YES=lambda v:'Sí' if v else 'No'
 # Ajustes de cada bar: clave en su base, etiqueta, tipo, opciones o largo. Son los mismos que usa el panel del bar.
 CONFIG=(('room','Nombre en la pantalla de los clientes','text',60),('pos_name','Nombre en recibos y punto de venta','text',60),('pos_nit','NIT o cédula para los recibos','text',30),
- ('tv_mode','Pantalla de TV','select',{'logo':'Pantalla completa con el logo','limpia':'Pantalla completa sin logo','franja':'Logo en una franja, fuera del video'}),('tv_info','Mostrar en la TV el nombre, el WhatsApp y la dirección','bool',0),
+ ('tv_mode','Pantalla de TV','select',{'logo':'Video y franja con el logo','limpia':'Video y franja sin logo','franja':'Video y franja con el logo (igual a la primera)'}),('tv_info','Mostrar en la TV el nombre, el WhatsApp y la dirección','bool',0),
  ('autodj','Música automática cuando nadie pide','bool',0),('auto_genre','Género de la música automática','select',{'':'Sin elegir',**radio.NAMES}),('show_next','Avisar en la TV qué canción sigue','bool',0),('cost','Créditos que cuesta cada canción','int',100),
  ('domicilios','Recibir pedidos a domicilio','bool',0),('chat_on','Chat de solos y solas','bool',0),('pq_on','Parqués','bool',0),('party','Juegos de la fiesta','bool',0),('wheel_title','Título de la ruleta','text',40))
 

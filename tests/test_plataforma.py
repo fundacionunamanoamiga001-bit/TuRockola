@@ -1425,6 +1425,34 @@ class T(unittest.TestCase):
    # Pedir y reproducir usa otra cuota y sigue funcionando; el resto del sistema también.
    ok(a(A+'/api/admin/play',{'video':V(1),'mode':'next'})); ok(a(A+'/api/pos/accounts')); st=ok(a(A+'/api/tv/state')); self.assertEqual(st['current']['video'],V(2)); self.assertNotIn('clave-simulada',open(DATA+'/log').read())
   finally: YT.update(on=False,v={},s=[],fail=[],quota=None); stop(); start()
+ def test_22y_datos_de_youtube_maximo_30_dias(self):
+  ok=self.ok; V=lambda n:'yt22y%06d'%n; card=lambda i,t,a:{'id':i,'snippet':{'title':t,'channelTitle':a,'thumbnails':{'medium':{'url':'http://x/%s.jpg'%i}}},'status':{'embeddable':True,'privacyStatus':'public'},'contentDetails':{'duration':'PT3M20S'}}
+  YT.update(on=True,v={V(n):card(V(n),'Tema %d'%n,'Canal %d'%n) for n in (1,2,3)},s=[],calls=[],fail=[]); env={'YOUTUBE_API_KEY':'clave-simulada','RESCUE_EVERY':'0.3','WELCOME_CREDITS':'5'}; stop(); start(env)
+  try:
+   r=ok(SU('/api/super/onboard',{'name':'Bar Vigencia','plan':T.P['premium']['id'],'owner_name':'Dueña V','owner_email':'vigencia@c.co'})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-vigente-22y','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-vigente-22y'})); B='/bar/%s'%r['slug']; ok(a(B+'/api/settings',{'autodj':False}))
+   c=Person(); ok(c(B+'/api/access',{'phone':'3007770001','name':'Cliente V','mesa':'4'}))
+   for n in (1,2,3): ok(c(B+'/api/request',{'video':V(n)}))
+   ok(c(B+'/api/my/songs',{'action':'add','video':V(2),'title':'Tema 2','thumb':''})) if c(B+'/api/my/songs',{'action':'add','video':V(2),'title':'Tema 2','thumb':''})[0]==200 else None
+   db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%r['bar'],timeout=15); Q=lambda q,*v:[tuple(x) for x in db.execute(q,v)]; now=int(time.time())
+   # 1 y 2 sonaron hace 25 días; la 3 es de hoy. YouTube cambió el título de la 1 y retiró la 2.
+   db.execute("UPDATE requests SET status='done',created=?,started=? WHERE video IN (?,?)",(now-25*86400,now-25*86400,V(1),V(2))); db.execute('UPDATE music_log SET created=? WHERE request IN (SELECT id FROM requests WHERE video IN (?,?))',(now-25*86400,V(1),V(2))); db.execute("UPDATE settings SET value='' WHERE key='current'"); db.commit()
+   money=lambda:(Q('SELECT phone,delta,reason,request FROM credits ORDER BY id'),Q('SELECT id,video,mesa,phone,created FROM requests ORDER BY id')); before=money()
+   YT['v'][V(1)]['snippet']['title']='Tema 1 (nuevo)'; del YT['v'][V(2)]
+   def again():
+    db.execute("UPDATE settings SET value='0' WHERE key='youtube_renewed'"); db.commit()
+    for _ in range(60):
+     time.sleep(.2)
+     if Q("SELECT value FROM settings WHERE key='youtube_renewed'")[0][0] not in ('0',) and int(Q("SELECT value FROM settings WHERE key='youtube_renewed'")[0][0])>now-60: return True
+    return False
+   # Con YouTube caído no se borra nada.
+   YT['fail']=[(400,{'error':{'errors':[{'reason':'keyInvalid'}]}})]*400; db.execute("UPDATE settings SET value='0' WHERE key='youtube_renewed'"); db.commit(); time.sleep(1.5); self.assertEqual(Q('SELECT title FROM requests ORDER BY id'),[('Tema 1',),('Tema 2',),('Tema 3',)]); YT['fail']=[]
+   self.assertTrue(again()); self.assertEqual(Q('SELECT title,artist,thumb FROM requests ORDER BY id'),[('Tema 1 (nuevo)','Canal 1','http://x/%s.jpg'%V(1)),('Canción no disponible','',''),('Tema 3',Q('SELECT artist FROM requests WHERE video=?',V(3))[0][0],'http://x/%s.jpg'%V(3))])
+   self.assertEqual(money(),before); self.assertEqual(Q('SELECT COUNT(*) FROM favorites WHERE video=?',V(2)),[(0,)]); self.assertEqual({x[0] for x in Q("SELECT title FROM music_log WHERE request IN (SELECT id FROM requests WHERE video IN (?,?))",V(1),V(2))}-{'Tema 1 (nuevo)','Canción no disponible'},set()); self.assertEqual(Q('SELECT video FROM datos_youtube'),[(V(1),)])
+   n=len(YT['calls']); self.assertTrue(again()); self.assertEqual([x for x in YT['calls'][n:] if x=='search'],[]); db.close()
+  finally: YT.update(on=False,v={},s=[],fail=[]); stop(); start()
+  # Lo que pide YouTube está a la vista.
+  for page in ('/privacidad','/terminos'): x=ok(Person()(page)); self.assertIn('https://www.youtube.com/t/terms',x); self.assertIn('https://policies.google.com/privacy',x)
+  self.assertIn('security.google.com/settings/security/permissions',ok(Person()('/privacidad'))); self.assertIn('/privacidad',ok(Person()('/'))); self.assertIn('vigencia.py',open(ROOT+'/Dockerfile').read())
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

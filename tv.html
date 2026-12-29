@@ -1,7 +1,7 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NEBULA CLUB BAR TV</title><link rel="icon" href="/logo.jpg"><style>
 html,body{margin:0;height:100%;background:#000;color:#fff;font:2.2vmin system-ui,sans-serif;overflow:hidden}[hidden]{display:none!important}
 #stage{position:fixed;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;background:#000}#video{flex:1;min-height:0;position:relative;overflow:hidden}#video>*{position:absolute;top:0;left:0;width:100%;height:100%;border:0}
-/* Todo lo que va sobre el video: no recibe toques y no le quita espacio. */
+/* YouTube no permite tapar su reproductor: la canción, los avisos y la marca van siempre en la franja de abajo (clase «franja»). */
 #hud{position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none;text-shadow:0 0 .4vmin #000,0 .2vmin .6vmin #000,0 0 1.8vmin #000}
 #brand{position:absolute;top:3vmin;right:3vmin;max-width:26vw;text-align:right}#brand img{display:block;margin-left:auto;max-width:24vw;max-height:18vmin;width:auto;height:auto;object-fit:contain}#brandName{font-size:2em;font-weight:800;line-height:1.1;overflow-wrap:anywhere}
 #info{margin-top:1.2vmin;font-size:.95em;font-weight:600;line-height:1.35}#info b{display:block;font-size:1.15em;font-weight:800}#info span{display:block;overflow-wrap:anywhere}
@@ -20,7 +20,7 @@ h1{margin:0;font-size:6vmin;background:linear-gradient(90deg,#ffb86b,#ff6ec7,#9b
 @media (max-width:900px),(max-height:500px){html,body{font-size:13px}#brand{max-width:34vw}#brand img{max-width:32vw;max-height:84px}#song{width:44vw}}
 @media (max-aspect-ratio:1/1){html,body{font-size:15px}#brand{top:16px;right:16px;max-width:60vw}#brand img{max-width:46vw;max-height:104px}#song,.letras #song{bottom:0;padding-bottom:26px}#fs,.letras #fs{right:auto;left:16px;bottom:auto;top:16px;padding:10px 14px;font-size:13px}#promo{top:auto;bottom:150px;left:16px;max-width:80vw}#song{width:100%;padding:40px 16px 26px}.franja #hud{flex-wrap:wrap}.franja #song{flex-basis:100%;padding:0}.franja #brand{max-width:100%;margin-top:10px}}
 @media (prefers-reduced-motion:reduce){#fill{transition:none}}
-</style><link rel="stylesheet" href="/nebula/imagen.css?v=10"></head><body class="tv">
+</style><link rel="stylesheet" href="/nebula/imagen.css?v=10"></head><body class="tv franja">
 <div id="stage"><div id="video"><div id="player"></div></div><div id="hud"><div id="brand"><img id="brandImg" alt="" hidden><div id="brandName" hidden></div><div id="info" hidden><b id="infoName"></b><span id="infoPhone"></span><span id="infoPlace"></span></div></div><div id="promo"></div><div id="song" hidden><div id="title"></div><div id="artist"></div><div id="dedication"></div><div id="line"><div id="fill"></div></div></div></div><button id="fs" hidden>⛶ Pantalla completa</button></div>
 <div id="wait" class="full"><img class="brandlogo" id="waitImg" alt="" hidden><h1 id="waitName">NEBULA CLUB BAR</h1><div id="room"></div><div id="hint">¡Pide tu canción y pon el ambiente!</div><div class="promo" id="waitPromo"></div><button id="start">▶ Iniciar pantalla</button></div>
 <script>
@@ -47,7 +47,7 @@ var brandKey='',logoNow='';
 function put(id,t){$(id).textContent=t;$(id).hidden=!t}
 function showLogo(src){var on=state.screen.mode!=='limpia',name=state.bar.name;$('brandImg').hidden=!src||!on;$('brandName').hidden=!!src||!on;$('brandName').textContent=name;$('waitImg').hidden=!src;if(src){$('brandImg').src=src;$('waitImg').src=src}$('brandImg').alt=$('waitImg').alt='Logo de '+name}
 function brand(){var b=state.bar,v=state.screen,key=JSON.stringify([b,v]);if(key===brandKey)return;brandKey=key;
- document.body.className='tv'+(v.mode==='franja'?' franja':'')+(lyrics?' letras':'');document.title=b.name+' TV';$('waitName').textContent=b.name;
+ document.body.className='tv franja'+(lyrics?' letras':'');document.title=b.name+' TV';$('waitName').textContent=b.name;
  $('info').hidden=!v.info;$('infoName').textContent=b.name;$('infoName').hidden=!b.logo&&v.mode!=='limpia';put('infoPhone',b.whatsapp?'WhatsApp '+b.whatsapp:b.phone?'Tel. '+b.phone:'');put('infoPlace',b.address);
  var src=b.logo?'/logo.jpg?v='+b.logo:'';if(!src){logoNow='';showLogo('')}else if(src===logoNow)showLogo(src);else{var i=new Image();i.onload=function(){if(state.bar.logo===b.logo){logoNow=src;showLogo(src)}};i.onerror=function(){if(!logoNow)showLogo('');brandKey=''};i.src=src}
  fit()}

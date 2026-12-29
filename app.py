@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -274,8 +274,10 @@ def tv_failed(rid,code):
  if act: return rescue(r,reason,False)
  with db() as c: rescate.fault(c,r,reason,'en espera' if full and code not in (0,153) else 'observada')
  return False
+cleaned=[0]
 def review_songs():
  """Antes de que les toque el turno, comprueba las solicitudes en fila y, una vez al día, la música automática."""
+ if time.time()-cleaned[0]>86400: cleaned[0]=time.time(); vigencia.clean_platform()
  if not KEY: return
  for b in multibar.all_bars():
   if b['status']!='active': continue
@@ -289,7 +291,7 @@ def review_songs():
       for r in found:
        why=rescate.reason_of(seen.get(r['video']))
        if why: rescue(r,why,True)
-    rescate.review(db,KEY)
+    rescate.review(db,KEY); vigencia.review(db,KEY)
    except Exception as e: youtube_error(e)
 def tv_ended(rid):
  # La TV es pública: solo se acepta el final si ya pasó la duración real del video.
@@ -312,7 +314,7 @@ def init_bar(bar_id):
   setup_schema()
   with db() as c:
    c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
-  with db() as c: party.setup(c); music.setup(c); rescate.setup(c); catalog.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); parques.setup(c); radio.setup(c); perfiles.setup_bar(c)
+  with db() as c: party.setup(c); music.setup(c); rescate.setup(c); catalog.setup(c); vigencia.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); parques.setup(c); radio.setup(c); perfiles.setup_bar(c)
   with db() as c:
    if bar_id>1:
     name=multibar.get(bar_id)['name']
@@ -1077,7 +1079,7 @@ class Handler(BaseHTTPRequestHandler):
    if not found: return self.send(404,{'error':'Categoría no encontrada.'})
    return self.send(200,found)
   if p=='/api/popular':
-   with db() as c: items=rows(c,"SELECT video,MAX(title) AS title,MAX(thumb) AS thumb,COUNT(*) AS times FROM requests WHERE status!='rejected' AND mesa NOT IN ('DJ','Barra') AND video NOT IN (SELECT video FROM blocked) GROUP BY video ORDER BY times DESC,MAX(id) DESC LIMIT 15")
+   with db() as c: items=rows(c,"SELECT video,MAX(title) AS title,MAX(thumb) AS thumb,COUNT(*) AS times FROM requests WHERE status!='rejected' AND title!='Canción no disponible' AND mesa NOT IN ('DJ','Barra') AND video NOT IN (SELECT video FROM blocked) GROUP BY video ORDER BY times DESC,MAX(id) DESC LIMIT 15")
    return self.send(200,{'items':items})
   if p=='/api/my/table':
    with db() as c:

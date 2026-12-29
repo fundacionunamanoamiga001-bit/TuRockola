@@ -141,5 +141,8 @@ Cada envío a una cuenta (`pos.add_items`) agrega una fila en `pos_rounds` de la
 ## Traslado de productos (`traslados.py`)
 `POST transfer {sale,from,to,items:[{item,qty}]}` cambia `pos_items.sale` del renglón; si pasa solo una parte, lo divide copiando todas sus columnas. No llama a `stock` ni a `add_items`. Descuento y abonos son de la cuenta: solo viajan si no queda ningún producto. Antes de terminar compara lo que suman las dos cuentas; si no es idéntico, deshace todo. Cada traslado queda en `pos_transfers`, que no se puede cambiar ni borrar. Historial: `GET transfers?place=MESA&before=ID`.
 
+## Vigencia de los datos de YouTube (`vigencia.py`)
+Las políticas de YouTube no permiten guardar sus datos más de 30 días sin volver a consultarlos. Una vez al día por bar se renuevan los de más de 20 días con `videos.list` (1 de cuota por cada 50); si YouTube ya no entrega el video, se borran título, canal y miniatura, y sale de listas y biblioteca. `datos_youtube` guarda la última comprobación. Créditos, solicitudes y estadísticas no cambian. En la TV nada va sobre el reproductor: la clase `franja` es fija y `tv_mode` solo decide si lleva logo.
+
 ## Categorías de productos (`categorias.py`)
 `POST /api/pos/product` exige `category` al crear; al editar sin ella conserva la actual. `category_assign {items:[{product,to}]}` cambia solo la categoría, todo o nada. `category_toggle` activa o desactiva. `offer()` agrega una única vez a cada bar las categorías que le falten (`pos_categories_offer`), sin tocar productos ni reponer las eliminadas. `HINTS` propone la categoría según el nombre; nunca se aplica sin que alguien confirme.
