@@ -1331,6 +1331,35 @@ class T(unittest.TestCase):
   self.assertEqual((sorted(c for k,c in out if k<4),[c for k,c in out if k>3]),([200,409,409,409],[200]*4)); alive=[x for k in range(15,20) for x in accs(str(k))]; self.assertEqual([(x['id'],x['balance']) for x in alive],[(sid,25000)])
   # Cobrada después del traslado: un solo comprobante por el total, y sin permiso no se traslada.
   ok(m1(P+'pay',{'sale':two['id'],'method':'Efectivo','amount':accs('8')[0]['balance']})); self.assertEqual((Q('SELECT status,mesa FROM pos_sales WHERE id=?',two['id']),spot('8')['state']),([('paid','8')],'libre')); self.assertEqual(m1(P+'move',{'sale':two['id'],'from':'8','to':'9'})[0],409); self.assertEqual(Person()(P+'move',{'sale':sid,'to':'9'})[0],401); db.close()
+ def test_22v_mesa_confirmada_en_la_alarma(self):
+  ok=self.ok; stop(); start(); X='/api/super/'; r=ok(SU(X+'onboard',{'name':'Bar Alarma','plan':T.P['premium']['id'],'owner_name':'Dueña A','owner_email':'alarma@c.co'})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-alarma-22v','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-alarma-22v'}))
+  B='/bar/%s'%r['slug']; P=B+'/api/pos/'; beer,rum=[ok(a(P+'product',{'name':n,'price':v,'cost':1000,'stock':100}))['id'] for n,v in (('Cerveza V',5000),('Ron V',60000))]; db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%r['bar'],timeout=15); Q=lambda q,*v:[tuple(x) for x in db.execute(q,v)]; ok(a(P+'cash_open',{'base':0}))
+  def staff(n,perms):
+   m=Person(); ok(a(P+'user',{'name':'Mesero V%d'%n,'email':'mv%d@v.co'%n,'role':'mesero','perms':perms,'password':'segura-22v-x','force':False})); ok(m('/api/entrar',{'email':'mv%d@v.co'%n,'password':'segura-22v-x'})); return m
+  def client(mesa,n):
+   c=Person(); ok(c(B+'/api/access',{'phone':'30055511%02d'%n,'name':'Cliente Alarma','mesa':mesa})); return c
+  m,solo=staff(1,['pedidos','mesas']),staff(2,['pedidos']); ask=lambda c,p,q=1: ok(c(B+'/api/menu/order',{'items':[{'product':p,'qty':q}]})); al=lambda: ok(m(P+'alerts')); do=lambda who,i,what,**e: who(P+'alert',{'id':i,'do':what,**e})
+  live=lambda k:[(x['id'],x['total'],x['paid'],x['balance'],[(i['name'],i['qty'],i['price']) for i in x['items']]) for x in ok(a(P+'accounts'))['accounts'] if x['mesa']==k and x['items']]; every=lambda:'\n'.join(l for l in db.iterdump() if 'pos_keys' not in l)
+  # Misma mesa: el proceso de siempre.
+  ana=client('5',1); ask(ana,beer,2); x=al()['items'][0]; self.assertEqual((x['mesa'],x['account'],'phone' in x,len(al()['places'])),('5',None,False,30)); ok(do(m,x['id'],'accept',mesa='5')); self.assertEqual(live('5')[0][1:],(10000,0,10000,[('Cerveza V',2,5000)])); sale=live('5')[0][0]
+  # Cambió de mesa con su cuenta: pasa completa, el pedido nuevo entra una sola vez y la mesa anterior queda libre.
+  ok(a(P+'pay',{'sale':sale,'method':'Efectivo','amount':3000})); ask(ana,rum); ask(ana,beer); x,y=al()['items']; self.assertEqual(x['account'],{'sale':sale,'mesa':'5','place':'Mesa 5','balance':7000})
+  photo=every(); self.assertEqual(do(solo,x['id'],'place',to='barra 2',sale=sale,**{'from':'5'})[0],403); self.assertEqual(do(m,x['id'],'place',to='99')[0],404); self.assertEqual(every(),photo)
+  move=dict(to='barra 2',sale=sale,**{'from':'5'}); ok(do(m,x['id'],'place',**move)); self.assertEqual((live('5'),live('barra 2')[0][:4]),([],(sale,10000,3000,7000))); photo=every(); ok(do(m,x['id'],'place',**move)); self.assertEqual(every(),photo)
+  self.assertEqual([(i['mesa'],i['where']) for i in al()['items']],[('barra 2','Barra 2')]*2); self.assertEqual(Q('SELECT status FROM orders WHERE id=?',x['id']),[('pending',)])
+  # Otro equipo que confirmó la mesa vieja debe mirar de nuevo; y dos empleados no registran dos veces el mismo pedido.
+  e=do(a,x['id'],'accept',mesa='5'); self.assertEqual(e[0],409); self.assertIn('Barra 2',e[1]['error']); out=[]
+  import threading; th=[threading.Thread(target=lambda w=w:out.append(do(w,x['id'],'accept',mesa='barra 2')[0])) for w in (m,a,solo,m,a)]; [t.start() for t in th]; [t.join() for t in th]
+  self.assertEqual((sorted(out),live('barra 2')[0][1:4],len(live('barra 2'))),([200,409,409,409,409],(70000,3000,67000),1)); ok(do(m,y['id'],'serve',mesa='barra 2')); self.assertEqual((live('barra 2')[0][3],live('5'),Q('SELECT mesa FROM customers WHERE phone LIKE ?','%3005551101')),(72000,[],[('barra 2',)]))
+  s=next(x for x in ok(a(P+'accounts'))['places'] if x['key']=='5'); self.assertEqual((s['state'],s['clients']),('libre',0))
+  # El cliente cambió la mesa en su celular, pero su cuenta sigue en la otra: la alarma lo sabe.
+  ok(ana(B+'/api/my/mesa',{'mesa':'9'})); ask(ana,beer); x=al()['items'][0]; self.assertEqual((x['mesa'],x['account']['mesa']),('9','barra 2')); ok(do(m,x['id'],'place',to='9',sale=sale,**{'from':'barra 2'})); ok(do(m,x['id'],'accept',mesa='9')); self.assertEqual((live('barra 2'),live('9')[0][3]),([],77000))
+  # Solo el pedido: la cuenta de la mesa anterior, que es de otras personas, no se toca. Destino ocupado: solo se une si se confirma.
+  bob=client('12',2); ok(a(P+'add',{'mesa':'12','items':[{'product':beer,'qty':1}]})); ask(bob,beer); x=al()['items'][0]; self.assertEqual(x['account']['mesa'],'12'); ok(do(solo,x['id'],'place',to='14')); ok(do(solo,x['id'],'accept',mesa='14')); self.assertEqual((live('12')[0][3],live('14')[0][3]),(5000,5000))
+  ask(bob,beer); x=al()['items'][0]; go=dict(to='9',sale=x['account']['sale'],**{'from':'14'}); photo=every(); self.assertEqual(do(m,x['id'],'place',**go)[0],409); self.assertEqual(every(),photo); ok(do(m,x['id'],'place',merge=True,**go)); ok(do(m,x['id'],'accept',mesa='9')); self.assertEqual((live('14'),len(live('9')),live('9')[0][3]),([],1,87000))
+  # Desde el panel del administrador es la misma alarma; un equipo con la versión anterior sigue recibiendo pedidos.
+  cat=client('15',3); ask(cat,beer); i=ok(a(B+'/api/admin/alerts'))['items'][0]['id']; ok(a(B+'/api/admin/alert',{'id':i,'do':'place','to':'16'})); ok(a(B+'/api/admin/alert',{'id':i,'do':'accept'})); self.assertEqual((live('15'),live('16')[0][3]),([],5000))
+  self.assertEqual(Q('SELECT stock FROM pos_products ORDER BY id'),[(100-2-1-1-1-1-1-1,),(99,)]); self.assertEqual(len(Q("SELECT 1 FROM pos_log WHERE action='Cambió la mesa de un pedido'")),4); db.close()
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

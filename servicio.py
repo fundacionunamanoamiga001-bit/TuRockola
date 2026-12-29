@@ -85,19 +85,41 @@ def priced(c,data):
   if isinstance(o['items'],str): o['items']=json.loads(o['items'])
   o['where']=where(o); o['total']=sum(x['qty']*(x.get('price') if type(x.get('price')) is int else prices.get(x['name'].lower(),0)) for x in o['items'])
  return data
+def account_of(c,o):
+ """La cuenta abierta del cliente de un pedido: la que tiene sus pedidos anteriores o, si no hay, la de la mesa del pedido."""
+ s=o['phone'] and pos.one(c,"SELECT s.id,s.mesa FROM pos_sales s JOIN pos_items i ON i.sale=s.id JOIN orders p ON p.id=i.order_id WHERE s.status='open' AND s.mesa!='' AND s.fiado=0 AND i.qty>0 AND p.delivery=0 AND p.phone=? ORDER BY s.mesa=? DESC,i.id DESC LIMIT 1",o['phone'],o['mesa'])
+ s=s or pos.one(c,"SELECT id,mesa FROM pos_sales s WHERE mesa=? AND mesa!='' AND status='open' AND fiado=0 AND EXISTS(SELECT 1 FROM pos_items WHERE sale=s.id AND qty>0) ORDER BY id LIMIT 1",o['mesa'])
+ return {'sale':s['id'],'mesa':s['mesa'],'place':pos.label(s['mesa']),'balance':pos.totals(c,s['id'])['balance']} if s else None
 def alerts(c):
  """Pedidos de clientes que nadie ha revisado. Viven en la base: cerrar la página o reiniciar no los borra."""
- data=priced(c,pos.rows(c,"SELECT o.id,o.mesa,o.items,o.origin,o.created,o.delivery,o.address,o.note,o.contact,u.name FROM orders o LEFT JOIN customers u ON u.phone=o.phone WHERE o.status='pending' AND o.seen=0 AND o.origin IN ('carta','tanda') ORDER BY o.id LIMIT 50"))
- return {'items':data,'pending':pos.val(c,"SELECT COUNT(*) FROM orders WHERE status='pending'")}
+ data=priced(c,pos.rows(c,"SELECT o.id,o.mesa,o.items,o.origin,o.created,o.delivery,o.address,o.note,o.contact,o.phone,u.name FROM orders o LEFT JOIN customers u ON u.phone=o.phone WHERE o.status='pending' AND o.seen=0 AND o.origin IN ('carta','tanda') ORDER BY o.id LIMIT 50"))
+ for o in data: o['account']=None if o['delivery'] else account_of(c,o)
+ for o in data: del o['phone']
+ spots=[{k:p[k] for k in ('key','kind','name','state','balance')} for p in pos.board(c)] if any(not o['delivery'] for o in data) else []
+ return {'items':data,'places':spots,'pending':pos.val(c,"SELECT COUNT(*) FROM orders WHERE status='pending'")}
 def attend(c,user,d):
  do=d.get('do'); o=pos.one(c,'SELECT * FROM orders WHERE id=?',pos.ident(d.get('id')))
  if not o: raise pos.Stop('Pedido no encontrado.',404)
  if o['status']!='pending': raise pos.Stop('Otra persona ya atendió ese pedido.',409)
  if do=='seen':
   c.execute('UPDATE orders SET seen=1,seen_by=? WHERE id=?',(user['name'],o['id'])); pos.log(c,user,'Revisó pedido','Pedido %d'%o['id']); return {'ok':True}
+ if do=='place': return relocate(c,user,o,d)
  state={'accept':'preparing','serve':'delivered'}.get(do)
  if not state: raise pos.Stop('Acción no válida.')
+ # La mesa que confirmó el empleado: si otro la cambió mientras tanto, hay que mirarla de nuevo.
+ if isinstance(d.get('mesa'),str) and not o['delivery'] and pos.mesa_name(d['mesa'])!=o['mesa']: raise pos.Stop('Este pedido ahora es de %s. Confirma la mesa otra vez.'%pos.label(o['mesa']),409)
  return pos.write(c,user,'order',{'id':o['id'],'state':state,'force':d.get('force') is True},None)
+
+def relocate(c,user,o,d):
+ """El cliente está en otra mesa: el pedido, que sigue por confirmar, queda ahí y, si se pide, también su cuenta completa. Repetirlo no cambia nada."""
+ if o['delivery']: raise pos.Stop('Un domicilio no tiene mesa.')
+ to=pos.place(c,d.get('to')); old=o['mesa']
+ if d.get('sale'): pos.write(c,user,'move',{'sale':d['sale'],'from':str(d.get('from') or ''),'to':to,'merge':d.get('merge') is True},None)
+ if o['phone']:   # lo demás que ese cliente tenga por confirmar, y lo próximo que pida desde el celular
+  c.execute("UPDATE orders SET mesa=? WHERE phone=? AND delivery=0 AND status='pending' AND mesa=?",(to,o['phone'],old)); c.execute('UPDATE customers SET mesa=? WHERE phone=?',(to,o['phone']))
+ c.execute('UPDATE orders SET mesa=? WHERE id=?',(to,o['id']))
+ if to!=old: pos.log(c,user,'Cambió la mesa de un pedido','Pedido %d · %s → %s'%(o['id'],pos.label(old),pos.label(to)))
+ return {'ok':True,'mesa':to,'where':pos.label(to)}
 
 # ---------- fiados ----------
 def client_of(c,cid,active=False):

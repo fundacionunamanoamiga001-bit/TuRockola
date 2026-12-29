@@ -119,7 +119,7 @@ Vienen apagados. Actívalos en **POS → PEDIDOS → RECIBIR DOMICILIOS** o en *
 En **POS → PEDIDOS** está el link de tu bar: cópialo, envíalo por WhatsApp o muestra su código QR. El cliente pone celular y nombre, y llega directo a la carta. Para que pida desde su casa, activa los domicilios.
 
 ## Alertas de pedidos
-Con el POS o el panel abierto, cada pedido nuevo suena y se queda en pantalla hasta que alguien toca **Aceptar**, **Atendido** o **Ya lo vi**. Toca la pantalla una vez al entrar para permitir el sonido. No suena con el celular bloqueado ni con la página cerrada, pero el pedido no se pierde: aparece al volver. El equipo que pone la música muestra la alerta sin sonido; el botón del parlante lo cambia.
+Con el POS o el panel abierto, cada pedido nuevo suena y se queda en pantalla hasta que alguien toca **Aceptar**, **Atendido** o **Ya lo vi**. Antes de aceptar, la alerta pregunta si el cliente sigue en esa mesa: **CONFIRMAR MESA**, o **CAMBIAR MESA** para elegir dónde está y, si tiene cuenta abierta, pasarla completa. Toca la pantalla una vez al entrar para permitir el sonido. No suena con el celular bloqueado ni con la página cerrada, pero el pedido no se pierde: aparece al volver. El equipo que pone la música muestra la alerta sin sonido; el botón del parlante lo cambia.
 
 ## Más vendidos
 **POS → MÁS VENDIDOS**: ranking por unidades o valor, de hoy, la semana, el mes o las fechas que elijas.
