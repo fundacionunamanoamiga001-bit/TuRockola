@@ -260,7 +260,7 @@ async function settleAll(){if(!await settleEdit())return false;
  if(target&&target.order)return true;await reloadProducts();
  for(let id of new Set(cart.map(c=>c.product))){let p=products.find(p=>p.id===id),n=unitsOf(id);if(p&&p.track&&n>p.stock&&!over.has(id)&&!await allowOver(p,n)){drawCart();return false}}return true}
 // Otro empleado trasladó o unió esta cuenta: lo que falta por guardar la sigue, con la misma clave para que no se registre dos veces.
-function followMove(r){let was=target.id||target.was,id=was&&(r.merged||{})[was]||was,now=id&&r.accounts.find(a=>a.id===id);if(!now||now.fiado||(target.mesa?now.mesa===target.mesa:id===was&&!now.mesa))return;
+function followMove(r){if(!target||target.order)return;let was=target.id||target.was,id=was&&(r.merged||{})[was]||was,now=id&&r.accounts.find(a=>a.id===id);if(!now||now.fiado||(target.mesa?now.mesa===target.mesa:id===was&&!now.mesa))return;
  let from=titleOf(target),left=cart,key=cartKey,keep=[over,grant];cart=[];stash();loadDraft(now.mesa?{mesa:now.mesa}:{id:now.id,title:now.place});if(!cart.length)cartKey=key;[over,grant]=keep;
  for(let c of left){let y=cart.find(x=>x.k===c.k);if(y)y.qty=Math.min(999,y.qty+c.qty);else cart.push(c)}target.id=now.id;stash();queueMicrotask(()=>tell('La cuenta de '+from+' ahora está en '+now.place+'.'+(left.length?' Lo que faltaba por guardar también.':''),true))}
 async function refreshSale(fresh){if(!fresh)await reloadProducts();if(!target||target.order){saved=null;drawCart();return}
@@ -280,15 +280,42 @@ async function collect(){if(!await settleAll())return;if(!cart.length&&!(saved&&
   fill();paint();$('box').replaceChildren(...[el('h2',{},'Cobrar · '+titleOf(target)),sum,el('p',{class:'muted'},'Total a pagar'),due,...send,me.cash_open?null:el('p',{class:'warn'},'La caja está cerrada. Ábrela en CAJA para poder cobrar.'),el('p',{class:'muted'},'Medio de pago'),ways,check,err,ok,el('button',{type:'button',className:'alt',onclick:()=>close(false)},'Cancelar')].filter(Boolean));$('modal').hidden=false});
  if(r&&r.send)return sendTo(r.send);
  if(r)await finish('✅ Venta registrada: '+titleOf(target)+'.',r.low,r.sale)}
+async function moveAccount(data){let body={key:newKey(),...data};
+ for(let n=0;;n++)try{return await api('move',body)}catch(e){if(!(e instanceof TypeError)||n>3)throw e;msg('Sin conexión. Reintentando el traslado…');await new Promise(r=>setTimeout(r,1500))}}   // la misma clave: no se traslada dos veces
+// Solo al registrar productos que pide un cliente (guardar o enviar): ¿en qué mesa está ahora? Devuelve {to,move} o {none} (sin mesa), o false.
+let unsent=null;   // si se cayó la conexión, repetir usa la misma respuesta y la misma clave: no se registra dos veces
+async function whereNow({kind:k='mesa',other=false,none=false}={}){
+ if(unsent&&unsent.key===cartKey)return unsent.go;unsent=null;
+ let r=await api('accounts');followMove(r);pending=r.pending;let cur=target&&target.mesa||'',places=r.places,at=key=>places.find(p=>p.key===key)||{key,name:place(key),state:'libre',balance:0},open=key=>r.accounts.filter(a=>a.mesa===key&&(a.items.length||a.paid)),mover=can('mesas','cobrar');
+ if(/^barra /.test(cur))k='barra';
+ let ask=(title,...kids)=>new Promise(done=>{let close=v=>{$('modal').classList.remove('wide');$('modal').hidden=true;done(v)};$('modal').classList.add('wide');$('box').replaceChildren(el('h2',{},title),...kids.map(f=>f(close)).filter(Boolean));$('modal').hidden=false}),b=(text,v,cls='alt')=>close=>el('button',{type:'button',className:cls,style:'width:100%;padding:12px',onclick:()=>close(v)},text),p=(text,cls='muted')=>()=>el('p',{class:cls},text);
+ let grid=(list_,empty)=>close=>{let box=el('div',{}),paint=()=>box.replaceChildren(kinds(list_,k,x=>{k=x;paint()}),el('div',{class:'spots'},...list(list_.filter(x=>x.kind===k).map(x=>spot(x,()=>close({at:x}))),empty)),legend());paint();return box};
+ // La cuenta que se traslada: la que está abierta en pantalla o, si no, la primera de esa mesa.
+ let change=async(from,to)=>{let all=open(from.key),a=all.find(x=>target&&x.id===target.id)||all[0],busy_=open(to.key).length;
+  return ask('⚠ '+from.name+' tiene una cuenta abierta',p((all.length>1?'Hay '+all.length+' cuentas. La que pasaría debe ':'Debe ')+money(a.balance)+'. ¿El cliente cambió de '+from.name+' a '+to.name+'?'),busy_?p(to.name+' ya tiene una cuenta de '+money(to.balance)+': si la trasladas, quedan unidas.','warn'):()=>null,
+   mover?b('SÍ, CAMBIÓ: PASAR TODA SU CUENTA A '+to.name.toUpperCase()+' Y GUARDAR AHÍ',{to:to.key,move:{sale:a.id,from:from.key,to:to.key,merge:!!busy_}},'send'):p('Tu usuario no puede trasladar cuentas: pídelo a un compañero con ese permiso.','warn'),b('No, es otro cliente: guardar solo lo nuevo en '+to.name,{to:to.key}),b('Cancelar',{back:true}))};
+ for(;;){let olds=places.filter(x=>x.key!==cur&&(x.kind==='mesa'||x.kind==='barra'||x.kind==='otra')&&open(x.key).length),units_=units(cart.reduce((a,c)=>a+c.qty,0))+' · '+money(grossTotal());
+  let v=await ask('¿EN QUÉ MESA SE ENCUENTRA ACTUALMENTE EL CLIENTE?',p('Por registrar: '+units_),cur?b('SIGUE EN '+at(cur).name.toUpperCase(),{to:cur},'send'):()=>null,cur?p('¿Se cambió? Toca dónde está ahora:'):()=>null,grid(places.filter(x=>x.key!==cur),'Sin lugares.'),
+   olds.length&&mover?b('El cliente ya tenía cuenta en otra mesa',{old:true}):()=>null,other?b('Otra mesa',{other:true}):()=>null,none?b('No está en una mesa: guardar a nombre de…',{none:true}):()=>null,b('Cancelar',false));
+  if(!v||v.to||v.none)return v;
+  if(v.other){let n=prompt('Número o nombre de la mesa:');if(n&&n.trim())return {to:n.trim()};continue}
+  if(v.old){let from=await ask('¿En qué mesa tenía la cuenta?',grid(olds,'No hay cuentas abiertas aquí.'),b('Cancelar',{back:true}));if(!from.at)continue;let to=cur?{at:at(cur)}:await ask('¿Y en qué mesa está ahora?',grid(places.filter(x=>x.key!==from.at.key),'Sin lugares.'),b('Cancelar',{back:true}));if(!to.at)continue;v=await change(from.at,to.at)}
+  else v=cur&&open(cur).length?await change(at(cur),v.at):{to:v.at.key};
+  if(v.to)return v}}
+// Primero pasa la cuenta (si cambió de mesa) y después registra lo nuevo en ella.
+async function saveAt(go){try{let x=go.move&&await moveAccount(go.move);return await sendCart('add',{...(x?{sale:x.sale}:target&&go.to===target.mesa?refOf(target):{mesa:go.to}),expected:grossTotal(),...(target?{}:{discount:cartOff})})}
+ catch(e){if(e instanceof TypeError||/^Sin conexión/.test(e.message)){unsent={key:cartKey,go};if(e instanceof TypeError)throw Error('Sin conexión. Repite la misma acción sin cambiar nada: no se registra ni descuenta dos veces.')}throw e}}
 async function hold(){if(!await settleAll())return;
  if(target&&target.order){await sendCart('order_edit',{order:target.order,was:target.was});return finish('✅ Pedido '+target.order+' actualizado.')}
  if(!cart.length)throw Error(target&&saved&&saved.items.length?'No hay nada nuevo por guardar: la cuenta ya está guardada.':'Agrega al menos un producto.');
- if(target){let r=await sendCart('add',{...refOf(target),expected:grossTotal()}),t=target,text='✅ Guardado en '+(t.mesa?r.place:titleOf(t))+'. Debe '+money(r.balance)+'.';
+ let spotNow=null;if(!target||target.mesa){spotNow=await whereNow({none:!target});if(!spotNow)return;
+  if(!target&&!spotNow.none){let r=await saveAt(spotNow);await finish('✅ Pedido enviado a '+r.place+'. Debe '+money(r.balance)+'.',r.low);return}}
+ if(target){let r=await(spotNow?saveAt(spotNow):sendCart('add',{...refOf(target),expected:grossTotal()})),t=spotNow?{mesa:spotNow.to}:target,text='✅ Guardado en '+(t.mesa?r.place:titleOf(t))+'. Debe '+money(r.balance)+'.';
   // Guardado en una mesa o barra: vuelve a la pantalla de Mesas, en la misma lista.
   if(t.mesa){emptyCart();me=await api('me');kind=/^barra /.test(t.mesa)?'barra':kind==='otra'?'otra':'mesa';await go('mesas');msg(text+lowText(r.low));return}
   await finish(text,r.low);return}
  let r;if(await form('Guardar cuenta',[{type:'info',label:'Queda pendiente por '+money(cartTotal())+'. La encuentras en MESAS Y CUENTAS → Pendientes.'},{k:'title',label:'¿A nombre de quién?',hint:'Opcional: nombre, apodo o seña'}],async v=>{r=await sendCart('hold',{title:v.title,discount:cartOff,expected:grossTotal()})},'GUARDAR CUENTA'))await finish('✅ Cuenta guardada: '+r.place+' · '+money(r.balance)+'.',r.low)}
-async function sendTo(k){if(!await settleAll())return;if(!cart.length)throw Error('Agrega al menos un producto.');let to=await pick('¿A qué '+k+' va? '+money(grossTotal()),{kind:k,other:true});if(!to)return;let r=await sendCart('add',{mesa:to.key,expected:grossTotal(),discount:cartOff});await finish('✅ Pedido enviado a '+r.place+'. Debe '+money(r.balance)+'.',r.low)}
+async function sendTo(k){if(!await settleAll())return;if(!cart.length)throw Error('Agrega al menos un producto.');let go=await whereNow({kind:k,other:true});if(!go)return;let r=await saveAt(go);await finish('✅ Pedido enviado a '+r.place+'. Debe '+money(r.balance)+'.',r.low)}
 // Cambiar de cuenta sin perder lo que ya se marcó.
 async function switchTo(t){let from=target,lines=cart;if(keyOf(t)===keyOf(from))return;
  if(lines.length&&!(from&&from.order)&&confirm('¿Pasar los productos sin guardar ('+units(lines.reduce((a,c)=>a+c.qty,0))+') a '+titleOf(t)+'?\nSi cancelas, se quedan en '+titleOf(from)+'.')){emptyCart();loadDraft(t);for(let c of lines){let y=cart.find(x=>x.k===c.k);if(y)y.qty=Math.min(999,y.qty+c.qty);else cart.push({...c})}cartKey=newKey();stash()}
@@ -493,9 +520,7 @@ async function mesas(){let r=await api('accounts');pending=r.pending;r.places=[.
    can('cobrar','reportes','anular')?btn('📜 Cuentas cerradas',async()=>{await go('historial');where=kind==='barra'?'barras':'mesas';await historial()},'alt'):null);return}
  let m=openId,own=m[0]==='#',here=r.places.find(p=>p.key===m)||{state:'libre',clients:0},name=own?here.name||'Cuenta pendiente':place(m),mine=r.accounts.filter(a=>own?!a.mesa&&a.id===Number(m.slice(1)):a.mesa===m),live=mine.filter(a=>a.items.length||a.paid);if(own&&!live.length){openId=null;kind='pendiente';seen='';return mesas()}
  let here_=targetOf(m);if(own)here_.title=name;
- let moveAll=async a=>{let to=await pick('¿A dónde pasa la cuenta de '+name+'?',{kind,skip:m});if(!to)return;if(to.state!=='libre'&&!confirm(to.name+' ya tiene una cuenta de '+money(to.balance)+'. ¿Unir las dos cuentas?'))return;let body={key:newKey(),sale:a.id,from:own?'':m,to:to.key,merge:to.state!=='libre'},x;
-  for(let n=0;!x;n++)try{x=await api('move',body)}catch(e){if(!(e instanceof TypeError)||n>3)throw e;msg('Sin conexión. Reintentando el traslado…');await new Promise(r=>setTimeout(r,1500))}   // la misma clave: no se traslada dos veces
-  me=await api('me');await openPlace(x.mesa);msg('✅ Cuenta de '+name+' ahora en '+x.place+'.')};
+ let moveAll=async a=>{let to=await pick('¿A dónde pasa la cuenta de '+name+'?',{kind,skip:m});if(!to)return;if(to.state!=='libre'&&!confirm(to.name+' ya tiene una cuenta de '+money(to.balance)+'. ¿Unir las dos cuentas?'))return;let x=await moveAccount({sale:a.id,from:own?'':m,to:to.key,merge:to.state!=='libre'});me=await api('me');await openPlace(x.mesa);msg('✅ Cuenta de '+name+' ahora en '+x.place+'.')};
  let moveSome=async a=>{let to=await pick('¿A dónde pasan los consumos?',{kind,skip:m});if(!to)return;if(await form('Pasar a '+to.name,[{type:'info',label:'Escribe cuántos pasan de cada consumo.'},...a.items.map(i=>({k:'i'+i.id,label:i.name+' · '+money(i.price)+' (hay '+i.qty+')',type:'number',value:0}))],v=>api('split',{key:v.key,sale:a.id,to:to.key,items:a.items.filter(i=>v['i'+i.id]>0).map(i=>({item:i.id,qty:v['i'+i.id]}))}),'Pasar')){await after();msg('✅ Consumos en '+to.name+'.')}};
  let joinOther=async a=>{let from=await pick('¿Qué cuenta se une a '+name+'?',{kind,skip:m,only:true});if(!from||!confirm('¿Unir la cuenta de '+from.name+' ('+money(from.balance)+') a '+name+'?'))return;for(let x of (await api('accounts')).accounts.filter(x=>x.mesa===from.key&&(x.items.length||x.paid)))await post('merge',{sale:x.id,into:a.id});await after();msg('✅ Cuenta de '+from.name+' unida a '+name+'.')};
  let itemLine=(a,i)=>line((i.qty>1?i.qty+' × ':'')+i.name+' · '+money(i.qty*i.price),[i.qty>1?money(i.price)+' c/u':'',when(i.created),i.actor,i.order_id?'Pedido '+i.order_id:''].filter(Boolean).join(' · '),
