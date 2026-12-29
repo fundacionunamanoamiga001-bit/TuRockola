@@ -53,7 +53,7 @@ Si cambias de pantalla o cierras la página, lo que no guardaste sigue en ese mi
    - **Último pedido:** cada mesa ocupada muestra la hora y hace cuánto se le envió algo. Al abrirla ves la fecha y hora exactas y quién lo envió.
    - **Historial de pedidos:** todos los envíos de esa mesa, también los de cuentas ya cobradas. No se pueden cambiar ni borrar.
    - **Repetir lo mismo:** pone en el carrito los productos del último envío, al precio de hoy. Revisa y toca **GUARDAR CUENTA**.
-6. Desde la cuenta puedes trasladarla, pasar consumos a otro lugar, unir cuentas o dividirlas.
+6. Desde la cuenta puedes trasladarla, pasar consumos a otro lugar, unir cuentas o dividirlas. Al trasladar pasa todo: productos, abonos, descuento, pedidos por confirmar y los clientes registrados en esa mesa. En la mesa anterior no queda nada, salvo que tenga otra cuenta dividida.
 7. Para corregir, eliminar o anular, un empleado necesita la clave del administrador.
 8. Para descontar inventario usa **Vender con productos** o **Agregar productos**.
 9. En **Ver ventas** consultas lo cobrado hoy, en la semana o en el mes, y las cuentas cerradas.

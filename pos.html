@@ -204,7 +204,7 @@ const titleOf=t=>!t?'Venta directa':t.order?'Pedido '+t.order+' · '+(t.where||p
 const boxName=()=>'nebula-pos:'+location.pathname+':'+me.user.id;
 function readDrafts(){if(drafts)return drafts;drafts={};try{let d=JSON.parse(localStorage.getItem(boxName())||'{}');for(let [k,v] of Object.entries(d))if(v&&Array.isArray(v.cart)&&v.cart.length)drafts[k]=v}catch(e){}return drafts}
 function stash(){let k=keyOf(target),all=readDrafts();if(cart.length&&!(target&&target.order&&!target.dirty))all[k]={target,cart,key:cartKey,off:cartOff};else delete all[k];try{localStorage.setItem(boxName(),JSON.stringify(all))}catch(e){}}
-function loadDraft(t){let d=me&&readDrafts()[keyOf(t)];target=d&&t&&t.order?d.target:t;cart=d?d.cart:[];cartOff=d&&d.off||0;cartKey=d?d.key:newKey();over=new Set();grant='';editing=null;sel=null;entry='';saved=null;setNext('1')}
+function loadDraft(t){let d=me&&readDrafts()[keyOf(t)];target=d&&t&&t.order?d.target:d&&t&&t.mesa&&!t.id&&d.target.id?{...t,was:d.target.id}:t;cart=d?d.cart:[];cartOff=d&&d.off||0;cartKey=d?d.key:newKey();over=new Set();grant='';editing=null;sel=null;entry='';saved=null;setNext('1')}
 async function openSale(t){loadDraft(t);catSel=null;view='ventas';openId=null;seen='';msg('');await render();scrollTo(0,0)}
 const targetOf=m=>m[0]==='#'?{id:Number(m.slice(1))}:{mesa:m};
 const priced=p=>target&&target.prices&&target.prices[p.id]!==undefined?{...p,price:target.prices[p.id]}:p;   // un pedido conserva el precio con que se hizo
@@ -259,8 +259,12 @@ async function settleAll(){if(!await settleEdit())return false;
  if(sel){if(!await pad.add())return false}else if(Number(entry)>0){if(smallEntry()&&(cart.length||saved&&saved.items.length))throw Error('Escribiste '+entry+' y no lo agregaste. Toca un producto para agregar esa cantidad, o borra con C.');if(!await pad.add())return false}
  if(target&&target.order)return true;await reloadProducts();
  for(let id of new Set(cart.map(c=>c.product))){let p=products.find(p=>p.id===id),n=unitsOf(id);if(p&&p.track&&n>p.stock&&!over.has(id)&&!await allowOver(p,n)){drawCart();return false}}return true}
+// Otro empleado trasladó o unió esta cuenta: lo que falta por guardar la sigue, con la misma clave para que no se registre dos veces.
+function followMove(r){let was=target.id||target.was,id=was&&(r.merged||{})[was]||was,now=id&&r.accounts.find(a=>a.id===id);if(!now||now.fiado||(target.mesa?now.mesa===target.mesa:id===was&&!now.mesa))return;
+ let from=titleOf(target),left=cart,key=cartKey,keep=[over,grant];cart=[];stash();loadDraft(now.mesa?{mesa:now.mesa}:{id:now.id,title:now.place});if(!cart.length)cartKey=key;[over,grant]=keep;
+ for(let c of left){let y=cart.find(x=>x.k===c.k);if(y)y.qty=Math.min(999,y.qty+c.qty);else cart.push(c)}target.id=now.id;stash();queueMicrotask(()=>tell('La cuenta de '+from+' ahora está en '+now.place+'.'+(left.length?' Lo que faltaba por guardar también.':''),true))}
 async function refreshSale(fresh){if(!fresh)await reloadProducts();if(!target||target.order){saved=null;drawCart();return}
- let r=await api('accounts'),live=r.accounts.filter(a=>target.mesa?a.mesa===target.mesa:!a.mesa&&a.id===target.id);saved=live.find(a=>a.id===target.id)||live.find(a=>a.items.length||a.paid)||null;pending=r.pending;
+ let r=await api('accounts');followMove(r);let live=r.accounts.filter(a=>target.mesa?a.mesa===target.mesa:!a.mesa&&a.id===target.id);saved=live.find(a=>a.id===target.id)||live.find(a=>a.items.length||a.paid)||null;pending=r.pending;
  if(target.mesa)target.id=saved?saved.id:0;else if(saved)target.title=saved.place;
  else{let left=cart,name=titleOf(target);cart=[];stash();loadDraft(null);for(let c of left){let y=cart.find(x=>x.k===c.k);if(y)y.qty+=c.qty;else cart.push(c)}stash();queueMicrotask(()=>tell(name+' ya se cobró o se canceló.'+(left.length?' Lo que faltaba por guardar quedó en Venta directa.':''),true))}drawCart()}
 let pending=[];
@@ -489,7 +493,9 @@ async function mesas(){let r=await api('accounts');pending=r.pending;r.places=[.
    can('cobrar','reportes','anular')?btn('📜 Cuentas cerradas',async()=>{await go('historial');where=kind==='barra'?'barras':'mesas';await historial()},'alt'):null);return}
  let m=openId,own=m[0]==='#',here=r.places.find(p=>p.key===m)||{state:'libre',clients:0},name=own?here.name||'Cuenta pendiente':place(m),mine=r.accounts.filter(a=>own?!a.mesa&&a.id===Number(m.slice(1)):a.mesa===m),live=mine.filter(a=>a.items.length||a.paid);if(own&&!live.length){openId=null;kind='pendiente';seen='';return mesas()}
  let here_=targetOf(m);if(own)here_.title=name;
- let moveAll=async a=>{let to=await pick('¿A dónde pasa la cuenta de '+name+'?',{kind,skip:m});if(!to)return;if(to.state!=='libre'&&!confirm(to.name+' ya tiene una cuenta de '+money(to.balance)+'. ¿Unir las dos cuentas?'))return;let x=await post('move',{sale:a.id,to:to.key,merge:to.state!=='libre'});me=await api('me');await openPlace(x.mesa);msg('✅ Cuenta de '+name+' ahora en '+x.place+'.')};
+ let moveAll=async a=>{let to=await pick('¿A dónde pasa la cuenta de '+name+'?',{kind,skip:m});if(!to)return;if(to.state!=='libre'&&!confirm(to.name+' ya tiene una cuenta de '+money(to.balance)+'. ¿Unir las dos cuentas?'))return;let body={key:newKey(),sale:a.id,from:own?'':m,to:to.key,merge:to.state!=='libre'},x;
+  for(let n=0;!x;n++)try{x=await api('move',body)}catch(e){if(!(e instanceof TypeError)||n>3)throw e;msg('Sin conexión. Reintentando el traslado…');await new Promise(r=>setTimeout(r,1500))}   // la misma clave: no se traslada dos veces
+  me=await api('me');await openPlace(x.mesa);msg('✅ Cuenta de '+name+' ahora en '+x.place+'.')};
  let moveSome=async a=>{let to=await pick('¿A dónde pasan los consumos?',{kind,skip:m});if(!to)return;if(await form('Pasar a '+to.name,[{type:'info',label:'Escribe cuántos pasan de cada consumo.'},...a.items.map(i=>({k:'i'+i.id,label:i.name+' · '+money(i.price)+' (hay '+i.qty+')',type:'number',value:0}))],v=>api('split',{key:v.key,sale:a.id,to:to.key,items:a.items.filter(i=>v['i'+i.id]>0).map(i=>({item:i.id,qty:v['i'+i.id]}))}),'Pasar')){await after();msg('✅ Consumos en '+to.name+'.')}};
  let joinOther=async a=>{let from=await pick('¿Qué cuenta se une a '+name+'?',{kind,skip:m,only:true});if(!from||!confirm('¿Unir la cuenta de '+from.name+' ('+money(from.balance)+') a '+name+'?'))return;for(let x of (await api('accounts')).accounts.filter(x=>x.mesa===from.key&&(x.items.length||x.paid)))await post('merge',{sale:x.id,into:a.id});await after();msg('✅ Cuenta de '+from.name+' unida a '+name+'.')};
  let itemLine=(a,i)=>line((i.qty>1?i.qty+' × ':'')+i.name+' · '+money(i.qty*i.price),[i.qty>1?money(i.price)+' c/u':'',when(i.created),i.actor,i.order_id?'Pedido '+i.order_id:''].filter(Boolean).join(' · '),

@@ -193,6 +193,7 @@ def not_debt(s):
 def account(c,sid,status='open'):
  s=one(c,'SELECT * FROM pos_sales WHERE id=?',ident(sid))
  if not s: raise Stop('Cuenta no encontrada.',404)
+ if status=='open' and s['status']=='merged': raise Stop('Esa cuenta se unió con otra y ya no está abierta.',409)
  if status and s['status']!=status: raise Stop('Esa cuenta ya no está %s.'%('abierta' if status=='open' else 'pagada'),409)
  return s
 
@@ -277,14 +278,39 @@ def settle(c,mesa):
  """Con todo pagado, la solicitud de cuenta de esa mesa queda atendida."""
  if mesa and not busy(c,mesa): c.execute("UPDATE services SET status='served',closed=? WHERE mesa=? AND kind='cuenta' AND status='pending'",(int(time.time()),mesa))
 def items_of(c,sid): return val(c,'SELECT COALESCE(SUM(qty),0) FROM pos_items WHERE sale=?',sid)
-def merge(c,user,source,into):
+def merge(c,user,source,into,close=True):
  """Une dos cuentas abiertas: pasan consumos, pagos y descuento. La de origen queda como unificada."""
  if source['id']==into['id']: raise Stop('Es la misma cuenta.')
  for t in ('pos_items','pos_payments'): c.execute('UPDATE %s SET sale=? WHERE sale=?'%t,(into['id'],source['id']))
  rondas.merged(c,source['id'],into['id'])
  c.execute('UPDATE pos_sales SET discount=discount+?,asked=0 WHERE id=?',(source['discount'],into['id']))
  c.execute("UPDATE pos_sales SET status='merged',discount=0,void_reason=?,closed_by=? WHERE id=?",('Unificada en la cuenta %d'%into['id'],user['name'],source['id']))
- settle(c,source['mesa']); log(c,user,'Unificó cuentas','%s (cuenta %d) → %s (cuenta %d)'%(label(source['mesa']),source['id'],label(into['mesa']),into['id']))
+ if close: settle(c,source['mesa'])
+ log(c,user,'Unificó cuentas','%s (cuenta %d) → %s (cuenta %d)'%(label(source['mesa']),source['id'],label(into['mesa']),into['id']))
+def joined(c,sid):
+ """Si la cuenta se unió con otra, la cuenta abierta donde quedaron sus consumos. Nunca lleva a la deuda de un cliente."""
+ now=first=ident(sid)
+ for _ in range(30):
+  s=one(c,'SELECT status,fiado,void_reason FROM pos_sales WHERE id=?',now)
+  if not s or s['status']!='merged': break
+  now=int(s['void_reason'].rsplit(' ',1)[1])
+ return now if s and s['status']=='open' and not s['fiado'] else first
+def pesos(n): return '$'+'{:,}'.format(n).replace(',','.')
+def content(c,*ids):
+ """Todo lo que vale una o varias cuentas. Un traslado lo compara antes y después: tiene que ser idéntico."""
+ q=','.join('?'*len(ids))
+ return ([tuple(r) for r in c.execute('SELECT id,product,name,qty,price,cost,returned,order_id,actor,created FROM pos_items WHERE sale IN (%s) ORDER BY id'%q,ids)],
+  [tuple(r) for r in c.execute('SELECT id,method,amount,cash,actor,created FROM pos_payments WHERE sale IN (%s) ORDER BY id'%q,ids)],
+  {k:sum(totals(c,i)[k] for i in ids) for k in ('subtotal','discount','total','paid','balance')})
+def follow(c,sid,old,to):
+ """Lo que acompaña a la cuenta: sus pedidos y, si en el lugar no queda otra cuenta, los pedidos por confirmar, las solicitudes y los clientes."""
+ c.execute('UPDATE orders SET mesa=? WHERE delivery=0 AND mesa=? AND id IN (SELECT order_id FROM pos_items WHERE sale=? AND order_id IS NOT NULL)',(to,old,sid))
+ if not old or any(items_of(c,r['id']) or totals(c,r['id'])['paid'] for r in rows(c,"SELECT id FROM pos_sales WHERE mesa=? AND status='open'",old)): return
+ c.execute("UPDATE orders SET mesa=? WHERE delivery=0 AND mesa=? AND status='pending'",(to,old))
+ for r in rows(c,"SELECT id,kind FROM services WHERE mesa=? AND status='pending'",old):
+  if r['kind']!='otra' and one(c,"SELECT 1 FROM services WHERE mesa=? AND kind=? AND status='pending'",to,r['kind']): c.execute("UPDATE services SET status='served',closed=? WHERE id=?",(int(time.time()),r['id']))   # el destino ya la tenía pedida
+  else: c.execute('UPDATE services SET mesa=? WHERE id=?',(to,r['id']))
+ c.execute('UPDATE customers SET mesa=? WHERE mesa=?',(to,old))
 def board(c):
  """Estado de cada mesa y barra: libre, ocupada o por cobrar."""
  places=rows(c,"SELECT key,kind,number FROM pos_places ORDER BY kind DESC,number"); known={p['key'] for p in places}
@@ -546,7 +572,8 @@ def read(c,user,what,q):
  if what=='accounts':
   need(user,'mesas','ventas','cobrar')
   mesas=[r['mesa'] for r in c.execute("SELECT DISTINCT mesa FROM customers WHERE mesa!='' UNION SELECT DISTINCT mesa FROM pos_sales WHERE status='open' AND mesa!=''")]
-  return {'clock':time.time(),'accounts':[{**detail(c,r['id'],finance),'last':rondas.last(c,r['id'])} for r in c.execute("SELECT id FROM pos_sales WHERE status='open' ORDER BY mesa,id").fetchall()],'mesas':sorted(mesas,key=lambda m:(not m.isdigit(),int(m) if m.isdigit() else 0,m)),'places':board(c),'pending':pending(c)}
+  return {'clock':time.time(),'accounts':[{**detail(c,r['id'],finance),'last':rondas.last(c,r['id'])} for r in c.execute("SELECT id FROM pos_sales WHERE status='open' ORDER BY mesa,id").fetchall()],'mesas':sorted(mesas,key=lambda m:(not m.isdigit(),int(m) if m.isdigit() else 0,m)),'places':board(c),'pending':pending(c),
+   'merged':{r['id']:n for r in c.execute("SELECT id FROM pos_sales WHERE status='merged' ORDER BY id DESC LIMIT 100").fetchall() if (n:=joined(c,r['id']))!=r['id']}}
  if what=='rounds':
   need(user,'mesas','ventas','cobrar'); key=str(q.get('place') or '')[:60]; old=str(q.get('before') or '')
   return {'clock':time.time(),**rondas.history(c,key,int(old) if old.isdigit() and len(old)<12 else 0)}
@@ -727,22 +754,33 @@ def write(c,user,action,d,admin_password):
   c.execute('UPDATE pos_sales SET asked=? WHERE id=?',(on,s['id'])); log(c,user,'Marcó por cobrar' if on else 'Quitó por cobrar',label(s['mesa'])); return ok
  if action=='move':
   # Traslada la cuenta completa. Si el destino tiene cuenta, solo se une cuando se confirma.
-  need(user,'mesas','cobrar'); s=account(c,d.get('sale')); to=place(c,d.get('to')); not_debt(s)
-  if to==s['mesa']: raise Stop('Elige un lugar distinto.')
+  # Todo ocurre en una sola transacción: si algo falla, o si algo no cuadra al final, la cuenta queda como estaba.
+  need(user,'mesas','cobrar'); to=place(c,d.get('to')); seen=d.get('from')
+  if isinstance(seen,str):   # el lugar donde la veía el empleado: otro pudo moverla antes, o ya se hizo y se perdió la respuesta
+   now_=one(c,'SELECT * FROM pos_sales WHERE id=?',joined(c,d.get('sale')))
+   if now_ and now_['status']=='open' and now_['mesa']!=mesa_name(seen):
+    if now_['mesa']==to: return {'ok':True,'sale':now_['id'],'mesa':to,'place':label(to)}
+    raise Stop('Esa cuenta ya no está ahí: ahora está en %s.'%name_of(now_),409)
+  s=account(c,d.get('sale')); not_debt(s); old=s['mesa']
+  if to==old: raise Stop('Elige un lugar distinto.')
   if not items_of(c,s['id']): raise Stop('Esa cuenta no tiene consumos.')
   other=[r for r in rows(c,"SELECT * FROM pos_sales WHERE mesa=? AND status='open' ORDER BY id",to)]; full=[r for r in other if items_of(c,r['id']) or totals(c,r['id'])['paid']]
-  if full:
-   if d.get('merge') is not True: raise Stop('%s ya tiene una cuenta abierta.'%label(to),409)
-   merge(c,user,s,full[0]); return {'ok':True,'sale':full[0]['id'],'mesa':to,'place':label(to)}
-  for r in other: c.execute('DELETE FROM pos_sales WHERE id=?',(r['id'],))   # aperturas vacías
-  c.execute('UPDATE pos_sales SET mesa=? WHERE id=?',(to,s['id'])); settle(c,s['mesa'])
-  log(c,user,'Trasladó cuenta','%s → %s'%(label(s['mesa']),label(to))); return {'ok':True,'sale':s['id'],'mesa':to,'place':label(to)}
+  if full and d.get('merge') is not True: raise Stop('%s ya tiene una cuenta abierta.'%label(to),409)
+  sid=full[0]['id'] if full else s['id']; ids=(s['id'],sid) if full else (sid,); mine=totals(c,s['id']); many=items_of(c,s['id']); before=content(c,*ids)
+  if full: merge(c,user,s,full[0],False)   # la solicitud de la cuenta viaja con ella
+  else:
+   for r in other: c.execute('DELETE FROM pos_sales WHERE id=?',(r['id'],))   # aperturas vacías
+   c.execute('UPDATE pos_sales SET mesa=? WHERE id=?',(to,sid))
+  follow(c,sid,old,to); settle(c,old)
+  if content(c,sid)!=before: raise Stop('El traslado no cuadró y no se hizo. La cuenta sigue en %s.'%name_of(s),409)
+  log(c,user,'Trasladó cuenta','%s → %s · cuenta %d%s · %d productos · total %s · pagado %s · debe %s'%(name_of(s),label(to),s['id'],' unida a la %d'%sid if full else '',many,pesos(mine['total']),pesos(mine['paid']),pesos(mine['balance'])))
+  return {'ok':True,'sale':sid,'mesa':to,'place':label(to)}
  if action=='merge':
   need(user,'mesas','cobrar'); source=account(c,d.get('sale')); into=account(c,d.get('into')); not_debt(source); not_debt(into); merge(c,user,source,into); return {'ok':True,'sale':into['id']}
  if action=='add':
   need(user,'ventas','mesas')
   if d.get('sale'):
-   s=account(c,d.get('sale')); sid=s['id']
+   s=account(c,joined(c,d.get('sale'))); sid=s['id']   # si mientras tanto se trasladó o se unió con otra, llega a donde está ahora
    if s['fiado']: need(user,'fiados')
   else:
    mesa=mesa_name(d.get('mesa',''))
