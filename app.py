@@ -114,8 +114,7 @@ def stop(c,status,action,actor='Administrador'):
   c.execute('UPDATE requests SET status=? WHERE id=?',(status,cur)); music.log(c,int(cur),action,actor); setval(c,'current','')
  nextsong(c)
 def video_info(video):
- q=urllib.parse.urlencode({'part':'snippet,status,contentDetails','id':video,'key':KEY})
- with urllib.request.urlopen(catalog.API+'/videos?'+q,timeout=12) as r: items=json.load(r).get('items',[])
+ items=catalog.api('videos',{'part':'snippet,status,contentDetails','id':video,'key':KEY}).get('items',[])
  if not items or rescate.problem(items[0]): return None
  x=items[0]['snippet']; m=re.fullmatch(r'P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?',items[0].get('contentDetails',{}).get('duration','') or 'PT0S')
  d,h,mi,sec=(int(v or 0) for v in m.groups()) if m else (0,0,0,0)
@@ -135,13 +134,19 @@ def full_name(v):
  return n if len(n)>=3 else ''
 def youtube_error(e):
  # Se registra el motivo (nunca la clave) para poder diagnosticar en Railway.
- reason=''
- try: reason=json.load(e)['error']['errors'][0]['reason']
- except Exception: pass
- print('Error de YouTube:',type(e).__name__,getattr(e,'code',''),reason,flush=True)
- if reason in ('quotaExceeded','dailyLimitExceeded'): return 'Se agotó la cuota diaria de YouTube. Intenta mañana.'
- if reason in ('keyInvalid','badRequest','forbidden','accessNotConfigured'): return 'YouTube rechazó la clave del servidor. Avisa al administrador.'
- return 'No se pudo conectar con YouTube. Intenta de nuevo.'
+ kind=getattr(e,'kind',''); print('Error de YouTube:',kind or type(e).__name__,getattr(e,'code',''),getattr(e,'reason',''),getattr(e,'limit',''),flush=True)
+ if kind=='cuota': return 'Se agotó la cuota diaria de búsquedas de YouTube. Vuelve a las %s Mientras tanto, elige en Canciones populares.'%catalog.reset_text()
+ if kind=='clave': return 'YouTube rechazó la clave del servidor. Avisa al administrador.'
+ if kind=='ocupado': return 'YouTube está ocupado en este momento. Espera un minuto e intenta de nuevo.'
+ if kind=='red': return 'No hay conexión con YouTube. Ya lo intentamos varias veces; prueba de nuevo en un minuto.'
+ return 'No se pudo completar la consulta a YouTube. Intenta de nuevo.'
+def find_songs(q):
+ """Busca en YouTube. Si no responde, ofrece las canciones que el bar ya conoce y lo dice."""
+ try: return 200,{'items':yt(q)}
+ except Exception as e:
+  error=youtube_error(e)
+  with db() as c: items=catalog.known(c,q)
+  return (200,{'items':items,'aviso':error+' Estas son canciones que ya conocemos.'}) if items else (502,{'error':error})
 def rows(c,sql,*a): return [dict(r) for r in c.execute(sql,a)]
 def table(v): return pos.mesa_name(v)   # "Mesa 05", "05" y "5" son la misma mesa
 def order_items(v):
@@ -163,8 +168,7 @@ def own_orders(c,where,*a):
  """Lo que ve un cliente: sin direcciones ni teléfonos de domicilios."""
  return [{k:v for k,v in x.items() if k not in ('address','note','contact')} for x in orders(c,where,*a)]
 def yt(q):
- p=urllib.parse.urlencode({'part':'snippet','type':'video','videoEmbeddable':'true','videoSyndicated':'true','maxResults':15,'q':q,'key':KEY})
- with urllib.request.urlopen(catalog.API+'/search?'+p,timeout=12) as r: data=json.load(r)
+ data=catalog.api('search',{'part':'snippet','type':'video','videoEmbeddable':'true','videoSyndicated':'true','maxResults':15,'q':q,'key':KEY},catalog.ASKED)
  return [{'video':x['id']['videoId'],'title':x['snippet']['title'],'thumb':x['snippet']['thumbnails'].get('medium',{}).get('url','')} for x in data.get('items',[]) if 'videoId' in x.get('id',{})]
 # Equipos que están dando sonido en cada bar: {bar: {equipo: última señal}}. Solo en memoria.
 sound_on={}
@@ -1126,8 +1130,7 @@ class Handler(BaseHTTPRequestHandler):
     old=searches.get(ip,[]); old=[t for t in old if now-t<60]; searches[ip]=old
     if len(old)>=12: return self.send(429,{'error':'Demasiadas búsquedas. Espera un minuto.'})
     old.append(now)
-   try: return self.send(200,{'items':yt(q)})
-   except Exception as e: return self.send(502,{'error':youtube_error(e)})
+   return self.send(*find_songs(q))
   return self.send(404,{'error':'No encontrado'})
  def post_bar(self):
   p=urllib.parse.urlparse(self.path).path

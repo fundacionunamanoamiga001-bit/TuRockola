@@ -101,7 +101,7 @@ Diarias, 7 por base, en `backups/` de cada bar y `backups-plataforma/`. Están e
 ## Límites conocidos
 - SQLite y una sola réplica: suficiente para empezar, pero no se puede escalar a varias instancias. Antes de acercarse a cientos de bares hay que medir y planear PostgreSQL y un servidor de aplicación.
 - El volumen actual es de 500 MB y cada bar guarda 7 copias: vigila el espacio.
-- La cuota diaria de búsquedas de YouTube se reparte entre todos los bares.
+- YouTube permite 100 búsquedas al día para todos los bares juntos (`search.list`, cuota propia; se reinicia a las 3:00 a. m. de Colombia, 2:00 en el horario de verano de California). Las consultas de videos usan otra cuota, de 10.000. `catalog.api` reintenta las fallas pasajeras, guarda las búsquedas en `busquedas.db` (7 días las de personas, 20 horas las automáticas, compartidas entre bares) y, agotada la cuota, solo vuelve a probar cada 15 minutos. Mientras tanto se ofrecen canciones ya conocidas. Para crecer hay que pedirle a Google una ampliación de «Search Queries per day».
 - Hay un solo usuario superadministrador y no tiene segundo factor.
 
 ## Fila musical

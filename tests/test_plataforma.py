@@ -14,9 +14,14 @@ class Fake(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
   if DOWN[0]: return self.out(503,{})
   u=urllib.parse.urlparse(self.path)
+  if u.path.startswith('/yt/') and YT.get('fail'):
+   bad=YT['fail'].pop(0)
+   if bad=='corte': return self.connection.close()
+   return self.out(*bad)
+  if u.path=='/yt/search' and YT.get('quota'): YT['calls'].append('search'); return self.out(*YT['quota'])
   if u.path=='/yt/videos' and YT['on']:   # con fichas a la medida: lo que no está, no existe
    YT['calls'].append('videos'); return self.out(200,{'items':[YT['v'][v] for v in urllib.parse.parse_qs(u.query)['id'][0].split(',') if v in YT['v']]})
-  if u.path=='/yt/search' and YT['on']: YT['calls'].append('search'); return self.out(200,{'items':[{'id':{'videoId':v}} for v in YT['s']]})
+  if u.path=='/yt/search' and YT['on']: YT['calls'].append('search'); return self.out(200,{'items':[{'id':{'videoId':v},'snippet':YT['v'].get(v,{}).get('snippet',{})} for v in YT['s']]})
   if u.path=='/yt/videos':   # YouTube simulado: cualquier video existe y dura 200 segundos
    return self.out(200,{'items':[{'id':v,'snippet':{'title':'Tema '+v,'channelTitle':'Artista '+v[:3],'thumbnails':{}},'status':{'embeddable':True,'privacyStatus':'public','uploadStatus':'processed'},'contentDetails':{'duration':'PT3M20S'}} for v in urllib.parse.parse_qs(u.query)['id'][0].split(',')]})
   if u.path=='/yt/search': return self.out(200,{'items':[]})
@@ -1398,6 +1403,28 @@ class T(unittest.TestCase):
   for q in ('UPDATE pos_transfers SET actor=1','DELETE FROM pos_transfers'):
    with self.assertRaises(sqlite3.IntegrityError): db.execute(q)
   db.rollback(); s=accs('8')[0]; self.assertTrue(ok(m(P+'pay',{'sale':s['id'],'method':'Efectivo','amount':81000}))['closed']); db.close()
+ def test_22x_youtube_sin_cuota_y_con_fallas(self):
+  ok=self.ok; daily=(429,{'error':{'code':429,'message':"Quota exceeded for quota metric 'Search Queries' and limit 'Search Queries per day' of service 'youtube.googleapis.com' for consumer 'project_number:1'.",'errors':[{'reason':'rateLimitExceeded'}]}}); busy=(503,{'error':{'errors':[{'reason':'backendError'}]}})
+  V=lambda n:'yt22x%06d'%n; card=lambda i,t,a:{'id':i,'snippet':{'title':t,'channelTitle':a,'thumbnails':{'medium':{'url':'http://x/%s.jpg'%i}}},'status':{'embeddable':True,'privacyStatus':'public'},'contentDetails':{'duration':'PT3M20S'}}
+  YT.update(on=True,v={V(n):card(V(n),t,a) for n,t,a in ((1,'La Plata - Diomedes Díaz','Diomedes'),(2,'Ausencia - Rafael Orozco','Binomio'))},s=[V(1)],calls=[],fail=[]); stop(); start({'YOUTUBE_API_KEY':'clave-simulada'})
+  X='/api/super/'; bars=[]
+  for i in (1,2):
+   r=ok(SU(X+'onboard',{'name':'Bar Tube %d'%i,'plan':T.P['premium']['id'],'owner_name':'Dueña Y','owner_email':'tube%d@c.co'%i})); o=Person(); ok(o('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-tube-22x','invite':True})); ok(o('/api/owner/login',{'login':r['username'],'password':'clave-tube-22x'})); ok(o('/bar/%s/api/settings'%r['slug'],{'autodj':False,'cost':1})); bars.append((o,'/bar/%s'%r['slug']))
+  (a,A),(b,B)=bars; look=lambda who,base,q:who(base+'/api/search?q='+urllib.parse.quote(q)); n=lambda:YT['calls'].count('search')
+  try:
+   # Una búsqueda igual (tildes, mayúsculas, otro bar) no gasta cuota otra vez.
+   YT['calls'].clear(); one=ok(look(a,A,'Diomedes  Díaz')); self.assertEqual([x['video'] for x in one['items']],[V(1)]); self.assertNotIn('aviso',one); self.assertEqual((ok(look(b,B,'diomedes diaz')),n()),(one,1))
+   # Falla pasajera: se reintenta sola, también si se corta la conexión.
+   YT['fail']=[busy,'corte']; self.assertEqual([x['video'] for x in ok(look(a,A,'vallenato nuevo'))['items']],[V(1)]); self.assertEqual((YT['fail'],n()),([],2))
+   YT['fail']=[busy]*3; e=look(a,A,'zzz nada'); self.assertEqual(e[0],502); self.assertIn('ocupado',e[1]['error']); YT['fail']=[]
+   # La clave mal puesta no se reintenta.
+   YT['fail']=[(400,{'error':{'errors':[{'reason':'keyInvalid'}]}}),busy]; e=look(a,A,'otra nada'); self.assertIn('rechazó la clave',e[1]['error']); self.assertEqual(YT['fail'],[busy]); YT['fail']=[]
+   # Cuota agotada: mensaje claro con la hora, no se insiste, y lo ya buscado o conocido sigue saliendo.
+   ok(a(A+'/api/admin/play',{'video':V(2),'mode':'next'})); YT['quota']=daily; c0=n(); e=look(a,A,'cancion inexistente'); self.assertEqual(e[0],502); self.assertRegex(e[1]['error'],r'cuota diaria.*Vuelve a las [23]:00 a\. m\.'); self.assertEqual(n(),c0+1)
+   r=ok(look(a,A,'rafael orozco')); self.assertEqual([x['video'] for x in r['items']],[V(2)]); self.assertIn('ya conocemos',r['aviso']); self.assertEqual(look(b,B,'rafael orozco')[0],502); self.assertEqual(ok(look(b,B,'DIOMEDES DÍAZ')),one); self.assertEqual(n(),c0+1)
+   # Pedir y reproducir usa otra cuota y sigue funcionando; el resto del sistema también.
+   ok(a(A+'/api/admin/play',{'video':V(1),'mode':'next'})); ok(a(A+'/api/pos/accounts')); st=ok(a(A+'/api/tv/state')); self.assertEqual(st['current']['video'],V(2)); self.assertNotIn('clave-simulada',open(DATA+'/log').read())
+  finally: YT.update(on=False,v={},s=[],fail=[],quota=None); stop(); start()
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

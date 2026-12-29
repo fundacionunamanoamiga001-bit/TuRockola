@@ -68,7 +68,7 @@ def usable(x):
  return 90<=catalog.seconds(d.get('duration'))<=480 and not SKIP.search(sn['title'])
 
 def fetch(query,key,artist):
- found=catalog.api('search',{'part':'snippet','type':'video','videoEmbeddable':'true','videoSyndicated':'true','videoCategoryId':'10','regionCode':'CO','maxResults':50,'q':query,'key':key})
+ found=catalog.api('search',{'part':'snippet','type':'video','videoEmbeddable':'true','videoSyndicated':'true','videoCategoryId':'10','regionCode':'CO','maxResults':50,'q':query,'key':key},catalog.SHARED)
  ids=[x['id']['videoId'] for x in found.get('items',[]) if 'videoId' in x.get('id',{})]
  if not ids: return []
  return [{'video':x['id'],'title':x['snippet']['title'][:250],'artist':artist(x['snippet'].get('channelTitle','')),'thumb':x['snippet']['thumbnails'].get('medium',{}).get('url',''),'seconds':catalog.seconds(x['contentDetails']['duration'])}

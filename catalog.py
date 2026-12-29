@@ -1,5 +1,5 @@
 """Catálogo de canciones populares: solicitudes reales, destacadas del administrador y YouTube."""
-import os, json, re, threading, time, urllib.parse, urllib.request
+import datetime, http.client, os, json, re, sqlite3, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
 API=os.environ.get('YOUTUBE_API_URL','https://www.googleapis.com/youtube/v3')   # solo cambia en las pruebas
 
 TTL=86400          # cada categoría se consulta a YouTube máximo una vez al día (cuota)
@@ -24,15 +24,97 @@ def seconds(iso):
  d,h,mi,s=(int(v or 0) for v in m.groups())
  return d*86400+h*3600+mi*60+s
 
-def api(path,params):
- with urllib.request.urlopen(API+'/'+path+'?'+urllib.parse.urlencode(params),timeout=12) as r: return json.load(r)
+# ---- conexión con YouTube ----
+# Google permite 100 búsquedas al día para toda la plataforma (las consultas de videos van en otra cuota, de 10.000). Por eso cada
+# búsqueda se guarda y se comparte entre los bares, y cuando el día se agota no se insiste: se responde con lo que ya se conoce.
+SHARED=72000       # una búsqueda automática (categorías, géneros) sirve a los demás bares durante 20 horas
+ASKED=604800       # lo que busca una persona sirve 7 días
+KEEP=2592000       # nada se conserva más de 30 días
+PROBE=900          # agotada la cuota se vuelve a probar cada 15 minutos, por si Google la amplía
+WAITS=(.5,1.5)     # pausas entre reintentos de una falla pasajera
+closed=[0,None]    # hasta cuándo no buscar, y por qué
+class Fault(Exception):
+ """Falla de YouTube con su motivo. Nunca lleva la clave ni la dirección consultada."""
+ def __init__(self,kind,code='',reason='',limit=''): super().__init__(kind); self.kind=kind; self.code=code; self.reason=reason; self.limit=limit
+def fault(e):
+ """'cuota' (se acabó por hoy), 'clave' (configuración), 'ocupado' o 'red' (pasajeras: se reintentan) u 'otro'."""
+ if not isinstance(e,urllib.error.HTTPError): return Fault('red',reason=type(getattr(e,'reason',e)).__name__)
+ reason=text=''
+ try: d=json.load(e)['error']; text=str(d.get('message','')); reason=d['errors'][0]['reason']
+ except Exception: pass
+ limit=(re.search(r"limit '([^']{1,60})'",text) or ['',''])[1]
+ if reason in ('quotaExceeded','dailyLimitExceeded') or 'per day' in limit.lower(): kind='cuota'
+ elif reason in ('keyInvalid','keyExpired','badRequest','forbidden','accessNotConfigured','ipRefererBlocked'): kind='clave'
+ elif e.code==429 or e.code>=500 or reason in ('rateLimitExceeded','userRateLimitExceeded'): kind='ocupado'
+ else: kind='otro'
+ return Fault(kind,e.code,reason,limit)
+def reset():
+ """Próximo reinicio de la cuota: medianoche en California (3:00 a. m. en Colombia, o 2:00 en su horario de verano)."""
+ try:
+  from zoneinfo import ZoneInfo; now=datetime.datetime.now(ZoneInfo('America/Los_Angeles')); return int((now+datetime.timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0).timestamp())
+ except Exception: return (int(time.time()-28800)//86400+1)*86400+28800
+def reset_text(): return '%d:00 a. m.'%time.gmtime(reset()-18000).tm_hour
+def plain(v): return ' '.join(re.findall(r'\w+',''.join(x for x in unicodedata.normalize('NFD',str(v).lower()) if not unicodedata.combining(x))))
+def shelf():
+ # Archivo aparte y prescindible: si se borra, solo se pierde lo guardado de YouTube. No entra en las copias de seguridad.
+ import multibar
+ c=sqlite3.connect(os.path.join(multibar.folder(),'busquedas.db'),timeout=5); c.execute('CREATE TABLE IF NOT EXISTS busquedas(key TEXT PRIMARY KEY,data TEXT NOT NULL,created INTEGER NOT NULL)'); return c
+def saved(key,age):
+ try:
+  c=shelf()
+  try: r=c.execute('SELECT data FROM busquedas WHERE key=? AND created>?',(key,int(time.time())-age)).fetchone()
+  finally: c.close()
+  return json.loads(r[0]) if r else None
+ except Exception: return None   # lo guardado es una ayuda: si falla, se consulta a YouTube
+def save(key,data):
+ try:
+  c=shelf()
+  try:
+   with c: c.execute('DELETE FROM busquedas WHERE created<?',(int(time.time())-KEEP,)); c.execute('INSERT OR REPLACE INTO busquedas VALUES(?,?,?)',(key,json.dumps(data,ensure_ascii=False),int(time.time())))
+  finally: c.close()
+ except Exception as e: print('Búsquedas guardadas:',type(e).__name__,flush=True)
+def api(path,params,keep=0):
+ """Consulta a YouTube. Reintenta las fallas pasajeras. Con keep, una búsqueda igual y reciente no se repite."""
+ key=json.dumps([path,sorted((k,plain(v) if k=='q' else str(v)) for k,v in params.items() if k!='key')],ensure_ascii=False) if keep else ''
+ old=saved(key,keep) if keep else None
+ if old: return old
+ if path=='search' and closed[0]>time.time():
+  old=saved(key,KEEP) if keep else None
+  if old: return old
+  raise Fault(*closed[1])
+ began=time.time()
+ for wait in (*WAITS,None):
+  try:
+   with urllib.request.urlopen(API+'/'+path+'?'+urllib.parse.urlencode(params),timeout=8) as r: data=json.load(r)
+   break
+  except (OSError,ValueError,http.client.HTTPException) as e: bad=fault(e)
+  if bad.kind=='cuota' and path=='search': closed[:]=[min(reset(),time.time()+PROBE),(bad.kind,bad.code,bad.reason,bad.limit)]
+  if bad.kind not in ('red','ocupado') or wait is None or time.time()-began>9:
+   old=saved(key,KEEP) if keep else None   # mejor lo de hace unos días que nada
+   if old: return old
+   raise bad
+  time.sleep(wait)
+ if keep and data.get('items'): save(key,{'items':[{'id':x.get('id',{}),'snippet':{'title':x.get('snippet',{}).get('title',''),'thumbnails':{'medium':x.get('snippet',{}).get('thumbnails',{}).get('medium',{})}}} for x in data['items']]})
+ return data
+def known(c,q,limit=15):
+ """Canciones que este bar ya conoce y coinciden con lo buscado, para cuando YouTube no responde. Se verifican como siempre al pedirlas."""
+ want=set(plain(q).split()); found={}
+ if not want: return []
+ skip={r[0] for r in c.execute('SELECT video FROM blocked UNION SELECT video FROM no_disponible')}
+ pool=rows(c,"SELECT video,title,artist,thumb FROM requests WHERE status!='rejected' ORDER BY id DESC LIMIT 5000")+rows(c,'SELECT video,title,artist,thumb FROM featured WHERE hidden=0')+rows(c,'SELECT video,title,artist,thumb FROM auto_library WHERE hidden=0 AND strikes<2')
+ for r in rows(c,'SELECT cache FROM categories'): pool+=json.loads(r['cache'])
+ for x in pool:
+  if x['video'] in skip or x['video'] in found or not x['title']: continue
+  hit=len(want&set(plain(x['title']+' '+(x.get('artist') or '')).split()))/len(want)
+  if hit>=.6: found[x['video']]=(hit,{'video':x['video'],'title':x['title'],'thumb':x['thumb']})
+ return [x for _,x in sorted(found.values(),key=lambda p:-p[0])[:limit]]
 
 def youtube(kind,query,key,artist):
  """Solo devuelve videos que se pueden insertar, con duración de canción (no mezclas ni cortos)."""
  base={'part':'snippet,status,contentDetails','key':key}
  if kind=='chart': params=dict(base,chart='mostPopular',videoCategoryId='10',regionCode='CO',maxResults=30)
  else:
-  found=api('search',{'part':'snippet','type':'video','videoEmbeddable':'true','videoSyndicated':'true','videoCategoryId':'10','regionCode':'CO','maxResults':30,'q':query,'key':key})
+  found=api('search',{'part':'snippet','type':'video','videoEmbeddable':'true','videoSyndicated':'true','videoCategoryId':'10','regionCode':'CO','maxResults':30,'q':query,'key':key},SHARED)
   ids=[x['id']['videoId'] for x in found.get('items',[]) if 'videoId' in x.get('id',{})]
   if not ids: return []
   params=dict(base,id=','.join(ids))
