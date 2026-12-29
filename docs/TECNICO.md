@@ -138,5 +138,8 @@ La pantalla avisa con `POST /api/tv/ended {id,error:true,code}`. Es pública, as
 
 Cada envío a una cuenta (`pos.add_items`) agrega una fila en `pos_rounds` de la base del bar, dentro de la misma transacción: bar, mesa, cuenta, quién, productos, cantidades y hora (segundos UTC; se muestra en America/Bogota). La venta directa de mostrador no se registra. Unos disparadores de la base impiden cambiar o borrar filas; solo `account` cambia al unir cuentas. `accounts` devuelve `last` y `clock`; el contador usa el reloj del servidor. Historial: `GET rounds?place=MESA&before=ID`, de 40 en 40. Las cuentas anteriores a esta función muestran la hora de su último producto.
 
+## Traslado de productos (`traslados.py`)
+`POST transfer {sale,from,to,items:[{item,qty}]}` cambia `pos_items.sale` del renglón; si pasa solo una parte, lo divide copiando todas sus columnas. No llama a `stock` ni a `add_items`. Descuento y abonos son de la cuenta: solo viajan si no queda ningún producto. Antes de terminar compara lo que suman las dos cuentas; si no es idéntico, deshace todo. Cada traslado queda en `pos_transfers`, que no se puede cambiar ni borrar. Historial: `GET transfers?place=MESA&before=ID`.
+
 ## Categorías de productos (`categorias.py`)
 `POST /api/pos/product` exige `category` al crear; al editar sin ella conserva la actual. `category_assign {items:[{product,to}]}` cambia solo la categoría, todo o nada. `category_toggle` activa o desactiva. `offer()` agrega una única vez a cada bar las categorías que le falten (`pos_categories_offer`), sin tocar productos ni reponer las eliminadas. `HINTS` propone la categoría según el nombre; nunca se aplica sin que alguien confirme.

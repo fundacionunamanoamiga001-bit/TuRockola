@@ -1360,6 +1360,44 @@ class T(unittest.TestCase):
   # Desde el panel del administrador es la misma alarma; un equipo con la versión anterior sigue recibiendo pedidos.
   cat=client('15',3); ask(cat,beer); i=ok(a(B+'/api/admin/alerts'))['items'][0]['id']; ok(a(B+'/api/admin/alert',{'id':i,'do':'place','to':'16'})); ok(a(B+'/api/admin/alert',{'id':i,'do':'accept'})); self.assertEqual((live('15'),live('16')[0][3]),([],5000))
   self.assertEqual(Q('SELECT stock FROM pos_products ORDER BY id'),[(100-2-1-1-1-1-1-1,),(99,)]); self.assertEqual(len(Q("SELECT 1 FROM pos_log WHERE action='Cambió la mesa de un pedido'")),4); db.close()
+ def test_22w_trasladar_productos(self):
+  ok=self.ok; stop(); start(); X='/api/super/'; r=ok(SU(X+'onboard',{'name':'Bar Productos','plan':T.P['premium']['id'],'owner_name':'Dueña P','owner_email':'productos@c.co'})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-mover-22w','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-mover-22w'}))
+  B='/bar/%s'%r['slug']; P=B+'/api/pos/'; beer,rum,coke=[ok(a(P+'product',{'name':n,'price':v,'cost':1000,'stock':100}))['id'] for n,v in (('Cerveza W',5000),('Ron W',60000),('Gaseosa W',3000))]; db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%r['bar'],timeout=15); db.row_factory=sqlite3.Row
+  def staff(n,perms):
+   m=Person(); ok(a(P+'user',{'name':'Mesera %d'%n,'email':'mw%d@w.co'%n,'role':'mesero','perms':perms,'password':'segura-22w-x','force':False})); ok(m('/api/entrar',{'email':'mw%d@w.co'%n,'password':'segura-22w-x'})); return m
+  m,solo=staff(1,['ventas','mesas','cobrar']),staff(2,['ventas']); ok(a(P+'cash_open',{'base':0}))
+  Q=lambda q,*v:[tuple(x) for x in db.execute(q,v)]; accs=lambda k:[x for x in ok(a(P+'accounts'))['accounts'] if x['mesa']==k and (x['items'] or x['paid'])]; spot=lambda k:next(x for x in ok(a(P+'accounts'))['places'] if x['key']==k)
+  every=lambda:'\n'.join(l for l in db.iterdump() if 'pos_keys' not in l); line=lambda i:{k:v for k,v in i.items() if k!='id'}
+  still=lambda:(Q('SELECT id,stock FROM pos_products ORDER BY id'),Q('SELECT * FROM pos_stock'),Q('SELECT * FROM pos_cash'),Q("SELECT COUNT(*) FROM pos_sales WHERE status='paid'"),Q('SELECT SUM(amount) FROM pos_payments'),Q('SELECT SUM(qty),SUM(qty*price) FROM pos_items'),Q('SELECT id,mesa,items,status FROM orders'))
+  # Un pedido de cliente aceptado y dos envíos, con hora de hace rato.
+  c=Person(); ok(c(B+'/api/access',{'phone':'3006660001','name':'Cliente W','mesa':'5'})); ok(c(B+'/api/menu/order',{'items':[{'product':coke,'qty':2}]})); ok(a(P+'order',{'id':Q('SELECT id FROM orders')[0][0],'state':'preparing'}))
+  ok(m(P+'add',{'mesa':'5','items':[{'product':beer,'qty':3},{'product':rum,'qty':1}]})); db.execute('UPDATE pos_items SET created=created-5000'); db.commit(); five=accs('5')[0]; by={i['name']:i for i in five['items']}; self.assertEqual(five['balance'],81000); base=still()
+  go=lambda who,items,frm='5',to='8',sale=None,**k: who(P+'transfer',{'sale':sale or five['id'],'from':frm,'to':to,'items':[{'item':i,'qty':q} for i,q in items],**k})
+  # Lo que no se puede deja todo igual.
+  photo=every(); B1,R1,C1=(by[n]['id'] for n in ('Cerveza W','Ron W','Gaseosa W'))
+  for want,res in ((403,go(solo,[(R1,1)])),(400,go(m,[])),(400,go(m,[(R1,1)],to='5')),(404,go(m,[(R1,1)],to='99')),(409,go(m,[(R1,2)])),(400,go(m,[(B1,0)])),(400,go(m,[(B1,1),(B1,1)])),(409,go(m,[(999999,1)])),(409,go(m,[(R1,1)],frm='7')),(400,go(m,[(R1,'1')]))): self.assertEqual(res[0],want,res)
+  self.assertEqual(every(),photo)
+  # Un producto a una mesa libre: el mismo renglón, con su hora. Repetir la misma operación no lo duplica.
+  for _ in range(2): self.assertEqual(ok(go(m,[(R1,1)],key='una'))['place'],'Mesa 8')
+  eight=accs('8')[0]; self.assertEqual((eight['items'],eight['balance'],eight['opened'],accs('5')[0]['balance']),([by['Ron W']],60000,by['Ron W']['created'],21000)); self.assertEqual(still(),base)
+  # Parte de un renglón y un pedido de cliente, juntos, a la mesa que ya tenía cuenta.
+  ok(go(m,[(B1,2),(C1,2)])); eight=accs('8'); self.assertEqual(len(eight),1); self.assertEqual([line(i) for i in eight[0]['items']],[line(x) for x in sorted([by['Ron W'],by['Gaseosa W'],{**by['Cerveza W'],'qty':2}],key=lambda x:(x['name']=='Cerveza W',x['id']))]); self.assertEqual((eight[0]['balance'],accs('5')[0]['balance']),(76000,5000)); self.assertEqual(still(),base)
+  # Queda vacía: la mesa pasa a libre, sin mover al cliente registrado ahí.
+  self.assertTrue(ok(go(m,[(B1,1)]))['empty']); self.assertEqual((accs('5'),spot('5')['state'],spot('5')['clients'],spot('8')['state'],accs('8')[0]['balance']),([],'libre',1,'ocupada',81000)); self.assertEqual(still(),base)
+  # Descuento y abono: no dejan la cuenta por debajo; si pasa todo, pasan también.
+  ok(m(P+'add',{'mesa':'10','items':[{'product':beer,'qty':4},{'product':rum,'qty':1}]})); s=accs('10')[0]; b,r_=[(i['id'],i['qty']) for i in s['items']]; ok(a(P+'discount',{'sale':s['id'],'value':1000})); ok(m(P+'pay',{'sale':s['id'],'method':'Efectivo','amount':20000})); base=still(); photo=every()
+  e=go(m,[r_],'10','barra 2',s['id']); self.assertEqual(e[0],409); self.assertIn('$21.000',e[1]['error']); self.assertEqual(every(),photo)
+  ok(go(m,[b,r_],'10','barra 2',s['id'])); z=accs('barra 2')[0]; self.assertEqual((accs('10'),spot('10')['state'],z['discount'],z['paid'],z['balance']),([],'libre',1000,20000,59000)); self.assertEqual(still(),base)
+  # Lo que queda ya estaba pagado: esa cuenta se cierra, como hoy.
+  ok(m(P+'add',{'mesa':'11','items':[{'product':beer,'qty':2},{'product':coke,'qty':1}]})); s=accs('11')[0]; ok(m(P+'pay',{'sale':s['id'],'method':'Efectivo','amount':10000})); x=ok(go(m,[(s['items'][1]['id'],1)],'11','12',s['id'])); self.assertEqual((x['closed'],spot('11')['state'],accs('12')[0]['balance']),(True,'libre',3000))
+  # Seis equipos a la vez con el mismo producto: pasa una sola vez.
+  ok(m(P+'add',{'mesa':'14','items':[{'product':beer,'qty':1},{'product':rum,'qty':1}]})); s=accs('14')[0]; out=[]; base=still(); th=[threading.Thread(target=lambda n=n:out.append(go(m,[(s['items'][1]['id'],1)],'14',str(n),s['id'])[0])) for n in range(15,21)]; [t.start() for t in th]; [t.join() for t in th]
+  self.assertEqual((sorted(out),sum(len(accs(str(n))) for n in range(15,21)),accs('14')[0]['balance']),([200]+[409]*5,1,5000)); self.assertEqual(still(),base)
+  # Historial: origen, destino, productos, fecha y quién. Nadie lo cambia. La cuenta trasladada se cobra una sola vez.
+  h=ok(m(P+'transfers?place=5'))['items']; self.assertEqual([(x['from'],x['to'],x['actor'],[(i['name'],i['qty']) for i in x['items']],x['total']) for x in h],[('Mesa 5','Mesa 8','Mesera 1',[('Cerveza W',1)],5000),('Mesa 5','Mesa 8','Mesera 1',[('Cerveza W',2),('Gaseosa W',2)],16000),('Mesa 5','Mesa 8','Mesera 1',[('Ron W',1)],60000)]); self.assertAlmostEqual(h[0]['created'],time.time(),delta=60); self.assertEqual(ok(m(P+'transfers?place=8'))['items'],h)
+  for q in ('UPDATE pos_transfers SET actor=1','DELETE FROM pos_transfers'):
+   with self.assertRaises(sqlite3.IntegrityError): db.execute(q)
+  db.rollback(); s=accs('8')[0]; self.assertTrue(ok(m(P+'pay',{'sale':s['id'],'method':'Efectivo','amount':81000}))['closed']); db.close()
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

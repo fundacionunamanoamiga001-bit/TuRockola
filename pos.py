@@ -1,7 +1,7 @@
 """TuRockola POS. Dinero en pesos enteros. Todo permiso, precio, existencia y saldo se valida aquí.
 Los créditos musicales son aparte: nunca mueven la caja."""
 import base64, datetime, hashlib, hmac, json, os, re, secrets, sqlite3, time
-import categorias, multibar, music, perfiles, productos, servicio, rondas
+import categorias, multibar, music, perfiles, productos, servicio, rondas, traslados
 
 PERMS={'ventas':'Registrar consumos y ventas','cobrar':'Cobrar','pedidos':'Gestionar pedidos','mesas':'Mesas y cuentas',
  'productos':'Productos y precios','inventario':'Inventario','caja':'Abrir y cerrar caja','retiros':'Retiros de caja',
@@ -65,7 +65,7 @@ def setup(c):
  for key,value in (('pos_name','NEBULA CLUB BAR'),('pos_nit',''),('pos_methods',json.dumps([CASH,'Transferencia','Tarjeta','Otro'])),('pos_salt',secrets.token_hex(16))):
   c.execute('INSERT OR IGNORE INTO settings VALUES(?,?)',(key,value))
  servicio.setup(c)
- categorias.setup(c); rondas.setup(c)
+ categorias.setup(c); rondas.setup(c); traslados.setup(c)
 
 def backup(db_path):
  """Copia diaria de la base en la carpeta backups; conserva las últimas."""
@@ -577,6 +577,8 @@ def read(c,user,what,q):
  if what=='rounds':
   need(user,'mesas','ventas','cobrar'); key=str(q.get('place') or '')[:60]; old=str(q.get('before') or '')
   return {'clock':time.time(),**rondas.history(c,key,int(old) if old.isdigit() and len(old)<12 else 0)}
+ if what=='transfers':
+  need(user,'mesas','ventas','cobrar'); old=str(q.get('before') or ''); return traslados.history(c,str(q.get('place') or '')[:60],int(old) if old.isdigit() and len(old)<12 else 0)
  if what=='sales':
   need(user,'cobrar','reportes','anular','ventas'); mine=only_mine(user)
   if q.get('period'): return {**sales_of(c,q['period'],mine,finance,where=q.get('place','')),'own':mine is not None}
@@ -775,6 +777,7 @@ def write(c,user,action,d,admin_password):
   if content(c,sid)!=before: raise Stop('El traslado no cuadró y no se hizo. La cuenta sigue en %s.'%name_of(s),409)
   log(c,user,'Trasladó cuenta','%s → %s · cuenta %d%s · %d productos · total %s · pagado %s · debe %s'%(name_of(s),label(to),s['id'],' unida a la %d'%sid if full else '',many,pesos(mine['total']),pesos(mine['paid']),pesos(mine['balance'])))
   return {'ok':True,'sale':sid,'mesa':to,'place':label(to)}
+ if action=='transfer': return traslados.move(c,user,d)
  if action=='merge':
   need(user,'mesas','cobrar'); source=account(c,d.get('sale')); into=account(c,d.get('into')); not_debt(source); not_debt(into); merge(c,user,source,into); return {'ok':True,'sale':into['id']}
  if action=='add':
