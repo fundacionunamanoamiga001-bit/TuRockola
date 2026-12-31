@@ -119,6 +119,11 @@ Vienen apagados. Actívalos en **POS → PEDIDOS → RECIBIR DOMICILIOS** o en *
 ## Link para pedir
 En **POS → PEDIDOS** está el link de tu bar: cópialo, envíalo por WhatsApp o muestra su código QR. El cliente pone celular y nombre, y llega directo a la carta. Para que pida desde su casa, activa los domicilios.
 
+## Solicitar un domiciliario
+En tu portal toca **SOLICITAR DOMICILIARIO**, escribe una observación si hace falta y envíala. Les llega a los mensajeros activos de todos los bares de NEBULA, que ven el nombre, la dirección, la ciudad, la hora y tu observación. Ahí mismo ves quién aceptó y el estado: Pendiente, Aceptado, En camino, Finalizado o Cancelado.
+
+Para registrar un mensajero: **Empleados y permisos → Nuevo empleado → Rol: Mensajero**. Entra por **Empleados** con su correo y solo ve las solicitudes de domiciliario. Debe tener la página abierta para que le suenen.
+
 ## Alertas de pedidos
 Con el POS o el panel abierto, cada pedido nuevo suena y se queda en pantalla hasta que alguien toca **Aceptar**, **Atendido** o **Ya lo vi**. Antes de aceptar, la alerta pregunta si el cliente sigue en esa mesa: **CONFIRMAR MESA**, o **CAMBIAR MESA** para elegir dónde está y, si tiene cuenta abierta, pasarla completa. Toca la pantalla una vez al entrar para permitir el sonido. No suena con el celular bloqueado ni con la página cerrada, pero el pedido no se pierde: aparece al volver. El equipo que pone la música muestra la alerta sin sonido; el botón del parlante lo cambia.
 

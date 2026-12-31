@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia, mensajeros
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -326,7 +326,7 @@ def init_bar(bar_id):
    counts=c.execute('SELECT (SELECT COUNT(*) FROM customers),(SELECT COUNT(*) FROM credits),(SELECT COALESCE(SUM(delta),0) FROM credits),(SELECT COUNT(*) FROM requests)').fetchone()
    print('Bar',bar_id,'| base:',multibar.path(),'| clientes: %d | movimientos: %d | créditos: %d | solicitudes: %d'%tuple(counts),flush=True)
 for _bar in multibar.all_bars(): init_bar(_bar['id'])
-cuentas.setup(); productos.start(); rescate.setup_platform(); edicion.setup(); autorregistro.setup(); autorregistro.start()
+mensajeros.setup(); cuentas.setup(); productos.start(); rescate.setup_platform(); edicion.setup(); autorregistro.setup(); autorregistro.start()
 def daily_backup():
  while True:
   try:
@@ -643,6 +643,7 @@ class Handler(BaseHTTPRequestHandler):
    if not p.startswith('/api/'): return self.send(200,page_owners(),'text/html; charset=utf-8')
    owner=owners.find(token)
    if action in ('perfil','perfil_bar'): return self.owner_profile(owner,action,None) if owner and not owner['must_change'] else self.send(401,{'error':'Ingresa con tu cuenta.'})
+   if action=='domiciliario': return self.send(200,mensajeros.of_bar(owner['bar_id'])) if owner and not owner['must_change'] else self.send(401,{'error':'Ingresa con tu cuenta.'})
    if action!='state': return self.send(404,{'error':'No encontrado'})
    if not owner: return self.send(401,{'error':'Ingresa con tu cuenta.','mail':owners.mail_ready()})
    return self.send(200,owners.state(owner,owner_summary))

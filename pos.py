@@ -1,13 +1,13 @@
 """TuRockola POS. Dinero en pesos enteros. Todo permiso, precio, existencia y saldo se valida aquí.
 Los créditos musicales son aparte: nunca mueven la caja."""
 import base64, datetime, hashlib, hmac, json, os, re, secrets, sqlite3, time
-import categorias, multibar, music, perfiles, productos, servicio, rondas, traslados
+import categorias, mensajeros, multibar, music, perfiles, productos, servicio, rondas, traslados
 
 PERMS={'ventas':'Registrar consumos y ventas','cobrar':'Cobrar','pedidos':'Gestionar pedidos','mesas':'Mesas y cuentas',
  'productos':'Productos y precios','inventario':'Inventario','caja':'Abrir y cerrar caja','retiros':'Retiros de caja',
  'compras':'Compras y gastos','reportes':'Ver reportes','finanzas':'Ver costos y utilidad','descuento':'Aplicar descuentos',
  'anular':'Anular y devolver','negativo':'Vender sin existencias','fiados':'Fiar a clientes'}
-ROLES={'administrador':list(PERMS),'cajero':['ventas','cobrar','pedidos','mesas','caja'],'mesero':['ventas','pedidos','mesas'],'atencion':['pedidos']}
+ROLES={'administrador':list(PERMS),'cajero':['ventas','cobrar','pedidos','mesas','caja'],'mesero':['ventas','pedidos','mesas'],'atencion':['pedidos'],mensajeros.ROLE:[]}   # el mensajero solo ve las solicitudes de domiciliario
 ADMIN={'id':0,'name':'Administrador','role':'administrador','perms':list(PERMS),'admin':True}
 CASH='Efectivo'
 BACKUPS=7
@@ -543,8 +543,12 @@ def get(h,c,path,args):
  try: return 200,read(c,user,path.rsplit('/',1)[1],{k:v[0] for k,v in args.items()})
  except Stop as e: return e.status,{'error':str(e)}
 
+def courier(f,*args):
+ try: return f(*args)
+ except multibar.Stop as e: raise Stop(str(e),e.status)
 def read(c,user,what,q):
  if what in servicio.READS: return servicio.read(c,user,what,q)
+ if what=='domiciliario': return courier(mensajeros.board,user)
  finance='finanzas' in user['perms']
  if what=='me': return {'user':user,'perm_names':PERMS,'roles':ROLES,'methods':methods(c),'name':setting(c,'pos_name'),'nit':setting(c,'pos_nit'),'cash_open':bool(open_cash(c)),'low':val(c,'SELECT COUNT(*) FROM pos_products WHERE '+LOW) if any(p in user['perms'] for p in ('inventario','productos')) else 0}
  if what=='categories': return {'items':categorias.listing(c),'kinds':list(categorias.KINDS),'hints':[[n,w,dict(categorias.OFFER)[n]] for n,w in categorias.HINTS]}
@@ -656,6 +660,8 @@ def post(h,c,path,d,admin_password):
 def write(c,user,action,d,admin_password):
  now=int(time.time()); force=d.get('force') is True; ok={'ok':True}
  if action in servicio.WRITES: return servicio.write(c,user,action,d)
+ if action=='domiciliario':
+  me=one(c,'SELECT name,full_name FROM pos_users WHERE id=?',user['id']); return courier(mensajeros.act,user,me and (me['full_name'] or me['name']) or user['name'],d)
  if action in ('category','category_move','category_remove','category_toggle','category_assign'): return categorias.write(c,user,action,d)
  if action=='product':
   need(user,'productos')

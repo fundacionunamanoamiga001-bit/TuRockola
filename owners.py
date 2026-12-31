@@ -1,7 +1,7 @@
 """Portal para propietarios: cuentas, sesiones, permisos y recuperación de contraseña.
 Vive en plataforma.db. El bar de cada propietario sale SIEMPRE de su cuenta; nunca de lo que envía el navegador."""
 import hashlib, hmac, html, json, os, re, secrets, sqlite3, threading, time, urllib.request
-import billing, multibar, qr
+import billing, mensajeros, multibar, qr
 from multibar import Stop
 
 # Permisos que el superadministrador puede dar o quitar, con el módulo del bar del que dependen.
@@ -233,6 +233,9 @@ def post(action,d,token,ip):
   except sqlite3.IntegrityError: raise Stop('No se puede usar ese correo.',409)
   log(owner,'Cambió su correo'); cuentas.note_change('propietario',owner['bar_id'],mail,['email'],ip); return {'ok':True},None,None
  if owner['must_change']: raise Stop('Primero crea tu contraseña.',403)
+ if action in ('domiciliario','domiciliario_cancelar'):
+  if hit('courier:%d'%owner['bar_id'],40,3600): raise Stop('Demasiadas solicitudes. Espera unos minutos.',429)
+  out=(mensajeros.ask if action=='domiciliario' else mensajeros.withdraw)(owner,d); log(owner,'Solicitó un domiciliario' if action=='domiciliario' else 'Canceló una solicitud de domiciliario'); return out,None,None
  if action=='pay':
   if hit('pay:%d'%owner['bar_id'],12,3600): raise Stop('Demasiados intentos de pago. Espera una hora.',429)
   out=billing.checkout(owner['bar_id'],d.get('plan'),d.get('cycle'),owner['email'],base_url()+'/propietarios'); log(owner,'Inició un pago',out['reference']); return out,None,None

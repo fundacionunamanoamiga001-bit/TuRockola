@@ -253,7 +253,7 @@ let ownerNow=0;
 let users=null,userNow=null,listOf='cuentas';
 function paintParts(){$('userParts').replaceChildren(...[['cuentas','👤 Cuentas'],['bares','🏪 Establecimientos']].map(([k,t])=>{let b=btn(t,()=>{listOf=k;paintParts();paintUsers()},'');b.setAttribute('aria-selected',k===listOf);b.role='tab';return b}));$('byKind').hidden=listOf==='bares'}
 const uid=u=>u.kind+'-'+u.bar_id+'-'+u.ref,uref=u=>({kind:u.kind,bar:u.bar_id,ref:u.ref}),options=(s,list)=>s.replaceChildren(...list.map(([v,t])=>new Option(t,v)));
-const ROLE={administrador:'Administrador del POS',cajero:'Cajero',mesero:'Mesero',atencion:'Personal de atención'},uState=u=>u.locked?['Bloqueada',' off']:u.active?['Activa','']:['Desactivada',' off'];
+const ROLE={administrador:'Administrador del POS',cajero:'Cajero',mesero:'Mesero',atencion:'Personal de atención',mensajero:'Mensajero'},uState=u=>u.locked?['Bloqueada',' off']:u.active?['Activa','']:['Desactivada',' off'];
 async function loadUsers(){users=await api('usuarios');$('entryUrl').textContent=location.host+'/entrar';let U=users.items,k=$('byKind').value,b=$('byBar').value;
  options($('byKind'),[['','Todos los tipos'],...Object.entries({super:'Súper administrador',admin:'Administrador principal',...users.kinds})]);$('byKind').value=k;options($('byBar'),[['','Todos los establecimientos'],...data.bars.map(x=>[x.id,x.name])]);$('byBar').value=b;let city=$('byCity').value;options($('byCity'),[['','Todas las ciudades'],...[...new Map([...U.map(u=>u.city),...data.bars.map(x=>x.city)].filter(Boolean).map(c=>[plain(c),c])).entries()].sort()]);$('byCity').value=city;paintParts();
  put('changeLog',users.changes.map(Ficha.cambio),'Sin modificaciones todavía.');

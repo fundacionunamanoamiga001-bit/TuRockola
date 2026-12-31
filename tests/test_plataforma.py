@@ -1453,6 +1453,35 @@ class T(unittest.TestCase):
   # Lo que pide YouTube está a la vista.
   for page in ('/privacidad','/terminos'): x=ok(Person()(page)); self.assertIn('https://www.youtube.com/t/terms',x); self.assertIn('https://policies.google.com/privacy',x)
   self.assertIn('security.google.com/settings/security/permissions',ok(Person()('/privacidad'))); self.assertIn('/privacidad',ok(Person()('/'))); self.assertIn('vigencia.py',open(ROOT+'/Dockerfile').read())
+ def test_22z_mensajeros(self):
+  ok=self.ok; stop(); start(); X='/api/super/'; import threading
+  def bar(name,mail,**e):
+   r=ok(SU(X+'onboard',{'name':name,'plan':T.P['premium']['id'],'owner_name':'Dueña '+name,'owner_email':mail,**e})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-mensajero-22','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-mensajero-22'})); return a,'/bar/%s/api/pos/'%r['slug'],r['bar']
+  a,pa,ia=bar('Bar Uno Z','z1@c.co'); b,pb,ib=bar('Bar Dos Z','z2@c.co'); ok(a('/api/owner/brand',{'name':'Bar Uno Z','address':'Calle 10 # 5-20','city':'Pasto'}))
+  def staff(o,p,n,role,**e):
+   ok(o(p+'user',{'name':n,'full_name':n+' Completo','email':n.lower()+'@z.co','role':role,'password':'segura-22z-x','force':False,**e})); m=Person(); ok(m('/api/entrar',{'email':n.lower()+'@z.co','password':'segura-22z-x'})); return m
+  D='domiciliario'; O='/api/owner/'+D; mz=staff(a,pa,'Memo','mesero'); k0=ok(a(O,{'key':'clave-000','note':''})); self.assertEqual(k0['couriers'],0); ok(a(O+'_cancelar',{'id':k0['id']}))
+  j=staff(a,pa,'Juan','mensajero'); l=staff(b,pb,'Luis','mensajero'); self.assertEqual(ok(j(pa+'me'))['user']['perms'],[]); self.assertIn('mensajero',ok(a(pa+'me'))['roles']); self.assertEqual({r:ok(a(pa+'me'))['roles'][r] for r in ('cajero','mesero','atencion')},{'cajero':['ventas','cobrar','pedidos','mesas','caja'],'mesero':['ventas','pedidos','mesas'],'atencion':['pedidos']})
+  # Llega a los mensajeros de todos los bares, con los datos del negocio; repetir el envío no la duplica.
+  r=ok(a(O,{'key':'clave-001','note':'Llevar <b>datáfono'})); self.assertEqual((ok(a(O,{'key':'clave-001','note':'otra'}))['id'],r['couriers']),(r['id'],2))
+  for m,p in ((j,pa),(l,pb)):
+   x=ok(m(p+D))['pending']; self.assertEqual([(i['business'],i['address'],i['city'],i['note'],i['state']) for i in x],[('Bar Uno Z','Calle 10 # 5-20','Pasto','Llevar bdatáfono','Pendiente')]); self.assertAlmostEqual(x[0]['created'],time.time(),delta=60)
+  # Nadie más la ve ni la toca: otros empleados, administradores, el otro bar, ni sin sesión.
+  for who,p in ((mz,pa),(a,pa),(b,pb)): self.assertEqual((who(p+D)[0],who(p+D,{'id':r['id'],'do':'accept'})[0]),(403,403))
+  self.assertEqual((Person()(pa+D)[0],Person()(O)[0],Person()(O,{'key':'clave-xyz'})[0],l(pa+D)[0]),(401,401,401,401)); self.assertEqual((ok(b(O))['items'],b(O+'_cancelar',{'id':r['id']})[0]),([],404))
+  # Rechazar solo la quita de la lista de quien rechaza.
+  ok(j(pa+D,{'id':r['id'],'do':'reject'})); self.assertEqual((ok(j(pa+D))['pending'],len(ok(l(pb+D))['pending']),ok(a(O))['items'][0]['state']),([],1,'Pendiente'))
+  # Dos mensajeros a la vez: uno solo se queda con el servicio.
+  r=ok(a(O,{'key':'clave-002','note':''})); out=[]; th=[threading.Thread(target=lambda m=m,p=p:out.append((p,m(p+D,{'id':r['id'],'do':'accept'})[0]))) for m,p in ((j,pa),(l,pb))]; [t.start() for t in th]; [t.join() for t in th]; self.assertEqual(sorted(c for _,c in out),[200,409])
+  win=next(p for p,c in out if c==200); w,wp,ow,op=(j,pa,l,pb) if win==pa else (l,pb,j,pa); it=lambda:next(i for i in ok(a(O))['items'] if i['id']==r['id']); self.assertEqual((it()['state'],it()['courier']),('Aceptado','Juan Completo' if w is j else 'Luis Completo')); self.assertNotIn(r['id'],[i['id'] for i in ok(ow(op+D))['pending']])
+  act=lambda m,p,do:m(p+D,{'id':r['id'],'do':do})[0]; self.assertEqual([act(w,wp,'accept'),act(w,wp,'finish'),act(ow,op,'onway'),act(w,wp,'reject'),act(w,wp,'borrar')],[200,409,409,409,400]); self.assertEqual(act(w,wp,'onway'),200); self.assertEqual(it()['state'],'En camino'); self.assertEqual([act(w,wp,'finish'),act(w,wp,'finish'),act(w,wp,'cancel')],[200,200,409]); self.assertEqual((it()['state'],ok(w(wp+D))['mine'][0]['state'],a(O+'_cancelar',{'id':r['id']})[0]),('Finalizado','Finalizado',409))
+  # Cancelar, de un lado y del otro.
+  r=ok(b(O,{'key':'clave-003'})); ok(j(pa+D,{'id':r['id'],'do':'accept'})); ok(b(O+'_cancelar',{'id':r['id']})); m=ok(j(pa+D))['mine'][0]; self.assertEqual((m['business'],m['state'],m['cancelled_by']),('Bar Dos Z','Cancelado','el negocio')); self.assertEqual(j(pa+D,{'id':r['id'],'do':'onway'})[0],409)
+  r=ok(b(O,{'key':'clave-004'})); ok(j(pa+D,{'id':r['id'],'do':'accept'})); ok(j(pa+D,{'id':r['id'],'do':'cancel'})); self.assertEqual([(i['state'],i['cancelled_by']) for i in ok(b(O))['items']][:2],[('Cancelado','el mensajero'),('Cancelado','el negocio')])
+  # Un mensajero desactivado, o que deja de serlo, no recibe más; y hay un tope de solicitudes abiertas.
+  uid=next(u['id'] for u in ok(a(pa+'users'))['items'] if u['name']=='Juan'); ok(a(pa+'user',{'id':uid,'toggle':True})); self.assertEqual(j(pa+D)[0],401); uid=next(u['id'] for u in ok(b(pb+'users'))['items'] if u['name']=='Luis'); ok(b(pb+'user',{'id':uid,'name':'Luis','role':'mesero'})); self.assertEqual(l(pb+D)[0],403)
+  for n in range(5): ok(b(O,{'key':'clave-1%02d'%n}))
+  self.assertEqual(b(O,{'key':'clave-200'})[0],409); self.assertEqual((ok(a(pa+'accounts'))['accounts'],ok(a(pa+'orders'))['items']),([],[]))
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})
