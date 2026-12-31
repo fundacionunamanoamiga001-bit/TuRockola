@@ -53,6 +53,9 @@ def blocked():
  """Por qué el Control Central no deja que este negocio reciba domicilios, o vacío."""
  import despachos
  return despachos.blocked(multibar.current_id())
+def off():
+ import despachos
+ return despachos.off(multibar.current_id())
 def delivers(c): return pos.setting(c,'domicilios')=='1' and 'orders' not in multibar.disabled(multibar.get(multibar.current_id())) and not blocked()
 def fee(c):
  v=pos.setting(c,'domicilio_valor'); return int(v) if v else None

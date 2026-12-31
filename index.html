@@ -274,6 +274,7 @@ $('cartaSend').onclick=()=>run(async()=>{if(toHome&&!$('domPay').value){$('domPa
  await attention();msg(sent+'Falta que lo confirmen.')});
 async function call(kind,message){await api('service',{kind,message});await loadMine();msg('✅ Solicitud enviada.')}
 for(let b of document.querySelectorAll('[data-kind]'))b.onclick=()=>run(()=>call(b.dataset.kind));
+if((window.OFF_MODULES||[]).includes('orders')){$('menuBtn').parentElement.hidden=true;$('tandaBtn').hidden=true}   // módulo «Carta y repetir tanda» apagado
 $('tandaBtn').onclick=()=>run(async()=>{let r=await api('repeat',{});await loadMine();msg('Enviado, falta que lo confirmen: '+products(r))});
 $('otherBtn').onclick=()=>{$('otherForm').hidden=false;$('otherText').focus()};
 $('otherForm').onsubmit=e=>{e.preventDefault();run(async()=>{await call('otra',$('otherText').value);e.target.reset();e.target.hidden=true})};/*/C*/
@@ -462,7 +463,7 @@ async function loadGenre(){let g=await api('admin/genre'),key=JSON.stringify(g),
 $('genreForm').onsubmit=e=>{e.preventDefault();run(async()=>{let s=$('genreSel');await api('admin/genre',{action:'save',genre:s.value});s.dataset.saved=s.value;await loadGenre();msg('✅ Configuración guardada. El género entra en el próximo cambio de canción.')})};
 $('gStart').onclick=()=>run(async()=>{await api('admin/genre',{action:'toggle',on:true});await hear('✅ Música automática activada.')});
 $('gPause').onclick=()=>run(async()=>{await api('admin/genre',{action:'toggle',on:false});await refresh();msg('⏸ Música automática en pausa. Los pedidos siguen sonando.')});
-async function openConfig(){$('roomName').value=state.room;$('autodj').checked=state.autodj;$('showNext').checked=state.show_next;$('tvMode').value=state.tv_mode;$('tvInfo').checked=state.tv_info;$('cfgDelivery').checked=state.delivery;await open('config')}
+async function openConfig(){$('roomName').value=state.room;$('autodj').checked=state.autodj;$('showNext').checked=state.show_next;$('tvMode').value=state.tv_mode;$('tvInfo').checked=state.tv_info;$('cfgDelivery').checked=state.delivery;$('cfgDelivery').parentElement.hidden=!!state.delivery_off;await open('config')}
 $('configForm').onsubmit=e=>{e.preventDefault();run(async()=>{await api('settings',{room:$('roomName').value,autodj:$('autodj').checked,show_next:$('showNext').checked,tv_mode:$('tvMode').value,tv_info:$('tvInfo').checked,delivery:$('cfgDelivery').checked});await refresh();msg('✅ Configuración guardada.')})};
 async function stats(){await open('stats');let s=await api('admin/stats');$('statItems').replaceChildren(...[['Clientes','clients'],['Bloqueados','blocked'],['Canciones pedidas','songs'],['Pedidas hoy','today'],['Créditos entregados','given'],['Créditos retirados','taken'],['Créditos consumidos','used'],['Saldo en clientes','balance']].map(([t,k])=>{let d=el('div','',t);d.prepend(el('b','',s[k]));return d}));fill('topItems',s.top.map(x=>item(x.name||'+'+x.phone,x.times+' canciones')),'Todavía no hay datos.')}
 async function control(action,id){await api('control',{action,id});await refresh();if(view==='control')await loadLive()}

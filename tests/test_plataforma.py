@@ -1716,6 +1716,23 @@ class T(unittest.TestCase):
   self.assertEqual([Person()(pa+'/api/menu/photo?id='+v)[0] for v in (str(i),'x','999')],[404]*3); f=sqlite3.connect(DATA+'/bares/%d/rockola.db'%ia,timeout=15); f.execute('INSERT INTO pos_photos(product,data) VALUES(?,?)',(i,b'\x89PNGfoto')); f.commit(); self.assertEqual(Person()(pa+'/api/menu/photo?id=%d'%i,raw=True)[1],b'\x89PNGfoto'); self.assertEqual(Person()(pb+'/api/menu/photo?id=%d'%j)[0],404); f.execute('UPDATE pos_products SET active=0 WHERE id=?',(i,)); f.commit(); self.assertEqual(Person()(pa+'/api/menu/photo?id=%d'%i)[0],404); f.execute('UPDATE pos_products SET active=1 WHERE id=?',(i,)); f.commit(); f.close()
   # Apagar en el Control Central rige de inmediato y conserva lo pedido; volver a encender lo deja igual. Lo apagado por el negocio no revive al reiniciar.
   put(ia,pay='vencido'); self.assertEqual((on(pa),ask()[0]),(False,409)); r=ok(a(q+'orders')); self.assertTrue(r['blocked']); self.assertEqual((len(r['items']),num(ia)['asked']),(2,2)); put(ia,pay='pagado'); put(ia,authorized=True); self.assertTrue(on(pa)); ok(a(q+'delivery',{'on':False})); stop(); start(); self.assertFalse(on(pa))
+ def test_22zzzzzzzz_modulo_domicilios(self):
+  # La casilla DOMICILIOS de MÓDULOS: cada negocio por aparte y solo el súper administrador.
+  ok=self.ok; stop(); start(); X='/api/super/'; AUTO(False); self.addCleanup(AUTO,True)
+  def bar(n):
+   r=ok(SU(X+'onboard',{'name':'Bar Mod '+n,'plan':T.P['premium']['id'],'owner_name':'Dueña Mod '+n,'owner_email':'mod%s@c.co'%n})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-mod-2027','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-mod-2027'})); return a,'/bar/'+r['slug'],r['bar']
+  bars=[bar(n) for n in ('A','B','C')]; put=lambda i,**v:SU(X+'domicilios_control',{'bar':i,**v}); box=lambda i:next(x for x in state()['bars'] if x['id']==i)['delivery']
+  see=lambda z:(box(z[2])['on'],ok(Person()(z[1]+'/api/state'))['delivery'],not ok(z[0](z[1]+'/api/pos/orders'))['off'],not ok(z[0]('/api/owner/state'))['delivery_off'],z[0]('/api/owner/domiciliario',{'key':'mod-%d-%s'%(z[2],time.time_ns()),'address':'Carrera 9 # 1-20'})[0]==200)
+  yes,no=(True,)*5,(False,)*5; off=lambda i:next(x for x in state()['bars'] if x['id']==i)['off']; self.assertEqual([see(z) for z in bars],[no]*3); self.assertEqual(put(bars[0][2],authorized=True)[0],409)
+  for z in bars: ok(put(z[2],pay='pagado'))
+  for k in (0,2): ok(put(bars[k][2],authorized=True))
+  self.assertEqual([see(z) for z in bars],[yes,no,yes]); self.assertEqual([off(z[2]) for z in bars],[[]]*3); self.assertNotIn('DOMICILIOS',state()['modules'].values())
+  # Apagado, guardar la configuración del bar no estropea nada: al encenderlo vuelve a funcionar.
+  a,p,i=bars[0]; ok(put(i,authorized=False)); self.assertEqual([see(z) for z in bars],[no,no,yes]); ok(a(p+'/api/settings',{'delivery':False})); ok(a(p+'/api/pos/delivery',{'on':False})); ok(put(i,authorized=True)); self.assertEqual([see(z) for z in bars],[yes,no,yes])
+  # Encendido, el negocio puede pausar y reanudar; un pago atrasado pausa sin desmarcar la casilla.
+  ok(a(p+'/api/pos/delivery',{'on':False})); self.assertEqual(see(bars[0])[:3],(True,False,True)); ok(a(p+'/api/pos/delivery',{'on':True})); ok(put(i,pay='vencido')); self.assertEqual((box(i),see(bars[0])[1]),({'on':True,'pay':'vencido'},False)); ok(put(i,pay='pagado'))
+  for w in (a,Person()): self.assertEqual(w(X+'domicilios_control',{'bar':bars[1][2],'authorized':True})[0],401)
+  stop(); start(); self.assertEqual([see(z) for z in bars],[yes,no,yes])
  def test_22zzzzzzzzz_centro_de_servicios(self):
   # Ninguna herramienta del portal queda por fuera ni repetida: cada una vive en una sola categoría.
   import re; page=self.ok(Person()('/propietarios')); parts=re.split(r'<div class="svcIn" id="svc-(\w+)" hidden>',page.split('<script>\nconst $=')[0]); S=dict(zip(parts[1::2],parts[2::2])); self.assertEqual(list(S),['negocio','carta','pedidos','domicilios','portal','operacion','cuenta'])

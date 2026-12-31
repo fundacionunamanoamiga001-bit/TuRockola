@@ -1087,7 +1087,7 @@ class Handler(BaseHTTPRequestHandler):
     queue=music.marked(rows(c,"SELECT id,video,title,artist,thumb,mesa,genre,status FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER))
     data={'delivery':servicio.delivers(c),'parques':parques.enabled(c),'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'tv_mode':setting(c,'tv_mode'),'tv_info':music.on(c,'tv_info'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
-     me=args.get('equipo',[''])[0]
+     data['delivery_off']=servicio.off(); me=args.get('equipo',[''])[0]
      if re.fullmatch(r'e[a-z0-9]{6,20}',me): sound_mark(me,args.get('suena')==['1'])
      data['sound']=sound_where(me)
      one=lambda sql:c.execute(sql).fetchone()[0]
@@ -1430,7 +1430,7 @@ class Handler(BaseHTTPRequestHandler):
      setval(c,'tv_mode',d['tv_mode'])
     for key in ('autodj','show_next','tv_info'):
      if key in d: setval(c,key,'1' if d[key] else '0')
-    if 'delivery' in d: setval(c,'domicilios','1' if d['delivery'] else '0')
+    if 'delivery' in d and not servicio.blocked(): setval(c,'domicilios','1' if d['delivery'] else '0')
     if 'room' in d: setval(c,'room',str(d['room']).strip()[:60] or 'NEBULA CLUB')
     if 'cost' in d:
      if type(d['cost']) is not int or not 0<=d['cost']<=100: return self.send(400,{'error':'El costo debe ser un número entre 0 y 100.'})

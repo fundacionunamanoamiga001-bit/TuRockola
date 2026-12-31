@@ -227,12 +227,13 @@ def bar_stats(bar_id):
  finally: db.close()
 
 def overview():
+ import despachos
  bars=[]
  with platform() as c:
   admins=[dict(r) for r in c.execute('SELECT id,bar_id,name,username,email,active FROM bar_admins ORDER BY id')]
   log=[dict(r) for r in c.execute('SELECT a.action,a.detail,a.created,b.name AS bar FROM audit a LEFT JOIN bars b ON b.id=a.bar_id ORDER BY a.id DESC LIMIT 40')]
  for b in all_bars():
-  b.pop('logo'); b['off']=switched_off(b); b['plan_off']=plan_off(b['id']); b['stats']=bar_stats(b['id']); b['admins']=[a for a in admins if a['bar_id']==b['id']]; bars.append(b)
+  b.pop('logo'); b['off']=switched_off(b); b['plan_off']=plan_off(b['id']); b['delivery']=despachos.module(b['id']); b['stats']=bar_stats(b['id']); b['admins']=[a for a in admins if a['bar_id']==b['id']]; bars.append(b)
  everything=bars; bars=[b for b in bars if b['status']!='archived']   # los archivados no cuentan como establecimientos en operación
  total=lambda k:sum(b['stats'][k] for b in bars)
  return {'bars':everything,'modules':MODULES,'audit':log,'totals':{'bars':len(bars),'active':sum(b['status']=='active' for b in bars),'suspended':sum(b['status']!='active' for b in bars),'archived':len(everything)-len(bars),

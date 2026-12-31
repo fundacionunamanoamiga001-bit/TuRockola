@@ -159,12 +159,12 @@ def modules(owner,bar):
  off=multibar.disabled(bar)
  return [{'key':k,'name':t,'state':'off' if MODULE.get(k) in off else 'on'} for k,t in PERMS.items() if k in owner['perms']]
 def state(owner,summary):
- import autorregistro
+ import autorregistro, despachos
  autorregistro.expire(owner['bar_id']); bar=multibar.get(owner['bar_id'])
  out={'owner':{k:owner[k] for k in ('name','username','email','role')},'verified':bool(owner['email_verified']),'must_change':bool(owner['must_change']),'mail':mail_ready()}
  if owner['must_change']: return out   # hasta crear su clave no ve datos del bar
  out['bar']={'id':bar['id'],'name':bar['name'],'slug':bar['slug'],'city':bar['city'],'active':bar['status']=='active'}
- out['modules']=modules(owner,bar); out['perms']=owner['perms']
+ out['delivery_off']=despachos.off(bar['id']); out['modules']=modules(owner,bar); out['perms']=owner['perms']
  out['subscription']=billing.summary(bar['id']); out['pay_ready']=billing.ready(); out['pay_sandbox']=billing.SANDBOX; out['bill']=billing.bill(bar['id'])
  out['plans']=[{k:p[k] for k in ('id','name','tagline','price','benefits')} for p in billing.payable(bar['id'])]; out['support']={k:v for k,v in billing.settings().items() if k in ('whatsapp','email')}
  if bar['status']=='active': link=base_url()+'/bar/'+bar['slug']; out['link']=link; out['qr']=qr.svg(link)

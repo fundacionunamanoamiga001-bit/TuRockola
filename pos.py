@@ -608,7 +608,7 @@ def read(c,user,what,q):
   for o in servicio.priced(c,data):
    o.pop('phone',None); o.pop('device',None)
    if o['delivery']: import geo; o['run']=live.get(o['id']); o['geo']=geo.of_order(c,o['id']); o['state']=servicio.state_of(o); o['sale']=(one(c,"SELECT s.id FROM pos_items i JOIN pos_sales s ON s.id=i.sale WHERE i.order_id=? AND i.qty>0 AND s.status='open'",o['id']) or {'id':0})['id']
-  return {'items':data,'delivery':setting(c,'domicilios')=='1','blocked':servicio.blocked(),'fee':servicio.fee(c),**servicio.link()}
+  return {'items':data,'delivery':setting(c,'domicilios')=='1','blocked':servicio.blocked(),'off':servicio.off(),'fee':servicio.fee(c),**servicio.link()}
  if what=='inventory':
   need(user,'inventario')
   only=int(q['product']) if q.get('product','').isdigit() else 0
