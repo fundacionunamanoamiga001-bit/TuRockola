@@ -59,6 +59,7 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
  <div class="groups" id="groups"></div>
  <section class="card" id="access"><h2>Administrar mi bar</h2><div class="tiles" id="tiles"></div></section>
  <div id="domiciliario"></div>
+ <button type="button" class="alt" id="seeClient" hidden style="width:100%;min-height:60px;margin-top:14px;font-size:17px;font-weight:800">👁️ VER MI NEGOCIO COMO CLIENTE</button>
  <section class="card" id="share"><h2>Enlace para tus clientes</h2><div class="side"><div class="qr" id="qr"></div><div><p class="muted" id="link"></p><div class="acts"><button type="button" id="printQr">Imprimir código para las mesas</button><button type="button" class="alt" id="copyLink">Copiar enlace</button></div></div></div></section>
  <section class="card" id="brandBox" hidden><details><summary>Nombre, logo y datos del bar</summary><form id="brandForm"><label>Nombre del bar<input name="name" maxlength="40" required></label><label>Logo (JPG o PNG)<input type="file" id="brandLogo" accept="image/png,image/jpeg"></label><label>Mensaje de bienvenida<input name="welcome" maxlength="140"></label><label>Dirección<input name="address" maxlength="80"></label><label>Ciudad<input name="city" maxlength="40"></label><label>Teléfono<input name="phone" maxlength="20" inputmode="tel"></label><button>Guardar cambios</button></form></details></section>
  <section class="card"><h2>Mi cuenta</h2><p class="muted" id="account"></p>
@@ -90,7 +91,7 @@ function paint(){let b=data.bar,s=data.summary,base='/bar/'+b.slug;
  if(p)g.push(group('Ventas POS',[[money(p.money),'recaudado hoy'],[num(p.sales),'ventas pagadas hoy'],[num(p.open),'cuentas abiertas']],el('p','song muted',p.cash?'La caja está abierta.':'La caja está cerrada.')));
  if(t){let list=el('ol');list.append(...t.top.map(x=>el('li','',x.title+' ('+x.times+')')));g.push(group('Estadísticas',[[num(t.week),'canciones en 7 días'],[num(t.total),'canciones en total'],[num(t.used),'créditos consumidos']],t.top.length&&list))}
  $('groups').replaceChildren(...g);
- $('access').hidden=!b.active;let wait=s.messages?s.messages.services+s.messages.orders:0;
+ $('access').hidden=$('seeClient').hidden=!b.active;$('seeClient').onclick=()=>{location.href=base+'/cliente?vista=1'};let wait=s.messages?s.messages.services+s.messages.orders:0;
  $('tiles').replaceChildren(...(data.modules.length?[...data.modules].sort((a,b)=>(b.key==='pos')-(a.key==='pos')).map(x=>{let [icon,to]=TILES[x.key],on=x.state==='on',a=el(on?'a':'div','btn tile'+(on?'':' closed'));if(on){a.href=base+'/'+to;if(x.key==='tv'){a.target='_blank';a.rel='noopener'}}a.append(icono(el('i','',icon)),el('span','',x.key==='mensajes'?'Mensajes y pedidos':x.name));if(!on)a.append(el('small','','No habilitado en tu bar'));if(x.key==='mensajes'&&wait)a.append(el('em','',wait));return a}):[el('p','muted','Tu cuenta todavía no tiene secciones asignadas. Pídelas al administrador de NEBULA CLUB.')]));
  if(data.modules.some(x=>x.key==='configuracion'&&x.state==='on')){let a=el('a','btn tile');a.href=base+'/geo';a.append(icono(el('i','','📍')),el('span','','Geolocalización'));$('tiles').append(a)}
  $('account').textContent='Usuario: '+data.owner.username+(m?' · Correo: '+m+(data.verified?' (verificado)':' (sin verificar)'):' · Sin correo')}

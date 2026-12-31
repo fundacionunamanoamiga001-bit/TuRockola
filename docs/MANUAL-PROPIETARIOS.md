@@ -119,6 +119,10 @@ Vienen apagados. Actívalos en **POS → PEDIDOS → RECIBIR DOMICILIOS** o en *
 ## Link para pedir
 En **POS → PEDIDOS** está el link de tu bar: cópialo, envíalo por WhatsApp o muestra su código QR. El cliente pone celular y nombre, y llega directo a la carta. Para que pida desde su casa, activa los domicilios.
 
+## Ver mi negocio como cliente
+
+En tu portal toca **VER MI NEGOCIO COMO CLIENTE**: abre tu misma página pública, con tu logo, tu carta y tus precios del momento. Puedes registrarte, llenar el carrito y pedir: es una prueba y no llega ningún pedido ni descuenta inventario. **Ir a la carta** entra directo; **Volver a mi negocio** regresa al portal.
+
 ## Solicitar un domiciliario
 
 En tu portal toca **SOLICITAR DOMICILIARIO**, escribe la dirección de entrega y envía. Les llega a **todos los mensajeros** de NEBULA y el primero que acepta se lo queda. Verás quién lo aceptó y cuándo recoge, va en camino y entrega. Si dice que no puede, se avisa a los demás. El nombre, el teléfono y las observaciones los ve solo quien lo aceptó.

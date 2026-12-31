@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia, mensajeros, avisos, geo, inscripciones, colaboradores, despachos
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia, mensajeros, avisos, geo, inscripciones, colaboradores, despachos, vista
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -1060,6 +1060,15 @@ class Handler(BaseHTTPRequestHandler):
   if p=='/api/tv/state': return self.send(200,tv_state())
   if p=='/api/tv/alive': sound_mark('tv'); return self.send(200,{'ok':True})
   if p=='/api/tv/events': return self.tv_events()
+  if p=='/cliente' and 'vista' in urllib.parse.parse_qs(u.query,keep_blank_values=True):   # el dueño prueba su página pública
+   if not (self.owner() or self.admin_session()): return self.send_error_page(401,'Entra a tu portal para ver tu negocio como cliente.',p,'/propietarios','Entrar')
+   return self.send(200,vista.page(page(p)),'text/html; charset=utf-8')
+  if p=='/api/vista/carta':
+   if not (self.owner() or self.admin_session()): return self.send(401,{'error':'Entra a tu portal.'})
+   try:
+    with db() as c: result=vista.menu(c,WELCOME)
+   except pos.Stop as e: return self.send(e.status,{'error':str(e)})
+   return self.send(200,result)
   if p in ('/','/cliente','/pedir','/admin','/player'):
    return self.send(200,page(p),'text/html; charset=utf-8')
   if p=='/api/state':
@@ -1220,6 +1229,12 @@ class Handler(BaseHTTPRequestHandler):
   if p.startswith('/api/parques/'):
    with db() as c: result=parques.post(self,c,p,d)
    return self.send(*result)
+  if p=='/api/vista/pedido':
+   if not (self.owner() or self.admin_session()): return self.send(401,{'error':'Entra a tu portal.'})
+   try:
+    with db() as c: result=vista.check(c,d)
+   except pos.Stop as e: return self.send(e.status,{'error':str(e)})
+   return self.send(200,result)
   if p=='/api/menu/order':
    try:
     with db() as c:

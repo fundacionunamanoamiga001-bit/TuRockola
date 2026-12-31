@@ -1665,6 +1665,27 @@ class T(unittest.TestCase):
   ok(put(ia,pay='pagado')); q=ok(new(a,'9')); ok(a(O+'_cancelar',{'id':q['id']})); self.assertEqual(num(ia),(2,1,0,1)); x=ok(SU(X+'domicilios_negocio?bar=%d'%ia)); self.assertEqual([(h['id'],h['state'],h['courier'],bool(h['created']),bool(h['closed'])) for h in x['history']],[(q['id'],'Cancelado','',True,True),(r['id'],'Entregado','Dom Moto',True,True)]); self.assertEqual((x['total'],x['authorized'],x['pay_name'],x['more']),(2,True,'PAGADO',False)); self.assertNotIn('Carrera',json.dumps(x))
   ok(SU(X+'status',{'bar':ia,'status':'suspended'})); self.assertEqual((num(ia),row(ia)['can'],new(a,'10')[0],len(ok(SU(X+'domicilios_negocio?bar=%d'%ia))['history'])),((2,1,0,1),False,403,2))
   db=sqlite3.connect(P,timeout=15); db.executemany('INSERT INTO courier_requests(bar_id,key,bar_name,asked_by,status,created,closed) VALUES(?,?,?,?,?,?,?)',[(ib,'vieja-%d'%z,'Bar Dom Dos','x','cancelado',1000+z,2000) for z in range(60)]); db.commit(); x=ok(SU(X+'domicilios_negocio?bar=%d'%ib)); y=ok(SU(X+'domicilios_negocio?bar=%d&before=%d'%(ib,x['history'][-1]['id']))); self.assertEqual((len(x['history']),x['more'],y['more'],len(x['history'])+len(y['history'])),(50,True,False,x['total'])); acts={z[0] for z in db.execute('SELECT action FROM audit')}; self.assertTrue({'Cambió el pago de domicilios','Encendió la autorización de domicilios','Apagó la autorización de domicilios'}<=acts)
+ def test_22zzzzzzz_vista_de_cliente(self):
+  ok=self.ok; stop(); start(); X='/api/super/'
+  def bar(n):
+   r=ok(SU(X+'onboard',{'name':'Bar Vista '+n,'plan':T.P['premium']['id'],'owner_name':'Dueña Vista '+n,'owner_email':'vista%s@c.co'%n})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-vista-27','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-vista-27'})); return a,'/bar/'+r['slug'],r['bar']
+  a,pa,ia=bar('Uno'); b,pb,ib=bar('Dos'); V=pa+'/api/vista/'; add=lambda n,**e:ok(a(pa+'/api/pos/product',{'name':n,'category':'Cervezas','price':5000,'cost':2000,'stock':3,**e}))['id']; i=add('Cerveza Vista'); z=add('Ron Vista',price=60000,stock=0); ok(a(pa+'/api/pos/delivery',{'on':True}))
+  # Es la misma página pública: solo se le agrega la protección, antes de todo lo demás.
+  public=ok(Person()(pa+'/cliente')); page=ok(a(pa+'/cliente?vista=1')); tag='<script src="/nebula/vista.js?v=1"></script>'; self.assertEqual((page.replace(tag,''),tag in public,ok(a(pa+'/cliente'))==public),(public,False,True)); self.assertLess(page.index(tag),page.index('</head>'))
+  # La carta es la que ve un cliente, y cambia al momento.
+  c=Person(); ok(c(pa+'/api/access',{'phone':'3004445566','name':'Cliente Vista','mesa':'4'})); same=lambda:(ok(a(V+'carta'))['items'],ok(a(V+'carta'))['delivery'])==((lambda m:(m['items'],m['delivery']))(ok(c(pa+'/api/menu')))); self.assertTrue(same()); ok(a(pa+'/api/pos/product',{'id':i,'name':'Cerveza Vista','category':'Cervezas','price':6500,'cost':2000})); self.assertTrue(same()); self.assertEqual([(x['name'],x['price'],x['soldout']) for x in ok(a(V+'carta'))['items']],[('Cerveza Vista',6500,0),('Ron Vista',60000,1)]); self.assertNotIn('cost',str(ok(a(V+'carta'))))
+  # Probar un pedido usa las reglas reales y no deja rastro en la base.
+  F=DATA+'/bares/%d/rockola.db'%ia
+  def dump():
+   d=sqlite3.connect(F); r=[l for l in d.iterdump()]; d.close(); return r
+  was=dump(); home={'address':'Calle 1 # 2-30','note':'','phone':''}; ask=lambda **e:a(V+'pedido',{'items':[{'product':i,'qty':2}],'mesa':'4',**e})
+  r=ok(ask()); self.assertEqual((r['total'],r['items']),(13000,[{'name':'Cerveza Vista','qty':2,'price':6500}])); self.assertEqual(ok(ask(delivery=home,mesa=''))['total'],13000)
+  for e,code in (({'items':[]},400),({'items':[{'product':i,'qty':9}]},409),({'items':[{'product':z,'qty':1}]},409),({'items':[{'product':99999,'qty':1}]},404),({'mesa':''},400),({'delivery':{'address':'x'}},400)): self.assertEqual(ask(**e)[0],code,e)
+  self.assertEqual(dump(),was); self.assertEqual(ok(a(pa+'/api/pos/orders'))['items'],[])
+  # Solo el dueño de ese bar: ni un cliente, ni un empleado, ni el dueño de otro bar, ni un visitante.
+  ok(a(pa+'/api/pos/user',{'name':'Vis Mesa','email':'vismesa@c.co','role':'mesero','password':'segura-vis-1','force':False})); m=Person(); ok(m('/api/entrar',{'email':'vismesa@c.co','password':'segura-vis-1'}))
+  for w in (b,c,m,Person()): self.assertEqual([w(pa+'/cliente?vista=1')[0],w(V+'carta')[0],w(V+'pedido',{'items':[{'product':i,'qty':1}],'mesa':'1'})[0]],[401]*3)
+  ok(SU(X+'status',{'bar':ia,'status':'suspended'})); self.assertEqual((a(pa+'/cliente?vista=1')[0],a(V+'carta')[0]),(503,503))
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

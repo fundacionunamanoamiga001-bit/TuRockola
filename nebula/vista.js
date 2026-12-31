@@ -1,0 +1,32 @@
+/* Vista previa del dueño: la página pública de siempre, pero sin enviar nada. Todo lo que la página pide pasa por aquí:
+   el estado se lee como lo ve un visitante, la carta es la real y lo que se "envía" se queda en esta pantalla. */
+(function(){
+var real=window.fetch.bind(window),base=(location.pathname.match(/^\/bar\/[^\/]+/)||[''])[0],yo=null,pedidos=[],servicios=[],n=0,inicial=0;
+var ahora=function(){return Math.floor(Date.now()/1000)},json=function(d,s){return new Response(JSON.stringify(d),{status:s||200,headers:{'Content-Type':'application/json'}})},no=function(t,s){return json({error:t},s||403)},NADA='Es una vista previa: esta parte la usan tus clientes desde su celular.';
+// La memoria del navegador también es aparte: no toca la de un cliente que use este mismo equipo.
+try{var M={};Storage.prototype.getItem=function(k){return k in M?M[k]:null};Storage.prototype.setItem=function(k,v){M[k]=String(v)};Storage.prototype.removeItem=function(k){delete M[k]};M.cliente=JSON.stringify({Phone:'300 000 0000',Name:'Cliente de prueba',Mesa:'1'})}catch(e){}
+// Datos públicos: se piden sin la sesión del dueño, como un visitante cualquiera.
+function visita(k){return function(){return real(base+'/api/'+k,{credentials:'omit'})}}
+async function carta(){return real(base+'/api/vista/carta')}
+var ENVIAR={
+ access:async function(d){if(String(d.phone||'').replace(/\D/g,'').length<10)return no('Escribe un número de celular válido, por ejemplo 300 123 4567.',400);if(String(d.name||'').trim().length<3)return no('Escribe tu nombre.',400);if(!d.mesa&&!d.delivery)return no('Escribe tu número de mesa.',400);var r=await carta();if(r.ok)inicial=(await r.json()).credits;
+  yo={phone:String(d.phone).replace(/\D/g,''),mesa:d.mesa||'',name:String(d.name).trim(),blocked:false,status:'ok',ref:0,invites:0,off:[],credits:inicial,delivery:null,song_note:null};return json({ok:true,status:'ok'})},
+ leave:function(){yo=null;pedidos=[];servicios=[];return json({ok:true})},
+ 'my/mesa':function(d){yo.mesa=String(d.mesa||'').trim().slice(0,24);return json({ok:true})},
+ 'menu/order':async function(d){var r=await real(base+'/api/vista/pedido',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:d.items,delivery:d.delivery,mesa:yo.mesa})}),j=await r.json();if(!r.ok)return json(j,r.status);
+  var x={id:++n,delivery:d.delivery?1:0,origin:'carta',status:'pending',stage:'',state:'recibido',items:j.items,total:j.total,created:ahora(),mesa:d.delivery?'':yo.mesa,address:d.delivery?d.delivery.address:'',note:''};pedidos.unshift(x);if(d.delivery)yo.delivery={id:x.id,state:'recibido'};setTimeout(function(){aviso('Pedido de prueba: no se envió. Tu cliente vería esta pantalla.')},600);return json({ok:true,total:j.total})},
+ service:function(d){servicios.unshift({id:++n,kind:d.kind,message:d.message||'',status:'pending',mesa:yo.mesa,created:ahora()});aviso('Solicitud de prueba: no se envió.');return json({ok:true})}};
+var LEER={menu:carta,'my/table':function(){return json({orders:pedidos,services:servicios})},'my/deliveries':function(){return json({items:pedidos.filter(function(x){return x.delivery})})},'my/requests':function(){return json({items:[]})},'my/history':function(){return json({orders:pedidos,items:[]})},'party/ranking':visita('party/ranking'),'party/contest':visita('party/contest'),
+ state:async function(){var r=await real(base+'/api/state',{credentials:'omit'}),j=await r.json();if(r.ok){j.admin=false;j.me=yo;j.key_configured=true}return json(j,r.status)}};
+window.fetch=async function(u,o){var url=new URL(typeof u==='string'?u:u.url,location.href),post=!!o&&/post/i.test(o.method||''),p=url.pathname.slice(base.length);if(url.origin!==location.origin)return no(NADA);if(p==='/api/logo'&&!post)return real(u,{credentials:'omit'});if(p.indexOf('/api/')!==0)return post?no(NADA):real(u);
+ var k=p.slice(5),f=(post?ENVIAR:LEER)[k];if(!f||!yo&&k!=='access'&&k!=='state')return no(NADA);var d={};if(post)try{d=JSON.parse(o.body)||{}}catch(e){}return f(d)};
+if(navigator.sendBeacon)navigator.sendBeacon=function(){return false};window.XMLHttpRequest=window.EventSource=window.WebSocket=undefined;
+// ---- Franja de arriba ----
+var css='#vista{position:sticky;top:0;z-index:65;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;padding:10px 14px;background:#ffd166;color:#1b1300;font:700 15px/1.3 Montserrat,system-ui,sans-serif}#vista span{flex:1 1 100%}@media(min-width:700px){#vista span{flex:1 1 auto}#vista button{flex:none!important}}#vista button{flex:1 1 120px;min-height:44px;margin:0;padding:8px 14px;border:0;border-radius:12px;background:#1b1300;color:#fff;font:700 15px/1.2 Montserrat,system-ui,sans-serif;cursor:pointer}#vistaA{position:fixed;left:14px;right:14px;bottom:18px;z-index:66;max-width:520px;margin:auto;background:#1b1300;color:#ffd166;border:2px solid #ffd166;border-radius:14px;padding:12px 16px;font:700 16px/1.35 Montserrat,system-ui,sans-serif;text-align:center}',reloj=0;
+function aviso(t){var a=document.getElementById('vistaA');if(!a){a=document.createElement('div');a.id='vistaA';a.setAttribute('role','status');document.body.append(a)}a.textContent=t;a.hidden=false;clearTimeout(reloj);reloj=setTimeout(function(){a.hidden=true},6000)}
+function boton(t,f){var b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=f;return b}
+addEventListener('DOMContentLoaded',function(){var s=document.createElement('style');s.textContent=css;document.head.append(s);var d=document.createElement('div'),t=document.createElement('span');d.id='vista';t.textContent='👁️ Así te ven tus clientes. Es una prueba: nada se envía.';
+ d.append(t,boton('Ir a la carta',function(){run(async function(){if(!yo)await api('access',{phone:'3000000000',name:'Cliente de prueba',mesa:'1'});show('home');await refresh();await openCarta(false)})}),boton('← Volver a mi negocio',function(){Atras.salir('/propietarios')}));document.body.prepend(d);document.title='Vista de cliente · '+document.title});
+// Los enlaces y secciones que salen de esta página no se abren desde la vista previa.
+addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]'),b=e.target.closest&&e.target.closest('.tile');if(a&&a.target!=='_blank'&&!/^(#|\/privacidad|\/terminos)/.test(a.getAttribute('href'))||b&&/^Parqués$/.test((b.querySelector('span')||{}).textContent||'')){e.preventDefault();e.stopImmediatePropagation();aviso(NADA)}},true);
+})();

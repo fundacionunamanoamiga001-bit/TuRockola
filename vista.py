@@ -1,0 +1,25 @@
+"""VER MI NEGOCIO COMO CLIENTE: la misma página pública, abierta por el dueño del bar para probarla.
+Lee la carta real y revisa el pedido con las reglas de siempre, pero aquí NADA escribe: ni pedidos, ni clientes, ni inventario."""
+import multibar, pos, servicio
+from pos import Stop
+
+TAG='<script src="/nebula/vista.js?v=1"></script>'
+def page(raw): return raw.replace(b'</head>',TAG.encode()+b'</head>',1)   # va antes que cualquier otra cosa de la página: desde ahí nada se envía
+def open_menu():
+ off=multibar.module_off(multibar.get(multibar.current_id()),'/api/menu')
+ if off: raise Stop('Este módulo no está habilitado en este bar: %s.'%off.lower(),403)
+def menu(c,credits): open_menu(); return {'items':pos.menu(c),'delivery':servicio.delivers(c),'credits':credits}
+def check(c,d):
+ """Lo mismo que revisa un pedido real, sin crearlo."""
+ open_menu(); items=d.get('items'); delivery=d.get('delivery') if isinstance(d.get('delivery'),dict) else None; out=[]
+ if not isinstance(items,list) or not 1<=len(items)<=30: raise Stop('Elige al menos un producto.')
+ if delivery is not None:
+  if not servicio.delivers(c): raise Stop('Este bar no está recibiendo domicilios ahora.',409)
+  servicio.address_of(delivery)
+ elif not pos.words(d.get('mesa'),24): raise Stop('Primero indica tu número de mesa.')
+ for x in items:
+  if not isinstance(x,dict): raise Stop('Producto no válido.')
+  p=pos.product(c,x.get('product')); qty=pos.number(x.get('qty'),'Cantidad',1,99)
+  if p['soldout'] or (p['track'] and p['stock']<qty): raise Stop('%s está agotado o no alcanza.'%p['name'],409)
+  out.append({'name':p['name'],'qty':qty,'price':p['price']})
+ return {'ok':True,'items':out,'total':sum(x['qty']*x['price'] for x in out)}
