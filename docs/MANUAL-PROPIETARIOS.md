@@ -17,9 +17,22 @@ En la página de NEBULA CLUB toca **Solicitar demostración**, llena tus datos, 
 
 Si el enlace venció, pide uno nuevo a NEBULA CLUB.
 
+## Centro de Servicios
+Tu portal reúne las herramientas en tarjetas. Toca una y verás solo lo suyo; **← Centro de Servicios** o el botón atrás del celular te devuelven. Las tarjetas que ves dependen de los permisos de tu cuenta.
+
+- **MI NEGOCIO:** información, logo, portada, contacto, dirección, horario, Configuración y Geolocalización.
+- **MI CARTA DIGITAL:** Productos, donde están las categorías, fotos, precios y agotados. Lo que guardas se publica solo.
+- **PEDIDOS DE CLIENTES:** los abiertos y los de las últimas 24 horas, por estado, y **Mensajes y pedidos**. Se atienden en el POS.
+- **SERVICIO DE DOMICILIOS:** pedir un domiciliario, ver quién lo aceptó, el estado y el historial.
+- **MI PORTAL PÚBLICO:** ver tu negocio como cliente, copiar o compartir el enlace, imprimir o descargar el código QR y ver tu carta.
+- **MÚSICA, CLIENTES Y PANTALLA:** música, juegos, clientes, televisión y estadísticas.
+- **MI PLAN Y CUENTA:** plan, pagos, manual, contraseña y correo.
+
+**ABRIR EL SISTEMA POS** y **PAGAR MI MENSUALIDAD** quedan siempre a la vista.
+
 ## Preparar el bar
-1. En **Nombre, logo y datos del bar** sube tu logo y escribe tu mensaje de bienvenida.
-2. En **Enlace para tus clientes** toca **Imprimir código para las mesas** y pon el código QR en cada mesa.
+1. En **MI NEGOCIO** sube tu logo y escribe tu mensaje de bienvenida.
+2. En **MI PORTAL PÚBLICO** toca **Imprimir código para las mesas** y pon el código QR en cada mesa.
 3. En el televisor o computador abre **Pantalla de televisión** y toca **Iniciar pantalla**. Deja esa página abierta: por ahí suena la música.
    El video va arriba y, en una franja debajo, salen la canción, los avisos y el logo de tu bar. YouTube no permite poner nada encima de su video. El logo, el nombre, el WhatsApp (campo **Otro teléfono o WhatsApp**) y la dirección salen de los datos de tu bar: si los cambias, la TV se actualiza sola. En **Configuración general** eliges si la franja lleva el logo y si se muestran los datos. Las letras aparecen cuando el video las trae en YouTube.
 
@@ -92,7 +105,7 @@ Para pagar con Nequi:
 3. Abre tu app Nequi, revisa las notificaciones y acepta el cobro antes de 45 minutos.
 4. Cuando Nequi lo confirma, tu suscripción se renueva sola. No tienes que enviar comprobantes.
 
-Si Wompi está habilitado, también puedes pagar desde **Mi plan**. En **Historial de pagos** está el comprobante de cada pago aprobado. Si sale "en proceso", espera: **no pagues dos veces**.
+Si Wompi está habilitado, también puedes pagar desde **MI PLAN Y CUENTA**. En **Historial de pagos** está el comprobante de cada pago aprobado. Si sale "en proceso", espera: **no pagues dos veces**.
 
 Si cambias de plan antes de vencer, los días que te quedan se convierten según el valor del plan nuevo.
 
@@ -121,11 +134,11 @@ En **POS → PEDIDOS** está el link de tu bar: cópialo, envíalo por WhatsApp 
 
 ## Ver mi negocio como cliente
 
-En tu portal toca **VER MI NEGOCIO COMO CLIENTE**: abre tu misma página pública, con tu logo, tu carta y tus precios del momento. Puedes registrarte, llenar el carrito y pedir: es una prueba y no llega ningún pedido ni descuenta inventario. **Ir a la carta** entra directo; **Volver a mi negocio** regresa al portal.
+En **MI PORTAL PÚBLICO** toca **VER MI NEGOCIO COMO CLIENTE**: abre tu misma página pública, con tu logo, tu carta y tus precios del momento. Puedes registrarte, llenar el carrito y pedir: es una prueba y no llega ningún pedido ni descuenta inventario. **Ir a la carta** entra directo; **Volver a mi negocio** regresa al portal.
 
 ## Solicitar un domiciliario
 
-En tu portal toca **SOLICITAR DOMICILIARIO**, escribe la dirección de entrega y envía. Les llega a **todos los mensajeros** de NEBULA y el primero que acepta se lo queda. Verás quién lo aceptó y cuándo recoge, va en camino y entrega. Si dice que no puede, se avisa a los demás. El nombre, el teléfono y las observaciones los ve solo quien lo aceptó.
+En **SERVICIO DE DOMICILIOS** toca **SOLICITAR DOMICILIARIO**, escribe la dirección de entrega y envía. Les llega a **todos los mensajeros** de NEBULA y el primero que acepta se lo queda. Verás quién lo aceptó y cuándo recoge, va en camino y entrega. Si dice que no puede, se avisa a los demás. El nombre, el teléfono y las observaciones los ve solo quien lo aceptó.
 
 Registra la dirección y el punto de tu negocio en **Geolocalización → Establecimiento** para que sepan dónde recoger.
 
@@ -160,12 +173,12 @@ Los demás bares ven el nombre, la categoría y el precio de venta como referenc
 - Un empleado sin permiso de productos ve qué producto es, pero no puede ponerle precio.
 
 ## Editar perfil
-**Mover los botones** de **Administrar mi bar** (en tu portal) o del panel del bar: debajo de los botones toca **Organizar botones**, mantén presionado un botón, arrástralo a su lugar y toca **Guardar orden**. Solo cambia para tu cuenta, y cada pantalla guarda su propio orden. **Orden original** lo deja como venía.
+**Mover los botones** de **MÚSICA, CLIENTES Y PANTALLA** (en tu portal) o del panel del bar: debajo de los botones toca **Organizar botones**, mantén presionado un botón, arrástralo a su lugar y toca **Guardar orden**. Solo cambia para tu cuenta, y cada pantalla guarda su propio orden. **Orden original** lo deja como venía.
 
 El botón **EDITAR PERFIL** está arriba en tu portal; en el panel del bar está en **Configuración**, en **Mi cuenta**, junto con el acceso a tu plan, pagos, código QR y salir. Cambia tu foto, nombre, teléfono, correo, usuario y contraseña. Para cambiar el correo, el usuario o la contraseña debes escribir la contraseña actual. **Cancelar** no guarda nada.
 
 - **Logo del bar** (recuadro amarillo) es el que ven todos en las pantallas. **Mi foto** es solo tuya: cambiarla no cambia el logo. Sube la imagen del logo, no una captura de pantalla.
-- **Logo y datos del bar** es la segunda pestaña: nombre, logo, foto, dirección, teléfonos, horario e información comercial. Tus clientes ven esos datos en su perfil.
+- **Datos del bar:** en **MI NEGOCIO → Portada, horario y más datos de contacto** cambias nombre, logo, foto, dirección, teléfonos, horario e información comercial. Tus clientes ven esos datos en su perfil.
 - **Empleados:** cada uno edita su foto, nombre completo, teléfono, correo, usuario y contraseña. El nombre con el que firma las ventas, su rol y sus permisos solo los cambias tú, en **POS → Empleados → EDITAR PERFIL**.
 - **Categorías de productos:** en **POS → Configuración → Categorías** pones el nombre, la foto, el ícono y el orden con que aparecen en Ventas. Al eliminar una, sus productos pasan a la que elijas. Cada producto tiene su **categoría obligatoria**: se elige de la lista al crearlo o editarlo, o creas otra ahí mismo. NEBULA propone una por el nombre y tú decides. En cada categoría, **Productos** pasa varios a otra de una vez, y **Desactivar** la quita de Ventas sin borrar nada. Cambiar la categoría no toca precio, existencias, código, ventas ni movimientos. Las categorías sin productos no salen en Ventas.
 - **Ventas:** toca una categoría y luego **Agregar**. Lo agotado no se puede agregar desde la tarjeta. Para pagos que no son en efectivo, NEBULA pide confirmar que ya llegaron.

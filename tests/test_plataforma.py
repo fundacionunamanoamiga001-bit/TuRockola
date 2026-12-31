@@ -1716,6 +1716,15 @@ class T(unittest.TestCase):
   self.assertEqual([Person()(pa+'/api/menu/photo?id='+v)[0] for v in (str(i),'x','999')],[404]*3); f=sqlite3.connect(DATA+'/bares/%d/rockola.db'%ia,timeout=15); f.execute('INSERT INTO pos_photos(product,data) VALUES(?,?)',(i,b'\x89PNGfoto')); f.commit(); self.assertEqual(Person()(pa+'/api/menu/photo?id=%d'%i,raw=True)[1],b'\x89PNGfoto'); self.assertEqual(Person()(pb+'/api/menu/photo?id=%d'%j)[0],404); f.execute('UPDATE pos_products SET active=0 WHERE id=?',(i,)); f.commit(); self.assertEqual(Person()(pa+'/api/menu/photo?id=%d'%i)[0],404); f.execute('UPDATE pos_products SET active=1 WHERE id=?',(i,)); f.commit(); f.close()
   # Apagar en el Control Central rige de inmediato y conserva lo pedido; volver a encender lo deja igual. Lo apagado por el negocio no revive al reiniciar.
   put(ia,pay='vencido'); self.assertEqual((on(pa),ask()[0]),(False,409)); r=ok(a(q+'orders')); self.assertTrue(r['blocked']); self.assertEqual((len(r['items']),num(ia)['asked']),(2,2)); put(ia,pay='pagado'); put(ia,authorized=True); self.assertTrue(on(pa)); ok(a(q+'delivery',{'on':False})); stop(); start(); self.assertFalse(on(pa))
+ def test_22zzzzzzzzz_centro_de_servicios(self):
+  # Ninguna herramienta del portal queda por fuera ni repetida: cada una vive en una sola categoría.
+  import re; page=self.ok(Person()('/propietarios')); parts=re.split(r'<div class="svcIn" id="svc-(\w+)" hidden>',page.split('<script>\nconst $=')[0]); S=dict(zip(parts[1::2],parts[2::2])); self.assertEqual(list(S),['negocio','carta','pedidos','domicilios','portal','operacion','cuenta'])
+  where={'negocio':('brandForm','moreBrand','negocioTiles'),'carta':('cartaTiles',),'pedidos':('pedChips','pedidosTiles'),'domicilios':('domiciliario',),'portal':('seeClient','qr','printQr','copyLink','waLink','saveQr','prevBtn'),'operacion':('tiles',),'cuenta':('plan','payForm','help','payHist','passForm','mailForm')}
+  for k,ids in where.items():
+   for i in ids: self.assertEqual(([x for x in S if 'id="%s"'%i in S[x]],page.count('id="%s"'%i)),([k],1),i)
+  for i in ('payNow','billBox','verify','due','paused','posGo','groups','profileActs','out'): self.assertIn('id="%s"'%i,parts[0])
+  import owners
+  for k in owners.PERMS: self.assertRegex(page,r"\b%s:\['"%k)
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})
