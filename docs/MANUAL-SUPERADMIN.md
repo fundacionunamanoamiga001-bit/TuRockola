@@ -82,6 +82,7 @@ En **Resumen** toca **GESTIÓN GENERAL DE USUARIOS**. Ahí están todas las cuen
 - Todos entran en `/entrar` con su correo y su contraseña, sin códigos ni enlaces. Cualquier otra página de acceso también sirve: NEBULA lleva a cada quien a su panel.
 - Un correo es de una sola cuenta. Las cuentas antiguas sin correo entran con su usuario hasta que les asignes uno; búscalas con el filtro **Sin correo o con correo repetido**.
 - En **Administrar** cambias datos, correo, permisos, tipo y bar; generas o asignas contraseñas; pides que la cambien al entrar; cierras sesiones; desbloqueas, desactivas o eliminas.
+- **Mensajero** es un tipo de usuario: eliges su bar y entra por **EMPLEADOS** al POS de ese bar, solo a sus domicilios. En el filtro, **Empleado** también incluye a los mensajeros.
 - Ocho fallos seguidos bloquean una cuenta quince minutos. La del súper administrador no se bloquea por cuenta, solo se frena la conexión que falla.
 - **Cuentas nuevas por aprobar:** cualquiera puede llenar **CREAR NUEVA CUENTA** en `/cuenta`, pero no entra hasta que la apruebes. Tú eliges el tipo y el bar. Si es un dueño sin bar, usa **CREAR SU BAR**. A los empleados también los aprueba su propio bar, en **POS → Empleados**. Nadie puede registrarse como súper administrador.
 - **Mi cuenta de súper administrador:** ahí creas tu correo y contraseña nuevos con tu contraseña actual. También puedes en `/cuenta` → **CAMBIAR MI CORREO O CONTRASEÑA**, que sirve para todas las cuentas.

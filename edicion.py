@@ -33,12 +33,12 @@ ACTS={'usuario_clave':'Contraseña','usuario_forzar':'Cambio obligatorio de cont
 def acted(action,d,out,before,ip):
  """Deja también en el registro las acciones con botón propio (contraseña, estado, bloqueo, cambio de bar…)."""
  if action not in ACTS: return
- name=lambda k,b:cuentas.KINDS[k]+(' · '+multibar.get(b)['name'] if b and multibar.get(b) else '')
+ name=lambda k,b,r:cuentas.type_of(k,r)+(' · '+multibar.get(b)['name'] if b and multibar.get(b) else '')
  who=before and (before['kind'],before['bar_id'],before['ref'],before['email'] or before['username'])
  a,b={'usuario_clave':('','Restablecida'+(' · debe cambiarla al entrar' if d.get('force') is not False else '')),'usuario_forzar':(YES(d.get('on') is not True),YES(d.get('on') is True)),'usuario_sesiones':('','Cerradas'),'usuario_desbloquear':('','Desbloqueada'),
   'usuario_estado':(YES(before and before['active']).replace('Sí','Activa').replace('No','Desactivada'),'Activa' if d.get('active') is True else 'Desactivada'),'usuario_eliminar':(before and before['name'],'Eliminada'),'usuario_crear':('','Creada')}.get(action,('',''))
- if action=='usuario_mover': who=(out['kind'],out['bar'],out['ref'],who[3]); a,b=name(before['kind'],before['bar_id']),name(out['kind'],out['bar'])
- if action=='usuario_crear': who=(d['kind'],out['bar'],out['ref'],str(d.get('email') or ''))
+ if action=='usuario_mover': who=(out['kind'],out['bar'],out['ref'],who[3]); a,b=name(before['kind'],before['bar_id'],before['role']),name(out['kind'],out['bar'],out['role'])
+ if action=='usuario_crear': who=(out['kind'],out['bar'],out['ref'],str(d.get('email') or ''))
  if action=='usuario_editar':
   now=cuentas.get(before['kind'],before['bar_id'],before['ref']); rows=[(t,before[k],now[k]) for k,t in (('name','Nombre'),('email','Correo electrónico'),('phone','Teléfono'),('role','Rol')) if before[k]!=now[k]]
   if before['perms']!=now['perms']: rows.append(('Permisos',perm_names(before['kind'],before['perms']),perm_names(before['kind'],now['perms'])))
@@ -70,7 +70,7 @@ def sheet(kind,bar_id,ref):
  code=0
  if kind=='super':
   with multibar.platform() as c: x=c.execute('SELECT created FROM super_recovery').fetchone(); code=x['created'] if x else 0
- return {'account':{'kind':kind,'bar_id':bar_id,'ref':ref,'id':a['row']['id'],'type':cuentas.KINDS[kind],'name':a['name'],'email':a['email'],'username':a['username'],'role':a['role'],'perms':a['perms'],'active':a['active'],'status':r.get('status',''),'fixed':kind in cuentas.MAIN,'demo':bool(a['row']['demo'])},
+ return {'account':{'kind':kind,'bar_id':bar_id,'ref':ref,'id':a['row']['id'],'type':cuentas.type_of(kind,a['role']),'name':a['name'],'email':a['email'],'username':a['username'],'role':a['role'],'perms':a['perms'],'active':a['active'],'status':r.get('status',''),'fixed':kind in cuentas.MAIN,'demo':bool(a['row']['demo'])},
   'person':person_fields(kind,r),'photo':pic,'recovery':code,'log':recent(kind,bar_id,ref,40),'bar':bar_part(a['bar_id']) if a['bar_id'] else None}
 
 # ---------- guardar ----------

@@ -1520,6 +1520,27 @@ class T(unittest.TestCase):
   self.assertIn('Dueña Bar Geo Uno',{l['who'] for l in P()['log']}); db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%ia,timeout=15); db.execute('UPDATE geo_turnos SET in_at=in_at-40*86400,out_at=out_at-40*86400 WHERE user=?',(ids['Juan'],)); db.commit(); ok(a(G+'plazo',{'days':30})); self.assertEqual(a(G+'plazo',{'days':7})[0],400); self.assertEqual(db.execute('SELECT in_lat,out_lng,in_state,in_at>0 FROM geo_turnos WHERE user=?',(ids['Juan'],)).fetchall(),[(None,None,'eliminada',1)])
   ok(a(G+'borrar',{'all':True})); x=P(); self.assertEqual((sum(y['in_lat'] is not None for y in x['turns']),x['clients'],x['where'],len(x['turns']),x['site']['lat']),(0,[],[],2,1.2136)); db.close()
   p=Person(); ok(p(A+'/geo')); self.assertEqual(p.headers['X-Frame-Options'],'SAMEORIGIN')
+ def test_22zzz_mensajero_control_central(self):
+  ok=self.ok; stop(); start(); X='/api/super/'; Y=[]
+  for n in ('Uno','Dos'): Y.append(ok(SU(X+'onboard',{'name':'Bar Mens '+n,'plan':T.P['premium']['id'],'owner_name':'Dueña Mens '+n,'owner_email':'mens%s@c.co'%n})))
+  A,B=Y; find=lambda m: next(u for u in ok(SU(X+'usuarios'))['items'] if u['email']==m); key=lambda u:{'kind':u['kind'],'bar':u['bar_id'],'ref':u['ref']}; enter=lambda m,p=Person: (lambda o:(o,o('/api/entrar',{'email':m,'password':'inicial-22-m'})))(p())
+  self.assertEqual(list(ok(SU(X+'usuarios'))['kinds'].values()),['Propietario','Administrador','Empleado','Vendedor','Mensajero'])
+  new=lambda kind,mail,**e: SU(X+'usuario_crear',{'name':'Persona '+mail.split('@')[0],'email':mail,'phone':'3001234567','kind':kind,'bar':A['bar'],'role':'mesero','password':'inicial-22-m','force':False,**e})
+  self.assertEqual(new('mensajero','sin@mens.co',bar=0)[0],404); self.assertEqual(new('otro','sin@mens.co')[0],400)
+  r=ok(new('mensajero','moto@mens.co',perms=['cobrar','caja'])); self.assertEqual((r['kind'],r['bar']),('empleado',A['bar'])); u=find('moto@mens.co'); self.assertEqual((u['type'],u['role'],u['perms'],u['bar'],u['phone'],u['active']),('Mensajero','mensajero',[],'Bar Mens Uno',u['phone'],True)); self.assertIn('3001234567',u['phone'])
+  # Entra al POS de su bar, lo ven domicilios y geolocalización de ese bar, y no entra a otro.
+  a,b='/bar/'+A['slug'],'/bar/'+B['slug']; o,x=enter('moto@mens.co'); self.assertEqual(ok(x)['url'],a+'/pos'); ok(o(a+'/api/geo/entregas')); self.assertEqual((o(a+'/api/pos/accounts')[0],o(b+'/api/pos/accounts')[0]),(403,401)); self.assertEqual(o(b+'/api/geo/entregas')[0],401)
+  # Desactivar y activar.
+  ok(SU(X+'usuario_estado',{**key(u),'active':False})); self.assertEqual((enter('moto@mens.co')[1][0],o(a+'/api/geo/entregas')[0]),(403,401)); ok(SU(X+'usuario_estado',{**key(u),'active':True})); ok(enter('moto@mens.co')[1])
+  # Los otros tipos siguen igual.
+  for kind,url in (('propietario','/propietarios'),('administrador',a+'/admin'),('empleado',a+'/pos'),('vendedor','/vendedores')):
+   r=ok(new(kind,kind+'@mens.co',**({'perms':['ventas','mesas']} if kind=='empleado' else {}))); w=find(kind+'@mens.co'); self.assertEqual((r['kind'],w['kind'],w['type'],ok(enter(kind+'@mens.co')[1])['url']),(kind,kind,{'propietario':'Propietario','administrador':'Administrador','empleado':'Empleado','vendedor':'Vendedor'}[kind],url))
+  self.assertEqual((find('empleado@mens.co')['role'],find('empleado@mens.co')['perms']),('mesero',['ventas','mesas']))
+  # Editar el tipo: empleado -> mensajero -> empleado en el mismo bar, y cambio de bar conservando el rol.
+  mv=lambda m,to,bar,**e: SU(X+'usuario_mover',{**key(find(m)),'to_kind':to,'to_bar':bar,'auth':SUPER_KEY,**e}); e='empleado@mens.co'; ref=find(e)['ref']; ok(mv(e,'mensajero',A['bar'])); self.assertEqual((find(e)['type'],find(e)['perms'],find(e)['ref']),('Mensajero',[],ref)); self.assertEqual(mv(e,'mensajero',A['bar'])[0],400)
+  ok(mv(e,'empleado',A['bar'],role='cajero')); self.assertEqual((find(e)['type'],find(e)['role'],find(e)['ref']),('Empleado','cajero',ref)); self.assertEqual(mv(e,'empleado',A['bar'],role='mesero')[0],400); ok(mv(e,'empleado',B['bar'],role='mesero')); self.assertEqual((find(e)['role'],find(e)['bar_id']),('cajero',B['bar']))
+  ok(mv('moto@mens.co','mensajero',B['bar'])); u=find('moto@mens.co'); self.assertEqual((u['type'],u['bar_id']),('Mensajero',B['bar'])); o,x=enter('moto@mens.co'); self.assertEqual(ok(x)['url'],b+'/pos'); self.assertEqual(o(a+'/api/geo/entregas')[0],401)
+  ok(mv('vendedor@mens.co','mensajero',A['bar'])); self.assertEqual(find('vendedor@mens.co')['type'],'Mensajero'); ok(mv('vendedor@mens.co','administrador',A['bar'])); self.assertEqual(find('vendedor@mens.co')['type'],'Administrador')
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})
