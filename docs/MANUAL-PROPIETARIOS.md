@@ -120,9 +120,12 @@ Vienen apagados. Actívalos en **POS → PEDIDOS → RECIBIR DOMICILIOS** o en *
 En **POS → PEDIDOS** está el link de tu bar: cópialo, envíalo por WhatsApp o muestra su código QR. El cliente pone celular y nombre, y llega directo a la carta. Para que pida desde su casa, activa los domicilios.
 
 ## Solicitar un domiciliario
-En tu portal toca **SOLICITAR DOMICILIARIO**, escribe una observación si hace falta y envíala. Les llega a los mensajeros activos de todos los bares de NEBULA, que ven el nombre, la dirección, la ciudad, la hora y tu observación. Ahí mismo ves quién aceptó y el estado: Pendiente, Aceptado, En camino, Finalizado o Cancelado.
 
-Para registrar un mensajero: **Empleados y permisos → Nuevo empleado → Rol: Mensajero**. Entra por **Empleados** con su correo y solo ve las solicitudes de domiciliario. Debe tener la página abierta para que le suenen.
+En tu portal toca **SOLICITAR DOMICILIARIO**, elige el mensajero (de tu bar o de otro), escribe la dirección de entrega y envía. Solo a ese mensajero le llega. Verás cuando lo acepte, recoja, vaya en camino y entregue. Mientras no lo acepte puedes cambiar de mensajero; si dice que no puede, eliges otro. El nombre, la dirección y el teléfono que escribas los verá ese mensajero.
+
+Registra la dirección y el punto de tu negocio en **Geolocalización → Establecimiento** para que sepa dónde recoger.
+
+Para registrar un mensajero: **Empleados y permisos → Nuevo empleado → Rol: Mensajero**. Entra por **Empleados** y solo ve **MIS DOMICILIOS**: lo que le asignan, nada más del bar. Debe tener la página abierta para que le suene.
 
 ## Geolocalización
 
@@ -130,7 +133,7 @@ Para registrar un mensajero: **Empleados y permisos → Nuevo empleado → Rol: 
 - **Establecimiento:** guarda la dirección y toca en el mapa el punto de tu negocio, o usa la ubicación del equipo si estás allí.
 - **Entrada y salida:** al entrar con INGRESAR, el POS registra la entrada del empleado y su equipo le pide permiso de ubicación. Para terminar toca **REGISTRAR SALIDA**; el botón Salir solo cierra la sesión. Si no da permiso queda la hora, sin ubicación, y puede trabajar igual.
 - **Sin internet:** la entrada o salida se guarda en ese equipo con su hora y se envía sola al volver la conexión (hasta 7 días). No borres los datos del navegador antes de eso.
-- **Domicilios:** en la pestaña Domicilios asigna cada pedido a uno de tus mensajeros. Él lo ve en su POS, abre la ruta y lo marca En camino o Entregado. Esto no cambia el pedido ni la cuenta del POS.
+- **Domicilios:** en la pestaña Domicilios asigna cada pedido a uno de tus mensajeros. Él lo ve en MIS DOMICILIOS, lo acepta, abre la ruta y marca Recogido, En camino y Entregado. Tú decides si ve el teléfono del cliente. Esto no cambia el pedido ni la cuenta del POS.
 - **Clientes:** en un pedido a domicilio pueden compartir su ubicación si quieren. Con la dirección basta; para verla en el mapa, toca **Ubicar en el mapa**.
 - **Privacidad:** no hay seguimiento. Eliges cuánto se guardan las ubicaciones, puedes borrarlas y ves quién las consultó. Avisa a tu personal que usas este registro.
 

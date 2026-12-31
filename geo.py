@@ -7,7 +7,7 @@ from pos import Stop
 
 DAYS=(30,60,90,180,365); KEEP=90                 # días que se conservan las coordenadas
 LATE=120; OLDEST=7*86400; FORGOT=16*3600         # sincronizado después · lo más viejo que se recibe · ingreso sin salida
-STATES={'pendiente':'Pendiente','asignado':'Asignado','camino':'En camino','entregado':'Entregado','cancelado':'Cancelado'}
+STATES={'pendiente':'Pendiente','asignado':'Asignado','aceptado':'Aceptado','recogido':'Recogido','camino':'En camino','entregado':'Entregado','cancelado':'Cancelado'}
 OPEN=('pendiente','asignado','camino'); WHY=('denegado','sin_senal','no_disponible')   # por qué un registro no trae ubicación
 
 def setup(c):
@@ -22,11 +22,16 @@ def setup(c):
  CREATE TABLE IF NOT EXISTS geo_eventos(id INTEGER PRIMARY KEY AUTOINCREMENT,key TEXT NOT NULL UNIQUE,entrega INTEGER NOT NULL,user INTEGER NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,lat REAL,lng REAL,acc INTEGER,at INTEGER NOT NULL,got INTEGER NOT NULL);
  CREATE INDEX IF NOT EXISTS geo_eventos_entrega ON geo_eventos(entrega,id);
  CREATE TABLE IF NOT EXISTS geo_accesos(id INTEGER PRIMARY KEY AUTOINCREMENT,who TEXT NOT NULL,what TEXT NOT NULL,created INTEGER NOT NULL);''')
+ have={r['name'] for r in c.execute('PRAGMA table_info(geo_entregas)')}
+ for k,kind in (('accepted','INTEGER'),('picked','INTEGER'),('show_phone','INTEGER NOT NULL DEFAULT 1')):
+  if k not in have: c.execute('ALTER TABLE geo_entregas ADD COLUMN %s %s'%(k,kind))
  c.execute("INSERT OR IGNORE INTO settings VALUES('geo_dias',?)",(str(KEEP),)); c.execute("INSERT OR IGNORE INTO settings VALUES('geo_sitio','{}')")
 def start():
  """Borra las coordenadas vencidas aunque nadie abra el módulo."""
  def work():
   while True:
+   try: mensajeros.forget(int(time.time())-KEEP*86400)
+   except sqlite3.Error as e: print('Domicilios:',type(e).__name__,flush=True)
    for b in multibar.all_bars():
     if b['status']=='archived': continue
     try:
@@ -120,8 +125,9 @@ def sync(c):
  now=int(time.time())
  for was,to in (('rejected','cancelado'),('served','entregado')): c.execute("UPDATE geo_entregas SET status=?,closed=? WHERE status IN ('pendiente','asignado','camino') AND order_id IN (SELECT id FROM orders WHERE status=?)",(to,now,was))
 def couriers(c): return pos.rows(c,"SELECT id,COALESCE(NULLIF(full_name,''),name) AS name FROM pos_users WHERE role=? AND active=1 ORDER BY 2",mensajeros.ROLE)
+def step_of(r): return r['status'] if r['status']!='asignado' else 'recogido' if r['picked'] else 'aceptado' if r['accepted'] else 'asignado'
 def shown(r):
- return {**{k:r[k] for k in ('id','order_id','client','contact','address','note','lat','lng','courier','courier_name','status','created','assigned','onway','closed')},'state':STATES[r['status']]}
+ return {**{k:r[k] for k in ('id','order_id','client','contact','address','note','lat','lng','courier','courier_name','status','created','assigned','accepted','picked','onway','closed','show_phone')},'state':STATES[step_of(r)]}
 def waiting(c):
  """Pedidos a domicilio del POS que todavía no tienen mensajero."""
  return pos.rows(c,"SELECT o.id AS order_id,o.address,o.note,o.contact,o.phone,o.created,COALESCE(u.name,'') AS client,g.lat,g.lng FROM orders o LEFT JOIN customers u ON u.phone=o.phone LEFT JOIN geo_pedidos g ON g.order_id=o.id WHERE o.delivery=1 AND o.status IN ('pending','accepted') AND NOT EXISTS(SELECT 1 FROM geo_entregas e WHERE e.order_id=o.id) ORDER BY o.id LIMIT 100")
@@ -142,7 +148,7 @@ def deliver(c,user,d):
    address=pos.words(d.get('address'),120)
    if len(address)<6: raise Stop('Escribe la dirección de entrega.')
    lat,lng,_=spot(d); eid=c.execute('INSERT INTO geo_entregas(key,client,contact,address,note,lat,lng,from_address,from_lat,from_lng,actor,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(key,pos.words(d.get('client'),60),pos.words(d.get('contact'),20),address,pos.words(d.get('note'),160),lat,lng,s['address'],s['lat'],s['lng'],user['name'],now)).lastrowid
-  if d.get('courier'): deliver(c,user,{'do':'assign','id':eid,'courier':d['courier']})
+  if d.get('courier'): deliver(c,user,{'do':'assign','id':eid,'courier':d['courier'],'phone':d.get('phone')})
   return {'ok':True,'id':eid}
  e=pos.one(c,'SELECT * FROM geo_entregas WHERE id=?',number(d.get('id')))
  if not e: raise Stop('Domicilio no encontrado.',404)
@@ -150,7 +156,8 @@ def deliver(c,user,d):
  if do=='assign':
   who=next((x for x in couriers(c) if x['id']==number(d.get('courier'))),None)
   if not who: raise Stop('Elige un mensajero activo.',409)
-  if e['courier']!=who['id']: c.execute("UPDATE geo_entregas SET courier=?,courier_name=?,status='asignado',assigned=?,onway=NULL WHERE id=?",(who['id'],who['name'],now,e['id'])); event(c,e['id'],user,'Asignado a '+who['name'],'n%d-%d-%d'%(e['id'],who['id'],time.time_ns()),now,now)
+  if type(d.get('phone')) is bool: c.execute('UPDATE geo_entregas SET show_phone=? WHERE id=?',(1 if d['phone'] else 0,e['id']))
+  if e['courier']!=who['id']: c.execute("UPDATE geo_entregas SET courier=?,courier_name=?,status='asignado',assigned=?,accepted=NULL,picked=NULL,onway=NULL WHERE id=?",(who['id'],who['name'],now,e['id'])); event(c,e['id'],user,'Asignado a '+who['name'],'n%d-%d-%d'%(e['id'],who['id'],time.time_ns()),now,now)
  elif do=='cancel': c.execute("UPDATE geo_entregas SET status='cancelado',closed=? WHERE id=?",(now,e['id'])); event(c,e['id'],user,'Cancelado','c%d'%e['id'],now,now)
  elif do=='place': lat,lng,_=spot(d,True); c.execute('UPDATE geo_entregas SET lat=?,lng=? WHERE id=?',(lat,lng,e['id']))
  else: raise Stop('Acción no válida.')
@@ -159,9 +166,11 @@ def event(c,eid,user,action,key,at,now,place=(None,None,None)): c.execute('INSER
 def carrier(user):
  if user['admin'] or user['role']!=mensajeros.ROLE: raise Stop('Esta sección es solo para mensajeros.',403)
 def bag(c,user):
- """Los domicilios que este mensajero tiene asignados en su propio bar."""
- carrier(user); sync(c); return {'site':site(c),'items':[shown(r) for r in c.execute("SELECT * FROM geo_entregas WHERE courier=? AND (status IN ('asignado','camino') OR closed>?) ORDER BY status IN ('asignado','camino') DESC,id DESC LIMIT 30",(user['id'],int(time.time())-86400))]}
-STEPS={'onway':('En camino',('asignado',),'camino'),'delivered':('Entregado',('asignado','camino'),'entregado'),'release':('No puede hacerlo',('asignado','camino'),'pendiente'),'share':('Compartió su ubicación',('asignado','camino'),'')}
+ """Solo los domicilios que este mensajero tiene asignados en su propio bar."""
+ carrier(user); sync(c); s=site(c)
+ return {'items':[mensajeros.card('geo','D-%d'%r['id'],s['name'],{'address':r['from_address'] or s['address'],'city':s['city'],'lat':s['lat'] if r['from_lat'] is None else r['from_lat'],'lng':s['lng'] if r['from_lat'] is None else r['from_lng']},r['client'],{'address':r['address'],'lat':r['lat'],'lng':r['lng']},r['contact'] if r['show_phone'] else '',{**shown(r),'status':step_of(r)}) for r in c.execute("SELECT * FROM geo_entregas WHERE courier=? AND (status IN ('asignado','camino') OR closed>?) ORDER BY id DESC LIMIT 60",(user['id'],int(time.time())-86400))]}
+MOVING=('asignado','aceptado','recogido','camino')   # el orden que sigue el mensajero: acción -> (título, desde, hasta)
+STEPS={'accept':('Aceptado',('asignado',),'aceptado'),'picked':('Recogió el pedido',('aceptado',),'recogido'),'onway':('En camino',('recogido',),'camino'),'delivered':('Entregado',('camino',),'entregado'),'release':('No puede hacerlo',MOVING,'pendiente'),'share':('Compartió su ubicación',MOVING,'')}
 def advance(c,user,d):
  """El mensajero actualiza su domicilio. La ubicación va solo si la quiso enviar con esa acción."""
  carrier(user); key=key_of(d); at,now=when_of(d); place=spot(d); step=STEPS.get(d.get('do'))
@@ -169,13 +178,14 @@ def advance(c,user,d):
  if pos.one(c,'SELECT 1 FROM geo_eventos WHERE key=?',key): return {'ok':True}
  sync(c); e=pos.one(c,'SELECT * FROM geo_entregas WHERE id=?',number(d.get('id')))
  if not e or e['courier']!=user['id']: raise Stop('Este domicilio ya no está a tu nombre.',409)
- title,since,to=step
- if e['status']==to: return {'ok':True}
- if e['status'] not in since: raise Stop('Este domicilio está %s.'%STATES[e['status']].lower(),409)
+ title,since,to=step; now_in=step_of(e)
+ if now_in==to: return {'ok':True}
+ if now_in not in since: raise Stop('Este domicilio está %s.'%STATES[now_in].lower(),409)
  if not to and place[0] is None: raise Stop('No llegó la ubicación.')
- if to=='camino': c.execute("UPDATE geo_entregas SET status='camino',onway=? WHERE id=?",(at,e['id']))
+ if to in ('aceptado','recogido'): c.execute('UPDATE geo_entregas SET %s=? WHERE id=?'%{'aceptado':'accepted','recogido':'picked'}[to],(at,e['id']))
+ elif to=='camino': c.execute("UPDATE geo_entregas SET status='camino',onway=? WHERE id=?",(at,e['id']))
  elif to=='entregado': c.execute("UPDATE geo_entregas SET status='entregado',closed=? WHERE id=?",(at,e['id']))
- elif to=='pendiente': c.execute("UPDATE geo_entregas SET status='pendiente',courier=0,courier_name='',assigned=NULL,onway=NULL WHERE id=?",(e['id'],))
+ elif to=='pendiente': c.execute("UPDATE geo_entregas SET status='pendiente',courier=0,courier_name='',assigned=NULL,accepted=NULL,picked=NULL,onway=NULL WHERE id=?",(e['id'],))
  event(c,e['id'],user,title,key,at,now,place); return {'ok':True}
 
 # ---------- panel del negocio ----------
@@ -217,7 +227,7 @@ def write(c,user,action,d):
  if action=='borrar':
   # Elimina las coordenadas de un registro, o todas las que hay. La hora de entrada y salida queda.
   if d.get('all') is True:
-   c.execute("UPDATE geo_turnos SET in_lat=NULL,in_lng=NULL,in_acc=NULL,in_state='eliminada' WHERE in_lat IS NOT NULL"); c.execute("UPDATE geo_turnos SET out_lat=NULL,out_lng=NULL,out_acc=NULL,out_state='eliminada' WHERE out_lat IS NOT NULL"); c.execute('DELETE FROM geo_pedidos'); c.execute('UPDATE geo_eventos SET lat=NULL,lng=NULL,acc=NULL'); c.execute("UPDATE geo_entregas SET lat=NULL,lng=NULL WHERE status IN ('entregado','cancelado')"); seen(c,user,'Borró todas las ubicaciones guardadas')
+   c.execute("UPDATE geo_turnos SET in_lat=NULL,in_lng=NULL,in_acc=NULL,in_state='eliminada' WHERE in_lat IS NOT NULL"); c.execute("UPDATE geo_turnos SET out_lat=NULL,out_lng=NULL,out_acc=NULL,out_state='eliminada' WHERE out_lat IS NOT NULL"); c.execute('DELETE FROM geo_pedidos'); c.execute('UPDATE geo_eventos SET lat=NULL,lng=NULL,acc=NULL'); c.execute("UPDATE geo_entregas SET lat=NULL,lng=NULL WHERE status IN ('entregado','cancelado')"); mensajeros.forget(now+1,multibar.current_id()); seen(c,user,'Borró todas las ubicaciones guardadas')
   else:
    r=pos.one(c,'SELECT id,name FROM geo_turnos WHERE id=?',number(d.get('id')))
    if not r: raise Stop('Registro no encontrado.',404)

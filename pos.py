@@ -7,7 +7,7 @@ PERMS={'ventas':'Registrar consumos y ventas','cobrar':'Cobrar','pedidos':'Gesti
  'productos':'Productos y precios','inventario':'Inventario','caja':'Abrir y cerrar caja','retiros':'Retiros de caja',
  'compras':'Compras y gastos','reportes':'Ver reportes','finanzas':'Ver costos y utilidad','descuento':'Aplicar descuentos',
  'anular':'Anular y devolver','negativo':'Vender sin existencias','fiados':'Fiar a clientes'}
-ROLES={'administrador':list(PERMS),'cajero':['ventas','cobrar','pedidos','mesas','caja'],'mesero':['ventas','pedidos','mesas'],'atencion':['pedidos'],mensajeros.ROLE:[]}   # el mensajero solo ve las solicitudes de domiciliario
+ROLES={'administrador':list(PERMS),'cajero':['ventas','cobrar','pedidos','mesas','caja'],'mesero':['ventas','pedidos','mesas'],'atencion':['pedidos'],mensajeros.ROLE:[]}   # el mensajero solo ve los domicilios que le asignan
 ADMIN={'id':0,'name':'Administrador','role':'administrador','perms':list(PERMS),'admin':True}
 CASH='Efectivo'
 BACKUPS=7
@@ -151,7 +151,8 @@ def set_photo(c,pid,v):
  c.execute('INSERT OR REPLACE INTO pos_photos VALUES(?,?)',(pid,data)); c.execute('UPDATE pos_products SET photo=? WHERE id=?',(int(time.time()),pid))
 def photo(h,c,pid,category=0):
  """Imagen de un producto o de una categoría del bar, solo para su personal."""
- if not current(h,c): return None
+ user=current(h,c)
+ if not user or only_courier(user): return None
  if category: return categorias.picture(c,category)
  r=one(c,'SELECT data FROM pos_photos WHERE product=?',pid); return bytes(r['data']) if r else None
 LOW="active=1 AND track=1 AND stock<=minimum"
@@ -535,7 +536,7 @@ def current(h,c):
  token=h.cookie('pos')
  if not token: return None
  u=one(c,'SELECT u.* FROM pos_sessions s JOIN pos_users u ON u.id=s.user WHERE s.token=? AND s.expires>? AND u.active=1',hashlib.sha256(token.encode()).hexdigest(),int(time.time()))
- return {'id':u['id'],'name':u['name'],'role':u['role'],'perms':json.loads(u['perms']),'admin':False} if u else None
+ return {'id':u['id'],'name':u['name'],'role':u['role'],'perms':[] if u['role']==mensajeros.ROLE else json.loads(u['perms']),'admin':False} if u else None
 
 def get(h,c,path,args):
  user=current(h,c)
@@ -546,7 +547,13 @@ def get(h,c,path,args):
 def courier(f,*args):
  try: return f(*args)
  except multibar.Stop as e: raise Stop(str(e),e.status)
+def only_courier(user): return not user['admin'] and user['role']==mensajeros.ROLE
+CLOSED='Tu cuenta de mensajero solo abre tus domicilios.'
 def read(c,user,what,q):
+ if only_courier(user):   # lista cerrada: lo que no está aquí no existe para un mensajero
+  if what=='domiciliario': return courier(mensajeros.board,user)
+  if what=='me': return {'user':user,'perm_names':{},'roles':{},'methods':[],'name':setting(c,'pos_name'),'nit':'','cash_open':False,'low':0}
+  raise Stop(CLOSED,403)
  if what in servicio.READS: return servicio.read(c,user,what,q)
  if what=='domiciliario': return courier(mensajeros.board,user)
  finance='finanzas' in user['perms']
@@ -659,6 +666,7 @@ def post(h,c,path,d,admin_password):
 
 def write(c,user,action,d,admin_password):
  now=int(time.time()); force=d.get('force') is True; ok={'ok':True}
+ if only_courier(user) and action!='domiciliario': raise Stop(CLOSED,403)
  if action in servicio.WRITES: return servicio.write(c,user,action,d)
  if action=='domiciliario':
   me=one(c,'SELECT name,full_name FROM pos_users WHERE id=?',user['id']); return courier(mensajeros.act,user,me and (me['full_name'] or me['name']) or user['name'],d)

@@ -207,7 +207,7 @@ def listing():
  for a in found:
   r=book[key(a)]
   perms=['Control total de NEBULA'] if a['kind']=='super' else ['Panel completo de su bar'] if a['kind'] in ('admin','administrador') else [owners.PERMS[p] for p in a['perms']] if a['kind']=='propietario' else [pos.PERMS[p] for p in a['perms'] if p in pos.PERMS] if a['kind']=='empleado' else ['Portal de vendedores']
-  if a['role']==COURIER and not perms: perms=['Solo domicilios']
+  if a['role']==COURIER: perms=['Solo domicilios']
   out.append({'kind':a['kind'],'bar_id':a['bar_id'],'ref':a['ref'],'type':type_of(a['kind'],a['role']),'name':a['name'],'email':a['email'],'phone':a['phone'],'username':a['username'],'role':a['role'],'perms':a['perms'],'perm_names':perms,'bar':bars.get(a['bar_id'],''),'active':a['active'],'locked':r['locked']>now,
    'must_change':bool(a['must'] or r['must_change']),'created':a['created'],'last_login':max(a['last_login'],r['last_login']),'repeated':bool(a['email']) and not r['email'],'fixed':a['kind'] in MAIN,'sign':a.get('sign',''),'demo':bool(r['demo']),'city':towns.get(a['ref'],('',))[0] if a['kind']=='vendedor' else places.get(a['bar_id'],{}).get('city','')})
  with multibar.platform() as c:
