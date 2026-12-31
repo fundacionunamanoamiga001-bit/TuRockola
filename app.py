@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia, mensajeros, avisos, geo, inscripciones
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia, mensajeros, avisos, geo, inscripciones, colaboradores
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -860,6 +860,12 @@ class Handler(BaseHTTPRequestHandler):
     who=(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('bar') or [''])[0]
     try: return self.send(200,bajas.check(int(who) if re.fullmatch(r'\d{1,6}',who) else 0))
     except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+   if p=='/api/super/colaboradores': return self.send(200,colaboradores.listing())
+   if p=='/api/super/colaborador_foto':
+    q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query); whole=lambda k:int(q[k][0]) if re.fullmatch(r'\d{1,9}',(q.get(k) or [''])[0]) else -1
+    try: raw=colaboradores.picture((q.get('kind') or [''])[0],whole('bar'),whole('ref'))
+    except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+    return self.send(200,raw,'image/png' if raw[:4]==b'\x89PNG' else 'image/webp' if raw[8:12]==b'WEBP' else 'image/jpeg')
    if p=='/api/super/domicilios': return self.send(200,mensajeros.policy())
    if p=='/api/super/inscripciones': return self.send(200,inscripciones.listing())
    if p=='/api/super/usuarios': return self.send(200,{**cuentas.listing(),'changes':edicion.recent()})
