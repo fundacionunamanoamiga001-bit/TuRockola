@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia, mensajeros, avisos, geo, inscripciones, colaboradores
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia, mensajeros, avisos, geo, inscripciones, colaboradores, despachos
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -326,7 +326,7 @@ def init_bar(bar_id):
    counts=c.execute('SELECT (SELECT COUNT(*) FROM customers),(SELECT COUNT(*) FROM credits),(SELECT COALESCE(SUM(delta),0) FROM credits),(SELECT COUNT(*) FROM requests)').fetchone()
    print('Bar',bar_id,'| base:',multibar.path(),'| clientes: %d | movimientos: %d | créditos: %d | solicitudes: %d'%tuple(counts),flush=True)
 for _bar in multibar.all_bars(): init_bar(_bar['id'])
-avisos.setup(); mensajeros.setup(); mensajeros.start(); cuentas.setup(); productos.start(); rescate.setup_platform(); edicion.setup(); autorregistro.setup(); autorregistro.start(); geo.start(); inscripciones.setup()
+avisos.setup(); mensajeros.setup(); despachos.setup(); mensajeros.start(); cuentas.setup(); productos.start(); rescate.setup_platform(); edicion.setup(); autorregistro.setup(); autorregistro.start(); geo.start(); inscripciones.setup()
 def daily_backup():
  while True:
   try:
@@ -866,6 +866,14 @@ class Handler(BaseHTTPRequestHandler):
     try: raw=colaboradores.picture((q.get('kind') or [''])[0],whole('bar'),whole('ref'))
     except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
     return self.send(200,raw,'image/png' if raw[:4]==b'\x89PNG' else 'image/webp' if raw[8:12]==b'WEBP' else 'image/jpeg')
+   if p in ('/api/super/domicilios_negocios','/api/super/domicilios_negocio','/api/super/negocio_logo'):
+    q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query); whole=lambda k:int(q[k][0]) if re.fullmatch(r'\d{1,9}',(q.get(k) or [''])[0]) else 0
+    if p.endswith('negocios'): return self.send(200,despachos.listing())
+    if p.endswith('_logo'):
+     b=multibar.get(whole('bar')); raw=bytes(b['logo']) if b and b['logo'] else None
+     return self.send(200,raw,'image/png' if raw[:4]==b'\x89PNG' else 'image/jpeg') if raw else self.send(404,{'error':'Sin logo.'})
+    try: return self.send(200,despachos.one(whole('bar'),whole('before')))
+    except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
    if p=='/api/super/domicilios': return self.send(200,mensajeros.policy())
    if p=='/api/super/inscripciones': return self.send(200,inscripciones.listing())
    if p=='/api/super/usuarios': return self.send(200,{**cuentas.listing(),'changes':edicion.recent()})
@@ -965,6 +973,7 @@ class Handler(BaseHTTPRequestHandler):
     if action=='usuario_eliminar' and d.get('confirm') is not True: raise multibar.Stop('Confirma que quieres eliminar la cuenta.')
     before=cuentas.get(str(d.get('kind')),cuentas.number(d.get('bar')),cuentas.number(d.get('ref'))) if action in edicion.ACTS and action!='usuario_crear' else None
     out=cuentas.manage(action,d,self.ip()); edicion.acted(action,d,out,before,self.ip()); return self.send(200,out)
+   if action=='domicilios_control': return self.send(200,despachos.change(d))
    if action=='domicilios_reintentos': return self.send(200,mensajeros.configure(d))
    if action.startswith('inscripcion_'): return self.send(200,inscripciones.manage(action,d,self.ip()))
    if action=='ficha_guardar':

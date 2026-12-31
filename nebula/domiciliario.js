@@ -38,7 +38,7 @@ function portal(sitio,api,activo){
    a.append(boton('Cancelar solicitud','no',function(){if(confirm(x.courier?'¿Cancelar el domicilio de '+x.courier+'?':'¿Cancelar esta solicitud?'))hacer(async function(){await api('domiciliario_cancelar',{id:x.id});aviso='Cancelaste el domicilio S-'+x.id+'.'})}));d.append(a)}return d}
  function pintar(){sitio.hidden=!activo();var c=[],n=datos?datos.items:[],va=n.filter(abierta),ya=n.filter(function(x){return !abierta(x)});
   if(aviso){var w=el('div','doW',aviso);w.setAttribute('role','status');w.append(boton('Entendido','',function(){aviso='';pintar()}));c.push(w)}
-  if(abierto&&datos){form=form||crear();c.push(form)}
+  if(datos&&datos.blocked){form=null;if(error===datos.blocked)error='';if(abierto)c.push(el('p','doX',datos.blocked))}else if(abierto&&datos){form=form||crear();c.push(form)}
   var er=el('p','doX',error);er.setAttribute('role','alert');c.push(er);if(va.length){c.push(el('h2','doT','Tus domicilios'));va.forEach(function(x){c.push(fila(x))})}
   if(ya.length){var d=el('details','card'),s=el('summary','','Solicitudes anteriores');d.open=!!(caja.querySelector('details')||{}).open;d.append(s);ya.forEach(function(x){d.append(fila(x))});c.push(d)}caja.replaceChildren.apply(caja,c);if(mapa)mapa.pintar()}
  var DICE={aceptado:' aceptó el domicilio S-',recogido:' recogió el domicilio S-',camino:' va en camino con el domicilio S-',entregado:' entregó el domicilio S-'};

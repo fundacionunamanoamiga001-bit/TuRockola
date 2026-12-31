@@ -1466,7 +1466,7 @@ class T(unittest.TestCase):
    while len(got)<n and time.time()<end: time.sleep(.05)
    time.sleep(.15); out=sorted(g[0][1:] for g in got); got.clear(); return out
   def bar(name,mail,**e):
-   r=ok(SU(X+'onboard',{'name':name,'plan':T.P['premium']['id'],'owner_name':'Dueña '+name,'owner_email':mail,**e})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-mensajero-22','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-mensajero-22'})); return a,'/bar/%s/api/pos/'%r['slug'],r['bar']
+   r=ok(SU(X+'onboard',{'name':name,'plan':T.P['premium']['id'],'owner_name':'Dueña '+name,'owner_email':mail,**e})); ok(SU(X+'domicilios_control',{'bar':r['bar'],'pay':'pagado'})); ok(SU(X+'domicilios_control',{'bar':r['bar'],'authorized':True})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-mensajero-22','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-mensajero-22'})); return a,'/bar/%s/api/pos/'%r['slug'],r['bar']
   a,pa,ia=bar('Bar Uno Z','z1@c.co'); b,pb,ib=bar('Bar Dos Z','z2@c.co'); ok(a('/api/owner/brand',{'name':'Bar Uno Z','address':'Calle 10 # 5-20','city':'Pasto'}))
   def staff(o,p,n,role,**e):
    ok(o(p+'user',{'name':n,'full_name':n+' Completo','email':n.lower()+'@z.co','role':role,'password':'segura-22z-x','force':False,**e})); m=Person(); ok(m('/api/entrar',{'email':n.lower()+'@z.co','password':'segura-22z-x'})); return m
@@ -1639,6 +1639,32 @@ class T(unittest.TestCase):
   f=I['Col Moto']['account']; self.assertFalse(I['Col Moto']['photo']); png=b'\x89PNG\r\n\x1a\nfoto'; db=sqlite3.connect(DATA+'/bares/%d/rockola.db'%B['bar'],timeout=15); db.execute("INSERT INTO profile_photos VALUES('empleado',?,?)",(str(f['ref']),png)); db.commit(); db.close(); self.assertTrue(next(x for x in get()['items'] if x['name']=='Col Moto')['photo']); url=X+'colaborador_foto?kind=empleado&bar=%d&ref=%d'
   self.assertEqual((SU(url%(f['bar'],f['ref']),raw=True)[1],SU(url%(A['bar'],f['ref']+500))[0],SU(X+'colaborador_foto?kind=x&bar=1&ref=1')[0]),(png,404,404)); own=Person(); ok(own('/api/owner/reset',{'token':A['link'].split('=')[1],'password':'clave-duena-c','invite':True})); emp=Person(); ok(emp('/api/entrar',{'email':'cajera@col.co','password':'inicial-22-c'}))
   for w in (own,emp,Person()): self.assertEqual([w(q)[0] for q in (X+'colaboradores',url%(f['bar'],f['ref']))],[401,401])
+ def test_22zzzzzz_control_de_domicilios(self):
+  ok=self.ok; X='/api/super/'; O='/api/owner/domiciliario'; P=DATA+'/plataforma.db'; import threading
+  def bar(n):
+   r=ok(SU(X+'onboard',{'name':'Bar Dom '+n,'plan':T.P['premium']['id'],'owner_name':'Dueña Dom '+n,'owner_email':'dom%s@c.co'%n})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-dom-2027','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-dom-2027'})); return a,'/bar/'+r['slug'],r['bar']
+  a,pa,ia=bar('Uno')
+  # Al estrenar el módulo, los negocios que ya existían siguen pidiendo, sin inventarles un pago. Los que llegan después empiezan apagados.
+  stop(); db=sqlite3.connect(P); db.execute('DROP TABLE IF EXISTS courier_control'); db.commit(); db.close(); start(); b,pb,ib=bar('Dos')
+  row=lambda i:next(x for x in ok(SU(X+'domicilios_negocios'))['items'] if x['bar']==i); st=lambda i:(lambda x:(x['authorized'],x['pay_name'],x['can']))(row(i)); new=lambda o,n:o(O,{'key':'clave-dom-'+n,'address':'Carrera 9 # 1-20'}); put=lambda i,**v:SU(X+'domicilios_control',{'bar':i,**v}); num=lambda i:(lambda x:(x['total'],x['done'],x['open'],x['cancelled']))(row(i))
+  self.assertEqual((st(ia),st(ib)),((True,'SIN DEFINIR',True),(False,'PENDIENTE DE PAGO',False))); stop(); start(); self.assertEqual(st(ib),(False,'PENDIENTE DE PAGO',False)); self.assertEqual((row(ia)['last'],num(ia)),(0,(0,0,0,0)))
+  r=ok(new(a,'1')); self.assertEqual(num(ia),(1,0,1,0)); self.assertAlmostEqual(row(ia)['last'],time.time(),delta=30); self.assertEqual(new(b,'1')[0],403); self.assertIn('pendiente de pago',ok(b(O))['blocked']); self.assertEqual((ok(a(O))['blocked'],num(ib)),('',(0,0,0,0)))
+  # Solo con el pago al día se enciende; solo con las dos cosas se pide. Rige de inmediato.
+  self.assertEqual(put(ib,authorized=True)[0],409); ok(put(ib,pay='pagado')); self.assertEqual((st(ib),new(b,'2')[0]),((False,'PAGADO',False),403)); ok(put(ib,authorized=True)); ok(new(b,'3'))
+  for pay in ('pendiente','vencido'): ok(put(ib,pay=pay)); self.assertEqual((new(b,'4')[0],st(ib)[2]),(403,False)); ok(b(O))
+  ok(put(ib,pay='pagado')); ok(new(b,'5')); ok(put(ib,authorized=False)); self.assertEqual(new(b,'6')[0],403); ok(put(ib,pay='vencido')); ok(put(ib,pay='pagado')); self.assertEqual((st(ib),new(b,'7')[0]),((False,'PAGADO',False),403)); self.assertEqual(st(ia),(True,'SIN DEFINIR',True))
+  self.assertEqual([put(ib,**v)[0] for v in ({'pay':'gratis'},{'pay':''},{'authorized':1},{})]+[put(99999,pay='pagado')[0]],[400,400,400,400,404])
+  # Nadie más lo ve ni lo cambia, y el negocio no se salta la puerta.
+  for w in (a,b,Person()): self.assertEqual([w(X+q)[0] for q in ('domicilios_negocios','domicilios_negocio?bar=%d'%ib,'negocio_logo?bar=%d'%ib)]+[w(X+'domicilios_control',{'bar':ib,'authorized':True})[0]],[401]*4)
+  self.assertEqual(b(O,{'key':'clave-dom-8','address':'Carrera 9 # 1-20','authorized':True,'pay':'pagado','bar':ia})[0],403); self.assertEqual(num(ia)[0],1)
+  # Apagarlo mientras se piden: después de apagado no entra ninguna más.
+  ok(put(ib,authorized=True)); th=[threading.Thread(target=lambda n=n:new(b,'r%d'%n)) for n in range(8)]; [z.start() for z in th]; ok(put(ib,authorized=False)); mark=time.time(); [z.join() for z in th]; n=num(ib)[0]; self.assertEqual(new(b,'z')[0],403); self.assertEqual(num(ib)[0],n)
+  # Historial con mensajero y estados; un negocio apagado o suspendido lo conserva y lo pedido sigue su curso.
+  ok(a(pa+'/api/pos/user',{'name':'Dom Moto','full_name':'Dom Moto','email':'dommoto@c.co','role':'mensajero','password':'segura-dom-1','force':False})); m=Person(); ok(m('/api/entrar',{'email':'dommoto@c.co','password':'segura-dom-1'})); D=pa+'/api/pos/domiciliario'; ok(put(ia,pay='vencido'))
+  for do in ('accept','picked','onway','finish'): ok(m(D,{'id':r['id'],'do':do}))
+  ok(put(ia,pay='pagado')); q=ok(new(a,'9')); ok(a(O+'_cancelar',{'id':q['id']})); self.assertEqual(num(ia),(2,1,0,1)); x=ok(SU(X+'domicilios_negocio?bar=%d'%ia)); self.assertEqual([(h['id'],h['state'],h['courier'],bool(h['created']),bool(h['closed'])) for h in x['history']],[(q['id'],'Cancelado','',True,True),(r['id'],'Entregado','Dom Moto',True,True)]); self.assertEqual((x['total'],x['authorized'],x['pay_name'],x['more']),(2,True,'PAGADO',False)); self.assertNotIn('Carrera',json.dumps(x))
+  ok(SU(X+'status',{'bar':ia,'status':'suspended'})); self.assertEqual((num(ia),row(ia)['can'],new(a,'10')[0],len(ok(SU(X+'domicilios_negocio?bar=%d'%ia))['history'])),((2,1,0,1),False,403,2))
+  db=sqlite3.connect(P,timeout=15); db.executemany('INSERT INTO courier_requests(bar_id,key,bar_name,asked_by,status,created,closed) VALUES(?,?,?,?,?,?,?)',[(ib,'vieja-%d'%z,'Bar Dom Dos','x','cancelado',1000+z,2000) for z in range(60)]); db.commit(); x=ok(SU(X+'domicilios_negocio?bar=%d'%ib)); y=ok(SU(X+'domicilios_negocio?bar=%d&before=%d'%(ib,x['history'][-1]['id']))); self.assertEqual((len(x['history']),x['more'],y['more'],len(x['history'])+len(y['history'])),(50,True,False,x['total'])); acts={z[0] for z in db.execute('SELECT action FROM audit')}; self.assertTrue({'Cambió el pago de domicilios','Encendió la autorización de domicilios','Apagó la autorización de domicilios'}<=acts)
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

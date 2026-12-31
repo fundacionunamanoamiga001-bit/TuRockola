@@ -2,7 +2,7 @@
 Mientras está disponible solo muestra a dónde recoger y entregar; el cliente, su teléfono y las observaciones los ve únicamente quien lo aceptó.
 Vive en plataforma.db, aparte de los pedidos, la caja y las cuentas de cada bar. El bar sale SIEMPRE de la sesión, nunca del navegador."""
 import math, sqlite3, threading, time
-import avisos, multibar
+import avisos, despachos, multibar
 from multibar import Stop
 
 ROLE='mensajero'
@@ -59,7 +59,7 @@ def of_bar(bar_id):
  with cuentas.bar_db(bar_id) as c: bar=geo.site(c)
  names={b['id']:b['name'] for b in multibar.all_bars()}
  with multibar.platform() as c: found=c.execute("SELECT * FROM courier_requests WHERE bar_id=? ORDER BY status IN ('pendiente','aceptado','camino') DESC,id DESC LIMIT 30",(bar_id,)).fetchall()
- return {'bar':{k:bar[k] for k in ('name','address','city')},'items':[{**shown(r),'courier':r['courier_name'],'courier_bar':names.get(r['courier_bar'],'') if r['courier_bar']!=bar_id else '','client':r['client'],'address':r['to_address'],'declined':r['declined'],'cancelled_by':r['cancelled_by']} for r in found]}
+ return {'bar':{k:bar[k] for k in ('name','address','city')},'blocked':despachos.blocked(bar_id),'items':[{**shown(r),'courier':r['courier_name'],'courier_bar':names.get(r['courier_bar'],'') if r['courier_bar']!=bar_id else '','client':r['client'],'address':r['to_address'],'declined':r['declined'],'cancelled_by':r['cancelled_by']} for r in found]}
 def forget(before,bar_id=0):
  """Quita teléfono, cliente y punto de entrega de los servicios ya cerrados."""
  with multibar.platform() as c: c.execute("UPDATE courier_requests SET to_lat=NULL,to_lng=NULL,contact='',client='' WHERE status IN ('finalizado','cancelado') AND closed<? AND (?=0 OR bar_id=?)",(before,bar_id,bar_id))
@@ -71,6 +71,7 @@ def ask(owner,d):
  if len(key)<8: raise Stop('Solicitud no válida.')
  with multibar.platform() as c: old=c.execute('SELECT id FROM courier_requests WHERE bar_id=? AND key=?',(bar['id'],key)).fetchone()
  if old: return {'ok':True,'id':old['id']}   # el mismo envío repetido por una falla de conexión
+ with multibar.platform() as c: despachos.allowed(c,bar['id'])
  address=multibar.clean(d.get('address'),120); client=multibar.clean(d.get('client'),60); phone=perfiles.phone_of(d.get('phone'))
  if len(address)<6: raise Stop('Escribe la dirección de entrega.')
  try: lat,lng,_=geo.spot(d)
@@ -81,6 +82,7 @@ def ask(owner,d):
   c.execute('BEGIN IMMEDIATE')
   old=c.execute('SELECT id FROM courier_requests WHERE bar_id=? AND key=?',(bar['id'],key)).fetchone()
   if old: return {'ok':True,'id':old['id']}
+  despachos.allowed(c,bar['id'])   # otra vez, ya con la base tomada: apagarlo rige de inmediato
   if c.execute("SELECT COUNT(*) FROM courier_requests WHERE bar_id=? AND status IN ('pendiente','aceptado','camino')",(bar['id'],)).fetchone()[0]>=MOST: raise Stop('Ya tienes %d solicitudes abiertas. Cancela o espera a que termine una.'%MOST,409)
   rid=c.execute('INSERT INTO courier_requests(bar_id,key,bar_name,address,city,note,asked_by,created,client,to_address,contact,to_lat,to_lng,from_lat,from_lng) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(bar['id'],key,bar['name'],site['address'],site['city'],multibar.clean(d.get('note'),200),owner['name'],now,client,address,phone,lat,lng,site['lat'],site['lng'])).lastrowid
   log(c,rid,owner['name'],'Solicitó domiciliario')
