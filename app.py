@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia, mensajeros, geo, inscripciones
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia, mensajeros, avisos, geo, inscripciones
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -326,7 +326,7 @@ def init_bar(bar_id):
    counts=c.execute('SELECT (SELECT COUNT(*) FROM customers),(SELECT COUNT(*) FROM credits),(SELECT COALESCE(SUM(delta),0) FROM credits),(SELECT COUNT(*) FROM requests)').fetchone()
    print('Bar',bar_id,'| base:',multibar.path(),'| clientes: %d | movimientos: %d | créditos: %d | solicitudes: %d'%tuple(counts),flush=True)
 for _bar in multibar.all_bars(): init_bar(_bar['id'])
-mensajeros.setup(); cuentas.setup(); productos.start(); rescate.setup_platform(); edicion.setup(); autorregistro.setup(); autorregistro.start(); geo.start(); inscripciones.setup()
+avisos.setup(); mensajeros.setup(); mensajeros.start(); cuentas.setup(); productos.start(); rescate.setup_platform(); edicion.setup(); autorregistro.setup(); autorregistro.start(); geo.start(); inscripciones.setup()
 def daily_backup():
  while True:
   try:
@@ -503,6 +503,11 @@ class Handler(BaseHTTPRequestHandler):
   if p in ('/super','/super/manual','/super/comprobante') or p.startswith('/api/super/'): return self.super_area(method,p)
   if p in ('/entrar','/entrar/','/cuenta','/cuenta/') or p.startswith('/api/entrar'): return self.login_area(method,p)
   if p.startswith('/unirse/') or p.startswith('/api/unirse'): return self.join_area(method,p)
+  if p=='/avisos-sw.js' and method=='GET': return self.send(200,(ROOT/'nebula'/'avisos-sw.js').read_bytes(),'text/javascript; charset=utf-8')
+  if p=='/api/avisos' and method=='POST':   # lo pide el celular al recibir un push; vale por su propia dirección de push
+   d=self.body_json(4000)
+   try: return self.send(200,avisos.pick(d or {}))
+   except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
   if p=='/favicon.ico': self.path=p='/nebula/favicon.svg'
   if p=='/salud': return self.send(200,{'ok':True}) if method=='GET' else self.send(405,{'error':'Solo GET'})
   if p=='/api/pagos/wompi': return self.wompi(method)
@@ -855,6 +860,7 @@ class Handler(BaseHTTPRequestHandler):
     who=(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('bar') or [''])[0]
     try: return self.send(200,bajas.check(int(who) if re.fullmatch(r'\d{1,6}',who) else 0))
     except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+   if p=='/api/super/domicilios': return self.send(200,mensajeros.policy())
    if p=='/api/super/inscripciones': return self.send(200,inscripciones.listing())
    if p=='/api/super/usuarios': return self.send(200,{**cuentas.listing(),'changes':edicion.recent()})
    if p=='/api/super/ficha':
@@ -953,6 +959,7 @@ class Handler(BaseHTTPRequestHandler):
     if action=='usuario_eliminar' and d.get('confirm') is not True: raise multibar.Stop('Confirma que quieres eliminar la cuenta.')
     before=cuentas.get(str(d.get('kind')),cuentas.number(d.get('bar')),cuentas.number(d.get('ref'))) if action in edicion.ACTS and action!='usuario_crear' else None
     out=cuentas.manage(action,d,self.ip()); edicion.acted(action,d,out,before,self.ip()); return self.send(200,out)
+   if action=='domicilios_reintentos': return self.send(200,mensajeros.configure(d))
    if action.startswith('inscripcion_'): return self.send(200,inscripciones.manage(action,d,self.ip()))
    if action=='ficha_guardar':
     if edicion.sensitive(d): self.prove_super(d)
@@ -991,6 +998,9 @@ class Handler(BaseHTTPRequestHandler):
   if p.startswith('/api/perfil/'): return self.profile_get(p)
   if p=='/api/panel/botones': return self.panel_buttons(None,args.get('panel')==['portal'])
   if p=='/pos': return self.send(200,(ROOT/'pos.html').read_bytes(),'text/html; charset=utf-8')
+  if p=='/avisos.webmanifest':
+   base='' if multibar.current_id()==1 else '/bar/'+multibar.get(multibar.current_id())['slug']
+   return self.send(200,json.dumps({'name':'NEBULA Domicilios','short_name':'NEBULA','id':base+'/pos','start_url':base+'/pos','scope':'/','display':'standalone','background_color':'#080c1c','theme_color':'#0a0e1f','lang':'es','icons':[{'src':'/nebula/icono-%d.png'%n,'sizes':'%dx%d'%(n,n),'type':'image/png','purpose':'any'} for n in (192,512)]}).encode(),'application/manifest+json')
   if p=='/geo': return self.send(200,(ROOT/'geo.html').read_bytes(),'text/html; charset=utf-8')
   if p.startswith('/api/geo/'):
    with db() as c: result=geo.get(self,c,p,args)

@@ -1,7 +1,7 @@
 """TuRockola POS. Dinero en pesos enteros. Todo permiso, precio, existencia y saldo se valida aquí.
 Los créditos musicales son aparte: nunca mueven la caja."""
 import base64, datetime, hashlib, hmac, json, os, re, secrets, sqlite3, time
-import categorias, mensajeros, multibar, music, perfiles, productos, servicio, rondas, traslados
+import avisos, categorias, mensajeros, multibar, music, perfiles, productos, servicio, rondas, traslados
 
 PERMS={'ventas':'Registrar consumos y ventas','cobrar':'Cobrar','pedidos':'Gestionar pedidos','mesas':'Mesas y cuentas',
  'productos':'Productos y precios','inventario':'Inventario','caja':'Abrir y cerrar caja','retiros':'Retiros de caja',
@@ -552,6 +552,7 @@ CLOSED='Tu cuenta de mensajero solo abre tus domicilios.'
 def read(c,user,what,q):
  if only_courier(user):   # lista cerrada: lo que no está aquí no existe para un mensajero
   if what=='domiciliario': return courier(mensajeros.board,user)
+  if what=='avisos': return courier(avisos.state,(multibar.current_id(),user['id']))
   if what=='me': return {'user':user,'perm_names':{},'roles':{},'methods':[],'name':setting(c,'pos_name'),'nit':'','cash_open':False,'low':0}
   raise Stop(CLOSED,403)
  if what in servicio.READS: return servicio.read(c,user,what,q)
@@ -666,7 +667,9 @@ def post(h,c,path,d,admin_password):
 
 def write(c,user,action,d,admin_password):
  now=int(time.time()); force=d.get('force') is True; ok={'ok':True}
- if only_courier(user) and action!='domiciliario': raise Stop(CLOSED,403)
+ if only_courier(user):
+  if action=='avisos': return courier(avisos.change,(multibar.current_id(),user['id']),d)
+  if action!='domiciliario': raise Stop(CLOSED,403)
  if action in servicio.WRITES: return servicio.write(c,user,action,d)
  if action=='domiciliario':
   me=one(c,'SELECT name,full_name FROM pos_users WHERE id=?',user['id']); return courier(mensajeros.act,user,me and (me['full_name'] or me['name']) or user['name'],d)

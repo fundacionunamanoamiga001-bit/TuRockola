@@ -121,11 +121,11 @@ En **POS → PEDIDOS** está el link de tu bar: cópialo, envíalo por WhatsApp 
 
 ## Solicitar un domiciliario
 
-En tu portal toca **SOLICITAR DOMICILIARIO**, elige el mensajero (de tu bar o de otro), escribe la dirección de entrega y envía. Solo a ese mensajero le llega. Verás cuando lo acepte, recoja, vaya en camino y entregue. Mientras no lo acepte puedes cambiar de mensajero; si dice que no puede, eliges otro. El nombre, la dirección y el teléfono que escribas los verá ese mensajero.
+En tu portal toca **SOLICITAR DOMICILIARIO**, escribe la dirección de entrega y envía. Les llega a **todos los mensajeros** de NEBULA y el primero que acepta se lo queda. Verás quién lo aceptó y cuándo recoge, va en camino y entrega. Si dice que no puede, se avisa a los demás. El nombre, el teléfono y las observaciones los ve solo quien lo aceptó.
 
-Registra la dirección y el punto de tu negocio en **Geolocalización → Establecimiento** para que sepa dónde recoger.
+Registra la dirección y el punto de tu negocio en **Geolocalización → Establecimiento** para que sepan dónde recoger.
 
-Para registrar un mensajero: **Empleados y permisos → Nuevo empleado → Rol: Mensajero**. Entra por **Empleados** y solo ve **MIS DOMICILIOS**: lo que le asignan, nada más del bar. Debe tener la página abierta para que le suene.
+Para registrar un mensajero: **Empleados y permisos → Nuevo empleado → Rol: Mensajero**. Entra por **Empleados** y solo ve **MIS DOMICILIOS**. La primera vez toca **ACTIVAR ALERTAS** y permite las notificaciones: así le llegan con el celular bloqueado. En iPhone primero debe agregar NEBULA a la pantalla de inicio; ahí mismo se explica.
 
 ## Geolocalización
 

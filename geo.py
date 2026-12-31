@@ -157,7 +157,7 @@ def deliver(c,user,d):
   who=next((x for x in couriers(c) if x['id']==number(d.get('courier'))),None)
   if not who: raise Stop('Elige un mensajero activo.',409)
   if type(d.get('phone')) is bool: c.execute('UPDATE geo_entregas SET show_phone=? WHERE id=?',(1 if d['phone'] else 0,e['id']))
-  if e['courier']!=who['id']: c.execute("UPDATE geo_entregas SET courier=?,courier_name=?,status='asignado',assigned=?,accepted=NULL,picked=NULL,onway=NULL WHERE id=?",(who['id'],who['name'],now,e['id'])); event(c,e['id'],user,'Asignado a '+who['name'],'n%d-%d-%d'%(e['id'],who['id'],time.time_ns()),now,now)
+  if e['courier']!=who['id']: c.execute("UPDATE geo_entregas SET courier=?,courier_name=?,status='asignado',assigned=?,accepted=NULL,picked=NULL,onway=NULL WHERE id=?",(who['id'],who['name'],now,e['id'])); event(c,e['id'],user,'Asignado a '+who['name'],'n%d-%d-%d'%(e['id'],who['id'],time.time_ns()),now,now); mensajeros.assigned((multibar.current_id(),who['id']),'D-%d'%e['id'],s['name'],e['address'])
  elif do=='cancel': c.execute("UPDATE geo_entregas SET status='cancelado',closed=? WHERE id=?",(now,e['id'])); event(c,e['id'],user,'Cancelado','c%d'%e['id'],now,now)
  elif do=='place': lat,lng,_=spot(d,True); c.execute('UPDATE geo_entregas SET lat=?,lng=? WHERE id=?',(lat,lng,e['id']))
  else: raise Stop('Acción no válida.')

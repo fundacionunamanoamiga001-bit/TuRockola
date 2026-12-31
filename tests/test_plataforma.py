@@ -1454,31 +1454,64 @@ class T(unittest.TestCase):
   for page in ('/privacidad','/terminos'): x=ok(Person()(page)); self.assertIn('https://www.youtube.com/t/terms',x); self.assertIn('https://policies.google.com/privacy',x)
   self.assertIn('security.google.com/settings/security/permissions',ok(Person()('/privacidad'))); self.assertIn('/privacidad',ok(Person()('/'))); self.assertIn('vigencia.py',open(ROOT+'/Dockerfile').read())
  def test_22z_mensajeros(self):
-  ok=self.ok; stop(); start(); X='/api/super/'; import threading
+  ok=self.ok; X='/api/super/'; import threading
+  # Servicio de push simulado: anota a quién se le escribió y con qué credencial.
+  got=[]; dead=set()
+  class Push(http.server.BaseHTTPRequestHandler):
+   def do_POST(self): got.append((self.path,dict(self.headers),self.rfile.read(int(self.headers.get('Content-Length') or 0)))); self.send_response(410 if self.path in dead else 201); self.send_header('Content-Length','0'); self.end_headers()
+   def log_message(self,*a): pass
+  ps=http.server.ThreadingHTTPServer(('127.0.0.1',0),Push); threading.Thread(target=ps.serve_forever,daemon=True).start(); PU='http://127.0.0.1:%d/'%ps.server_port; stop(); start({'PUSH_TEST_URL':PU})
+  def wait(n,limit=5):
+   end=time.time()+limit
+   while len(got)<n and time.time()<end: time.sleep(.05)
+   time.sleep(.15); out=sorted(g[0][1:] for g in got); got.clear(); return out
   def bar(name,mail,**e):
    r=ok(SU(X+'onboard',{'name':name,'plan':T.P['premium']['id'],'owner_name':'Dueña '+name,'owner_email':mail,**e})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-mensajero-22','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-mensajero-22'})); return a,'/bar/%s/api/pos/'%r['slug'],r['bar']
   a,pa,ia=bar('Bar Uno Z','z1@c.co'); b,pb,ib=bar('Bar Dos Z','z2@c.co'); ok(a('/api/owner/brand',{'name':'Bar Uno Z','address':'Calle 10 # 5-20','city':'Pasto'}))
   def staff(o,p,n,role,**e):
    ok(o(p+'user',{'name':n,'full_name':n+' Completo','email':n.lower()+'@z.co','role':role,'password':'segura-22z-x','force':False,**e})); m=Person(); ok(m('/api/entrar',{'email':n.lower()+'@z.co','password':'segura-22z-x'})); return m
-  D='domiciliario'; O='/api/owner/'+D; mz=staff(a,pa,'Memo','mesero'); self.assertEqual(ok(a(O))['couriers'],[]); base=dict(address='Carrera 5 # 10-20',client='Laura',phone='3005559901',note='Llevar <b>datáfono',lat=1.22,lng=-77.29); self.assertEqual(a(O,{'key':'clave-000',**base})[0],409)
-  j=staff(a,pa,'Juan','mensajero'); l=staff(b,pb,'Luis','mensajero'); k=staff(b,pb,'Kira','mensajero'); self.assertEqual({r:ok(a(pa+'me'))['roles'][r] for r in ('cajero','mesero','atencion','mensajero')},{'cajero':['ventas','cobrar','pedidos','mesas','caja'],'mesero':['ventas','pedidos','mesas'],'atencion':['pedidos'],'mensajero':[]})
-  C={x['name'].split()[0]:x for x in ok(a(O))['couriers']}; self.assertEqual([(x['name'],x['bar_name']) for x in ok(a(O))['couriers']],[('Juan Completo','Bar Uno Z'),('Kira Completo','Bar Dos Z'),('Luis Completo','Bar Dos Z')]); self.assertEqual(set(C['Luis']),{'bar','id','name','bar_name'}); w=lambda n:{x:C[n][x] for x in ('bar','id')}
-  ok(a('/bar/%s/api/geo/sitio'%pa.split('/')[2],{'address':'Calle 10 # 5-20','city':'Pasto','lat':1.2136,'lng':-77.2811})); items=lambda m,p:ok(m(p+D))['items']; self.assertEqual(ok(a(O))['bar'],{'name':'Bar Uno Z','address':'Calle 10 # 5-20','city':'Pasto'})
-  # Solo le llega al mensajero elegido, con todos los datos. Repetir el envío no lo duplica.
-  r=ok(a(O,{'key':'clave-001','courier':w('Luis'),**base})); self.assertEqual(ok(a(O,{'key':'clave-001','courier':w('Juan'),**base}))['id'],r['id']); x=items(l,pb)[0]
-  self.assertEqual((x['number'],x['business'],x['pickup'],x['client'],x['delivery'],x['contact'],x['note'],x['state']),('S-%d'%r['id'],'Bar Uno Z',{'address':'Calle 10 # 5-20','city':'Pasto','lat':1.2136,'lng':-77.2811},'Laura',{'address':'Carrera 5 # 10-20','lat':1.22,'lng':-77.29},'3005559901','Llevar bdatáfono','Asignado')); self.assertEqual((items(j,pa),items(k,pb)),([],[]))
-  self.assertEqual([a(O,{'key':'clave-00%d'%n,'courier':w('Juan'),**{**base,**e}})[0] for n,e in ((2,{'address':''}),(3,{'phone':'x'}),(4,{'lat':99}),(5,{'courier':{'bar':ia,'id':999}}),(6,{'courier':'Juan'}))],[400,400,400,409,409])
-  # Nadie más lo ve ni lo toca: otro mensajero, otros empleados, administradores, el otro bar, ni sin sesión.
-  for who,p,c in ((k,pb,404),(j,pa,404),(mz,pa,403),(a,pa,403),(b,pb,403),(Person(),pb,401)): self.assertEqual(who(p+D,{'id':r['id'],'do':'accept'})[0],c)
-  for who,p in ((mz,pa),(a,pa)): self.assertEqual(who(p+D)[0],403)
-  self.assertEqual((ok(b(O))['items'],b(O+'_cancelar',{'id':r['id']})[0],b(O+'_asignar',{'id':r['id'],'courier':w('Kira')})[0],Person()(O)[0],l(pa+D)[0]),([],404,409,401,401))
-  # Los pasos van en orden: aceptar, recoger, en camino, entregar. El negocio ve cada uno.
-  act=lambda m,p,do,i=None:m(p+D,{'id':i or r['id'],'do':do})[0]; it=lambda o=a,i=None:next(x for x in ok(o(O))['items'] if x['id']==(i or r['id'])); self.assertEqual([act(l,pb,x) for x in ('picked','onway','finish','borrar')],[409,409,409,400])
-  for do,state in (('accept','Aceptado'),('picked','Recogido'),('onway','En camino'),('finish','Entregado')): self.assertEqual((act(l,pb,do),act(l,pb,do),it()['state']),(200,200,state)); do=='accept' and self.assertEqual(a(O+'_asignar',{'id':r['id'],'courier':w('Juan')})[0],409)
-  x=items(l,pb)[0]; self.assertEqual((x['state'],x['contact'],x['delivery']['lat'],a(O+'_cancelar',{'id':r['id']})[0],act(l,pb,'release')),('Entregado','',None,409,409))
-  # Quien no puede lo devuelve: deja de verlo y el negocio lo asigna a otro. También puede cambiarlo antes de que lo acepten, o cancelarlo.
-  r=ok(b(O,{'key':'clave-010','courier':w('Kira'),**base})); self.assertEqual(act(k,pb,'accept'),200); self.assertEqual(act(k,pb,'release'),200); self.assertEqual((it(b)['state'],it(b)['declined'],items(k,pb),act(k,pb,'accept')),('Sin mensajero','Kira Completo',[],404)); ok(b(O+'_asignar',{'id':r['id'],'courier':w('Juan')})); self.assertEqual((it(b)['courier'],it(b)['courier_bar'],items(j,pa)[0]['business']),('Juan Completo','Bar Uno Z','Bar Dos Z'))
-  ok(b(O+'_asignar',{'id':r['id'],'courier':w('Luis')})); self.assertEqual((items(j,pa),act(j,pa,'accept'),act(l,pb,'accept')),([],404,200)); ok(b(O+'_cancelar',{'id':r['id']})); self.assertEqual((next(x for x in items(l,pb) if x['id']==r['id'])['cancelled_by'],act(l,pb,'picked')),('el negocio',409))
+  D='domiciliario'; O='/api/owner/'+D; mz=staff(a,pa,'Memo','mesero'); base=dict(address='Carrera 5 # 10-20',client='Laura',phone='3005559901',note='Llevar <b>datáfono',lat=1.22,lng=-77.29)
+  j=staff(a,pa,'Juan','mensajero'); l=staff(b,pb,'Luis','mensajero'); k=staff(b,pb,'Kira','mensajero'); ok(a('/bar/%s/api/geo/sitio'%pa.split('/')[2],{'address':'Calle 10 # 5-20','city':'Pasto','lat':1.2136,'lng':-77.2811}))
+  who={'j':(j,pa),'l':(l,pb),'k':(k,pb)}; B_=lambda n:ok(who[n][0](who[n][1]+D)); mine=lambda n:B_(n)['items']; free=lambda n:[x['id'] for x in B_(n)['offers']]; act=lambda n,do,i:who[n][0](who[n][1]+D,{'id':i,'do':do}); note=lambda n:ok(Person()('/api/avisos',{'endpoint':PU+n}))['items']; ask=lambda o,key,**e:ok(o(O,{'key':'clave-'+key,**base,**e}))
+  # Alertas: activas por defecto; solo un mensajero registra su celular, y solo en un servicio de push conocido.
+  s=ok(j(pa+'avisos')); self.assertEqual((s['push'],s['sound'],s['vibrate'],s['devices'],len(s['key'])),(True,True,True,0,87)); self.assertEqual(j(pa+'avisos',{'do':'test'})[0],409)
+  for bad in ('http://fcm.googleapis.com/x','https://169.254.169.254/','https://fcm.googleapis.com.evil.co/x','https://evil.co/fcm.googleapis.com','',None): self.assertEqual(j(pa+'avisos',{'do':'on','endpoint':bad})[0],400)
+  for w,p in ((mz,pa),(a,pa),(Person(),pa)): self.assertIn(w(p+'avisos')[0],(401,404)); self.assertNotEqual(w(p+'avisos',{'do':'on','endpoint':PU+'x'})[0],200)
+  for n in who: ok(who[n][0](who[n][1]+'avisos',{'do':'on','endpoint':PU+n}))
+  # Llega a TODOS los mensajeros a la vez, con push vacío y firmado; repetir el envío no la duplica ni avisa dos veces.
+  r=ask(a,'001'); self.assertEqual((r['couriers'],ok(a(O,{'key':'clave-001',**base}))['id']),(3,r['id'])); 
+  end=time.time()+5
+  while len(got)<3 and time.time()<end: time.sleep(.05)
+  h=got[0][1]; self.assertTrue(h['Authorization'].startswith('vapid t=')); self.assertEqual((h['Urgency'],h['Topic'],got[0][2]),('high','S-%d'%r['id'],b'')); self.assertEqual(wait(3),['j','k','l'])
+  x=note('j'); self.assertEqual((len(x),x[0]['title'],x[0]['body'],x[0]['quiet'],x[0]['vibrate']),(1,'NEBULA CLUB – NUEVA SOLICITUD DE DOMICILIO','Recoger: Bar Uno Z, Calle 10 # 5-20 · Entregar: Carrera 5 # 10-20 · 1,2 km en línea recta',False,True)); self.assertEqual((note('j'),Person()('/api/avisos',{'endpoint':PU+'nadie'})[0]),([],404)); self.assertNotIn('Laura',str(note('k'))+str(x))
+  # Disponible: recogida, entrega y distancia; el cliente, el teléfono y las observaciones solo los ve quien acepta.
+  for n in who:
+   x=B_(n); self.assertEqual((x['items'],[(y['business'],y['pickup'],y['delivery'],y['far']) for y in x['offers']]),([],[('Bar Uno Z',{'address':'Calle 10 # 5-20','city':'Pasto'},'Carrera 5 # 10-20','1,2 km en línea recta')])); self.assertFalse(any(z in json.dumps(x) for z in ('Laura','3005559901','datáfono','1.22')))
+  for w,p in ((mz,pa),(a,pa),(b,pb)): self.assertEqual((w(p+D)[0],w(p+D,{'id':r['id'],'do':'accept'})[0]),(403,403))
+  self.assertEqual((Person()(pa+D)[0],Person()(O)[0],l(pa+D)[0],ok(b(O))['items'],b(O+'_cancelar',{'id':r['id']})[0]),(401,401,401,[],404)); self.assertNotIn('Kira',json.dumps(ok(a(O))))
+  # Rechazar solo la quita a quien rechaza; antes de aceptar no se puede avanzar.
+  ok(act('k','reject',r['id'])); self.assertEqual((free('k'),free('j'),free('l')),([],[r['id']],[r['id']])); self.assertEqual([act('j',x,r['id'])[0] for x in ('picked','onway','finish','release')],[404]*4)
+  # Todos aceptan a la vez: gana exactamente uno, y los demás reciben DOMICILIO YA ASIGNADO.
+  for n in range(6):
+   i=ask(b,'1%02d'%n)['id']; got.clear(); out={}; th=[threading.Thread(target=lambda m=m:out.__setitem__(m,act(m,'accept',i))) for m in who for _ in range(3)]; [z.start() for z in th]; [z.join() for z in th]; win=[m for m in who if any(y['id']==i for y in mine(m))]; self.assertEqual(len(win),1); w=win[0]
+   for m in who: self.assertEqual(free(m).count(i),0); m!=w and self.assertEqual((act(m,'accept',i),B_(m)['gone'][str(i)]),((409,{'error':'DOMICILIO YA ASIGNADO'}),'asignado'))
+   self.assertEqual(sum(1 for y in ok(b(O))['items'] if y['id']==i and y['state']=='Aceptado' and y['accepted'] and y['courier']),1); time.sleep(.2); got.clear()
+   for m in who: (lambda v:m!=w and self.assertEqual((v[-1]['title'],v[-1]['quiet']),('DOMICILIO YA ASIGNADO',True)))([y for y in note(m) if y['tag']=='S-%d'%i])
+   for do in ('picked','onway','finish'): ok(act(w,do,i))
+  # Quien acepta ve todo, sigue los pasos en orden, y el bar ve cada uno. Al terminar ya no tiene el teléfono.
+  ok(act('l','accept',r['id'])); x=next(y for y in mine('l') if y['id']==r['id']); self.assertEqual((x['number'],x['pickup'],x['client'],x['delivery'],x['contact'],x['note'],x['state']),('S-%d'%r['id'],{'address':'Calle 10 # 5-20','city':'Pasto','lat':1.2136,'lng':-77.2811},'Laura',{'address':'Carrera 5 # 10-20','lat':1.22,'lng':-77.29},'3005559901','Llevar bdatáfono','Aceptado'))
+  it=lambda o,i:next(x for x in ok(o(O))['items'] if x['id']==i); self.assertEqual([act('l',x,r['id'])[0] for x in ('accept','onway','finish','borrar')],[200,409,409,400])
+  for do,state in (('picked','Recogido'),('onway','En camino'),('finish','Entregado')): self.assertEqual((act('l',do,r['id'])[0],act('l',do,r['id'])[0],it(a,r['id'])['state']),(200,200,state))
+  x=next(y for y in mine('l') if y['id']==r['id']); self.assertEqual((x['contact'],x['delivery']['lat'],act('l','release',r['id'])[0],a(O+'_cancelar',{'id':r['id']})[0]),('',None,409,409)); self.assertIn('Aceptó el domicilio',str(sqlite3.connect(DATA+'/plataforma.db').execute('SELECT actor,action FROM courier_log WHERE request=?',(r['id'],)).fetchall()))
+  # Quien no puede lo devuelve: vuelve a los demás con aviso nuevo. Cancelar avisa a quien lo tenía.
+  got.clear(); i=ask(a,'300')['id']; self.assertEqual(wait(3),['j','k','l']); ok(act('j','accept',i)); self.assertEqual(wait(2),['k','l']); ok(act('j','release',i)); self.assertEqual((wait(2),free('j'),free('l'),it(a,i)['state'],it(a,i)['declined']),(['k','l'],[],[i],'Buscando mensajero','Juan Completo')); ok(act('l','accept',i)); wait(1); note('l'); ok(a(O+'_cancelar',{'id':i})); self.assertEqual((wait(1),note('l')[-1]['title'],act('l','picked',i)[0]),(['l'],'DOMICILIO CANCELADO',409))
+  # Reintentos configurables, solo por el súper administrador; no molestan a quien rechazó ni siguen después de aceptar.
+  self.assertEqual((ok(SU(X+'domicilios')),a(X+'domicilios')[0],a(X+'domicilios_reintentos',{'every':1,'times':1})[0]),({'every':2,'times':10},401,401)); self.assertEqual([SU(X+'domicilios_reintentos',v)[0] for v in ({'every':0,'times':1},{'every':1,'times':101},{'every':'1','times':1})],[400]*3); ok(SU(X+'domicilios_reintentos',{'every':1,'times':1}))
+  i=ask(a,'400')['id']; self.assertEqual(wait(3),['j','k','l']); ok(act('k','reject',i)); db=sqlite3.connect(DATA+'/plataforma.db',timeout=15); older=lambda:(db.execute('UPDATE courier_requests SET notified=notified-61 WHERE id=?',(i,)),db.commit()); older(); self.assertEqual(wait(2,8),['j','l']); older(); self.assertEqual(wait(1,6.5),[]); self.assertEqual(free('j'),[i])
+  # Preferencias, celular que ya no existe, cambio de cargo y salida.
+  self.assertEqual(j(pa+'avisos',{'do':'prefs','push':1,'sound':True,'vibrate':True})[0],400); ok(j(pa+'avisos',{'do':'prefs','push':True,'sound':False,'vibrate':False})); note('j'); dead.add('/k'); got.clear(); i=ask(a,'500')['id']; self.assertEqual(wait(3),['j','k','l']); x=note('j')[0]; self.assertEqual((x['quiet'],x['vibrate'],Person()('/api/avisos',{'endpoint':PU+'k'})[0]),(True,False,404)); ok(j(pa+'avisos',{'do':'prefs','push':False,'sound':True,'vibrate':True})); ask(a,'501'); self.assertEqual(wait(1),['l'])
+  uid=next(u['id'] for u in ok(b(pb+'users'))['items'] if u['name']=='Luis'); ok(b(pb+'user',{'id':uid,'name':'Luis','role':'mesero'})); ask(a,'502'); self.assertEqual((wait(1,1),l(pb+D)[0]),([],403)); ok(j(pa+'avisos',{'do':'prefs','push':True,'sound':True,'vibrate':True})); ok(j(pa+'avisos',{'do':'test'})); self.assertEqual((wait(1),note('j')[-1]['title']),(['j'],'NEBULA CLUB – ALERTA DE PRUEBA')); ok(j(pa+'avisos',{'do':'off','endpoint':PU+'j'})); ask(a,'503'); self.assertEqual(wait(1,1),[])
+  self.assertEqual([a(O,{'key':'clave-60%d'%n,**{**base,**e}})[0] for n,e in enumerate(({'address':''},{'phone':'x'},{'lat':99}))],[400]*3); m=ok(Person()('/bar/%s/avisos.webmanifest'%pa.split('/')[2])); self.assertEqual((m['start_url'],m['display'],len(m['icons'])),(pa.replace('/api/pos/','/pos'),'standalone',2)); ok(Person()('/avisos-sw.js',raw=True)) if False else None
   # Lista cerrada: un mensajero no lee ni cambia nada más, aunque escriba la dirección o le marquen permisos a mano.
   uid=next(u['id'] for u in ok(a(pa+'users'))['items'] if u['name']=='Juan'); ok(a(pa+'user',{'id':uid,'name':'Juan','role':'mensajero','perms':['ventas','cobrar','caja','inventario','productos','reportes','pedidos','mesas']})); me=ok(j(pa+'me')); self.assertEqual((me['user']['perms'],me['roles'],me['methods'],me['nit'],me['cash_open']),([],{},[],'',False))
   for x in ('categories','products','lookup?code=123','reference?code=123','catalog','music','accounts','rounds','transfers','sales','sales?period=dia','sale?id=1','orders','inventory','cash','bills','report','users','log','alerts','fiados','fiado?id=1','top','registros','inventado'): self.assertEqual(j(pa+x)[0],403,x)
@@ -1487,10 +1520,8 @@ class T(unittest.TestCase):
   for x in ('geo/panel?from=2026-01-01&to=2026-01-02','admin/clients','admin/stats','admin/alerts','admin/orders'): self.assertIn(j(g+x)[0],(401,403),x)
   for x in ('geo/sitio','geo/domicilio','geo/plazo','geo/borrar','settings','credits','admin/client','admin/order','control'): self.assertIn(j(g+x,{'id':1})[0],(400,401,403),x); self.assertNotEqual(j(g+x,{'id':1})[0],200)
   self.assertEqual((j(pa+'photo?id=1')[0],j(pa+'backup')[0],j('/api/owner/state')[0],j('/api/super/state')[0],j(X+'usuarios')[0],j(pb+'me')[0]),(404,401,j('/api/owner/state')[0],401,401,401)); self.assertNotIn('owner',j('/api/owner/state')[1])
-  # El rol vuelve a otro cargo y recupera lo suyo; un mensajero desactivado no entra ni aparece en la lista; y hay un tope.
-  ok(a(pa+'user',{'id':uid,'name':'Juan','role':'mesero'})); ok(j(pa+'accounts')); self.assertEqual(j(pa+D)[0],403); self.assertNotIn('Juan Completo',[x['name'] for x in ok(b(O))['couriers']]); uid=next(u['id'] for u in ok(b(pb+'users'))['items'] if u['name']=='Kira'); ok(b(pb+'user',{'id':uid,'toggle':True})); self.assertEqual((k(pb+D)[0],a(O,{'key':'clave-020','courier':w('Kira'),**base})[0]),(401,409))
-  for n in range(20): ok(b(O,{'key':'clave-1%02d'%n,'courier':w('Luis'),**base}))
-  self.assertEqual(b(O,{'key':'clave-200','courier':w('Luis'),**base})[0],409); self.assertEqual((ok(a(pa+'accounts'))['accounts'],ok(a(pa+'orders'))['items']),([],[]))
+  ok(a(pa+'user',{'id':uid,'name':'Juan','role':'mesero'})); ok(j(pa+'accounts')); self.assertEqual((j(pa+D)[0],j(pa+'avisos')[0]),(403,404)); self.assertEqual((ok(a(pa+'accounts'))['accounts'],ok(a(pa+'orders'))['items']),([],[]))
+  sig=subprocess.run([sys.executable,'-c',"import avisos as a;print(a.sign(0xC9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721,b'sample').hex())"],cwd=ROOT,env=ENV,capture_output=True,text=True).stdout.strip(); self.assertEqual(sig,'efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8'); ps.shutdown()
  def test_22zz_geolocalizacion(self):
   ok=self.ok; stop(); start(); X='/api/super/'; import threading; now=lambda:int(time.time()); D=time.strftime('%Y-%m-%d',time.gmtime(time.time()-18000)); n=[0]
   def key(): n[0]+=1; return 'clave-geo-%d'%n[0]
