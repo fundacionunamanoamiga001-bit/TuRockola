@@ -124,6 +124,16 @@ En tu portal toca **SOLICITAR DOMICILIARIO**, escribe una observación si hace f
 
 Para registrar un mensajero: **Empleados y permisos → Nuevo empleado → Rol: Mensajero**. Entra por **Empleados** con su correo y solo ve las solicitudes de domiciliario. Debe tener la página abierta para que le suenen.
 
+## Geolocalización
+
+- **Dónde está:** en tu portal, botón **Geolocalización**; también en el POS, junto a Configuración. Solo entran los administradores del bar.
+- **Establecimiento:** guarda la dirección y toca en el mapa el punto de tu negocio, o usa la ubicación del equipo si estás allí.
+- **Entrada y salida:** al entrar con INGRESAR, el POS registra la entrada del empleado y su equipo le pide permiso de ubicación. Para terminar toca **REGISTRAR SALIDA**; el botón Salir solo cierra la sesión. Si no da permiso queda la hora, sin ubicación, y puede trabajar igual.
+- **Sin internet:** la entrada o salida se guarda en ese equipo con su hora y se envía sola al volver la conexión (hasta 7 días). No borres los datos del navegador antes de eso.
+- **Domicilios:** en la pestaña Domicilios asigna cada pedido a uno de tus mensajeros. Él lo ve en su POS, abre la ruta y lo marca En camino o Entregado. Esto no cambia el pedido ni la cuenta del POS.
+- **Clientes:** en un pedido a domicilio pueden compartir su ubicación si quieren. Con la dirección basta; para verla en el mapa, toca **Ubicar en el mapa**.
+- **Privacidad:** no hay seguimiento. Eliges cuánto se guardan las ubicaciones, puedes borrarlas y ves quién las consultó. Avisa a tu personal que usas este registro.
+
 ## Alertas de pedidos
 Con el POS o el panel abierto, cada pedido nuevo suena y se queda en pantalla hasta que alguien toca **Aceptar**, **Atendido** o **Ya lo vi**. Antes de aceptar, la alerta pregunta si el cliente sigue en esa mesa: **CONFIRMAR MESA**, o **CAMBIAR MESA** para elegir dónde está y, si tiene cuenta abierta, pasarla completa. Toca la pantalla una vez al entrar para permitir el sonido. No suena con el celular bloqueado ni con la página cerrada, pero el pedido no se pierde: aparece al volver. El equipo que pone la música muestra la alerta sin sonido; el botón del parlante lo cambia.
 

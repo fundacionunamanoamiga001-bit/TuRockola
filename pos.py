@@ -597,7 +597,7 @@ def read(c,user,what,q):
   data=rows(c,"SELECT o.*,u.name FROM orders o LEFT JOIN customers u ON u.phone=o.phone WHERE o.created>? OR o.status IN ('pending','accepted') ORDER BY o.id DESC LIMIT 100",int(time.time())-86400)
   for o in servicio.priced(c,data):
    o.pop('phone',None); o.pop('device',None)
-   if o['delivery']: o['state']=servicio.state_of(o); o['sale']=(one(c,"SELECT s.id FROM pos_items i JOIN pos_sales s ON s.id=i.sale WHERE i.order_id=? AND i.qty>0 AND s.status='open'",o['id']) or {'id':0})['id']
+   if o['delivery']: import geo; o['geo']=geo.of_order(c,o['id']); o['state']=servicio.state_of(o); o['sale']=(one(c,"SELECT s.id FROM pos_items i JOIN pos_sales s ON s.id=i.sale WHERE i.order_id=? AND i.qty>0 AND s.status='open'",o['id']) or {'id':0})['id']
   return {'items':data,'delivery':setting(c,'domicilios')=='1',**servicio.link()}
  if what=='inventory':
   need(user,'inventario')

@@ -14,7 +14,7 @@ RULES=(('/api/pos/','pos','productos'),('/api/parques/admin','parques'),('/api/c
  ('/api/party/admin','juegos'),('/api/wheel/admin','juegos'),
  ('/api/admin/genre','musica'),('/api/admin/music','musica'),('/api/admin/catalog','musica'),('/api/admin/playlist','musica'),('/api/admin/play','musica'),('/api/control','musica'),
  ('/api/admin/promo','tv','musica'),('/api/admin/orders','mensajes'),('/api/admin/alerts','mensajes'),('/api/admin/alert','mensajes'),('/api/admin/order','mensajes'),('/api/admin/attend','mensajes'),
- ('/api/admin/stats','estadisticas'),('/api/settings','configuracion'),
+ ('/api/admin/stats','estadisticas'),('/api/settings','configuracion'),('/api/geo/','configuracion'),
  ('/api/admin/clients','clientes'),('/api/admin/client_detail','clientes'),('/api/admin/client','clientes'),('/api/admin/history','clientes'),
  ('/api/admin/functions','clientes'),('/api/admin/unlock','clientes'),('/api/admin/enable','clientes'),('/api/admin/credits_set','clientes'),('/api/admin/mesa','clientes'),
  ('/api/admin/free','clientes'),('/api/admin/block','clientes'),('/api/credits','clientes'))

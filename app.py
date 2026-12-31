@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia, mensajeros
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia, mensajeros, geo
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -314,7 +314,7 @@ def init_bar(bar_id):
   setup_schema()
   with db() as c:
    c.execute("INSERT OR IGNORE INTO settings VALUES('installed',?)",(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime()),))
-  with db() as c: party.setup(c); music.setup(c); rescate.setup(c); catalog.setup(c); vigencia.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); parques.setup(c); radio.setup(c); perfiles.setup_bar(c)
+  with db() as c: party.setup(c); music.setup(c); rescate.setup(c); catalog.setup(c); vigencia.setup(c); chat.setup(c); pos.setup(c); ruleta.setup(c); clientes.setup(c); parques.setup(c); radio.setup(c); perfiles.setup_bar(c); geo.setup(c)
   with db() as c:
    if bar_id>1:
     name=multibar.get(bar_id)['name']
@@ -326,7 +326,7 @@ def init_bar(bar_id):
    counts=c.execute('SELECT (SELECT COUNT(*) FROM customers),(SELECT COUNT(*) FROM credits),(SELECT COALESCE(SUM(delta),0) FROM credits),(SELECT COUNT(*) FROM requests)').fetchone()
    print('Bar',bar_id,'| base:',multibar.path(),'| clientes: %d | movimientos: %d | créditos: %d | solicitudes: %d'%tuple(counts),flush=True)
 for _bar in multibar.all_bars(): init_bar(_bar['id'])
-mensajeros.setup(); cuentas.setup(); productos.start(); rescate.setup_platform(); edicion.setup(); autorregistro.setup(); autorregistro.start()
+mensajeros.setup(); cuentas.setup(); productos.start(); rescate.setup_platform(); edicion.setup(); autorregistro.setup(); autorregistro.start(); geo.start()
 def daily_backup():
  while True:
   try:
@@ -388,7 +388,7 @@ def library():
      if radio.load(db,KEY,music.artist,youtube_error): kick(); again=True
     except Exception as e: print('Biblioteca automática:',type(e).__name__,flush=True)
 # El panel abre estas páginas dentro de sí mismo para no cortar la música. Ningún otro sitio puede hacerlo.
-FRAMED=('/pos','/parques','/propietarios','/super')
+FRAMED=('/pos','/geo','/parques','/propietarios','/super')
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a): pass
  def send(self,status,data,ctype='application/json; charset=utf-8',cookie=None,cache='no-store'):
@@ -975,6 +975,10 @@ class Handler(BaseHTTPRequestHandler):
   if p.startswith('/api/perfil/'): return self.profile_get(p)
   if p=='/api/panel/botones': return self.panel_buttons(None,args.get('panel')==['portal'])
   if p=='/pos': return self.send(200,(ROOT/'pos.html').read_bytes(),'text/html; charset=utf-8')
+  if p=='/geo': return self.send(200,(ROOT/'geo.html').read_bytes(),'text/html; charset=utf-8')
+  if p.startswith('/api/geo/'):
+   with db() as c: result=geo.get(self,c,p,args)
+   return self.send(*result)
   if p=='/api/pos/backup':
    if not self.auth(): return self.send(401,{'error':'Solo el administrador.'})
    import tempfile
@@ -1169,6 +1173,9 @@ class Handler(BaseHTTPRequestHandler):
     multibar.security_event('ingreso fallido de empleado','bar %d'%multibar.current_id(),self.ip())
    if p=='/api/pos/login' and result[0]==200: return self.send(200,result[1],cookie=self.only_employee(result[2]))
    return self.send(result[0],result[1],cookie=(result[2]+('; Secure' if SECURE else '')) if len(result)>2 else None)
+  if p.startswith('/api/geo/'):
+   with db() as c: result=geo.post(self,c,p,d)
+   return self.send(*result)
   if p.startswith('/api/parques/'):
    with db() as c: result=parques.post(self,c,p,d)
    return self.send(*result)
@@ -1183,6 +1190,7 @@ class Handler(BaseHTTPRequestHandler):
      delivery=d.get('delivery') if isinstance(d.get('delivery'),dict) else None
      if not user['mesa'] and delivery is None: return self.send(400,{'error':'Primero indica tu número de mesa.'})
      total=pos.client_order(c,dev['phone'],user['mesa'],d.get('items'),delivery,dev['id'])
+     if delivery is not None: geo.from_order(c,d.get('geo'))   # solo si el cliente quiso compartirla
    except pos.Stop as e: return self.send(e.status,{'error':str(e)})
    return self.send(200,{'ok':True,'total':total})
   if p=='/api/tv/ended':
