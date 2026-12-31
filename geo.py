@@ -130,7 +130,10 @@ def shown(r):
  return {**{k:r[k] for k in ('id','order_id','client','contact','address','note','lat','lng','courier','courier_name','status','created','assigned','accepted','picked','onway','closed','show_phone')},'state':STATES[step_of(r)]}
 def waiting(c):
  """Pedidos a domicilio del POS que todavía no tienen mensajero."""
- return pos.rows(c,"SELECT o.id AS order_id,o.address,o.note,o.contact,o.phone,o.created,COALESCE(u.name,'') AS client,g.lat,g.lng FROM orders o LEFT JOIN customers u ON u.phone=o.phone LEFT JOIN geo_pedidos g ON g.order_id=o.id WHERE o.delivery=1 AND o.status IN ('pending','accepted') AND NOT EXISTS(SELECT 1 FROM geo_entregas e WHERE e.order_id=o.id) ORDER BY o.id LIMIT 100")
+ import servicio
+ busy={k for k,r in servicio.runs().items() if r['step']!='cancelado'}   # ya los lleva un mensajero de NEBULA
+ found=pos.rows(c,"SELECT o.id AS order_id,o.address,o.note,o.contact,o.phone,o.created,COALESCE(u.name,'') AS client,g.lat,g.lng FROM orders o LEFT JOIN customers u ON u.phone=o.phone LEFT JOIN geo_pedidos g ON g.order_id=o.id WHERE o.delivery=1 AND o.status IN ('pending','accepted') AND NOT EXISTS(SELECT 1 FROM geo_entregas e WHERE e.order_id=o.id) ORDER BY o.id LIMIT 100")
+ return [x for x in found if x['order_id'] not in busy]
 def deliver(c,user,d):
  """Lo que hace el negocio: crear, ubicar, asignar o cancelar un domicilio."""
  do=d.get('do'); now=int(time.time()); sync(c); s=site(c)

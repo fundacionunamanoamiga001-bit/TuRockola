@@ -1,6 +1,6 @@
 """Control de domicilios por negocio, solo para el súper administrador: cuántos ha pedido cada uno, su estado de pago y si puede pedir más.
 Las solicitudes viven en courier_requests y aquí solo se cuentan. La puerta que decide es allowed(), dentro de la misma transacción que crea la solicitud."""
-import time
+import sqlite3, time
 import multibar
 from multibar import Stop
 
@@ -27,11 +27,17 @@ def blocked(bar_id):
 COUNT="COUNT(*) AS total,COALESCE(SUM(status='finalizado'),0) AS done,COALESCE(SUM(status IN ('pendiente','aceptado','camino')),0) AS open,COALESCE(SUM(status='cancelado'),0) AS cancelled,COALESCE(MAX(created),0) AS last"
 def shown(b,r,n):
  return {'bar':b['id'],'name':b['name'],'city':b['city'],'bar_status':b['status'],'logo':bool(b['logo']),'authorized':bool(r['authorized']),'pay':r['pay'],'pay_name':PAY[r['pay']],'can':not reason(r) and b['status']=='active','updated':r['updated'],**n}
+def orders(bar_id):
+ """Domicilios que los clientes le pidieron a ese negocio. Solo cantidades: ni nombres ni direcciones."""
+ import cuentas
+ try:
+  with cuentas.bar_db(bar_id) as c: r=c.execute("SELECT COUNT(*) AS asked,COALESCE(SUM(status='accepted'),0) AS taken,COALESCE(SUM(status='pending'),0) AS waiting,COALESCE(SUM(status='served'),0) AS done,COALESCE(SUM(status='rejected'),0) AS cancelled FROM orders WHERE delivery=1").fetchone(); return dict(r)
+ except sqlite3.Error: return {'asked':0,'taken':0,'waiting':0,'done':0,'cancelled':0}
 def listing():
  zero={'total':0,'done':0,'open':0,'cancelled':0,'last':0}
  with multibar.platform() as c:
   n={r['bar_id']:{k:r[k] for k in zero} for r in c.execute('SELECT bar_id,%s FROM courier_requests GROUP BY bar_id'%COUNT)}; rules={r['bar_id']:dict(r) for r in c.execute('SELECT * FROM courier_control')}
- return {'items':[shown(b,rules.get(b['id'],FIRST),n.get(b['id'],zero)) for b in multibar.all_bars()]}
+ return {'items':[{**shown(b,rules.get(b['id'],FIRST),n.get(b['id'],zero)),'orders':orders(b['id'])} for b in multibar.all_bars()]}
 def one(bar_id,before=0):
  """Un negocio con su historial completo, de a 50 solicitudes."""
  import mensajeros
@@ -40,7 +46,7 @@ def one(bar_id,before=0):
  names={x['id']:x['name'] for x in multibar.all_bars()}
  with multibar.platform() as c:
   n=c.execute('SELECT %s FROM courier_requests WHERE bar_id=?'%COUNT,(bar_id,)).fetchone(); r=rule(c,bar_id); rows=c.execute('SELECT * FROM courier_requests WHERE bar_id=? AND (?=0 OR id<?) ORDER BY id DESC LIMIT 51',(bar_id,before,before)).fetchall()
- return {**shown(b,r,dict(n)),'more':len(rows)>50,'history':[{**{k:x[k] for k in ('id','created','closed','asked_by')},'state':mensajeros.NAMES[mensajeros.step_of(x)],'step':mensajeros.step_of(x),'courier':x['courier_name'],'courier_bar':names.get(x['courier_bar'],'') if x['courier_bar']!=bar_id else ''} for x in rows[:50]]}
+ return {**shown(b,r,dict(n)),'orders':orders(bar_id),'more':len(rows)>50,'history':[{**{k:x[k] for k in ('id','created','closed','asked_by')},'state':mensajeros.NAMES[mensajeros.step_of(x)],'step':mensajeros.step_of(x),'courier':x['courier_name'],'courier_bar':names.get(x['courier_bar'],'') if x['courier_bar']!=bar_id else ''} for x in rows[:50]]}
 def change(d):
  """Interruptor o estado de pago. Rige desde la siguiente solicitud; las anteriores no se tocan."""
  b=multibar.get(d.get('bar')) if type(d.get('bar')) is int else None; now=int(time.time())

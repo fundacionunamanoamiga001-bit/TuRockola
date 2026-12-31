@@ -1043,12 +1043,17 @@ class Handler(BaseHTTPRequestHandler):
   if p.startswith('/api/parques/'):
    with db() as c: result=parques.get(self,c,p,args)
    return self.send(*result)
+  if p=='/api/menu/photo':   # foto de un producto de la carta: pública, como la carta
+   v=(args.get('id') or [''])[0]
+   with db() as c: r=c.execute('SELECT f.data FROM pos_photos f JOIN pos_products x ON x.id=f.product WHERE x.id=? AND x.active=1',(int(v) if re.fullmatch(r'\d{1,9}',v) else 0,)).fetchone()
+   if not r: return self.send(404,{'error':'Sin imagen'})
+   raw=bytes(r['data']); return self.send(200,raw,'image/png' if raw[:4]==b'\x89PNG' else 'image/jpeg',cache='public, max-age=86400')
   if p=='/api/menu':
    with db() as c:
     d=self.device(c)
     if not d or not d['active'] or d['status']!='ok': return self.send(401,{'error':'Ingresa con tu número.'})
-    items=pos.menu(c); delivery=servicio.delivers(c)
-   return self.send(200,{'items':items,'delivery':delivery})
+    out={'items':pos.menu(c),**servicio.terms(c)}
+   return self.send(200,out)
   if p=='/api/my/deliveries':
    with db() as c:
     d=self.device(c)

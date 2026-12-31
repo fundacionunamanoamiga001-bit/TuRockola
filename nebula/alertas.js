@@ -32,7 +32,7 @@ function pintar(){if(!o)return;var nombre=(document.title||'').replace(/^🔔 \d
  t.append(el('span','','🔔'),el('b','',lista.length===1?'1 pedido nuevo':lista.length+' pedidos nuevos'),s,m);c.append(t);
  if(on&&!listo()){var z=el('button','alS','🔊 Toca aquí para que suenen los pedidos');z.type='button';z.onclick=function(){despertar();setTimeout(timbre,150)};c.append(z)}
  lista.forEach(function(p){var d=el('div','alI'),u=el('ul'),b=el('div','alB'),er=el('p','alE');er.setAttribute('role','alert');d.dataset.id=p.id;
-  d.append(el('h3','',(p.delivery?'🛵 ':'🍽️ ')+(p.name||'Cliente')+' · '+p.where),el('div','alW',['Pedido '+p.id,hace(p.created),p.delivery&&p.address,p.delivery&&p.contact&&'Tel. '+p.contact,p.note].filter(Boolean).join(' · ')));
+  d.append(el('h3','',(p.delivery?'🛵 ':'🍽️ ')+(p.name||'Cliente')+' · '+p.where),el('div','alW',['Pedido '+p.id,hace(p.created),p.delivery&&p.address,p.delivery&&p.contact&&'Tel. '+p.contact,p.note,p.remark&&'Observaciones: '+p.remark,p.pay&&'Paga con '+p.pay,p.fee&&'Domicilio '+plata(p.fee)].filter(Boolean).join(' · ')));
   p.items.forEach(function(i){var li=el('li');li.append(el('b','',i.qty+' ×'),el('span','',i.name));u.append(li)});d.append(u,el('div','alV','Total '+plata(p.total)));var falta=!p.delivery&&lugares.length>0&&!ubicar(p,d,er);
   [['✅ Aceptar','accept','ok'],['✔ Atendido','serve','done'],['Ya lo vi','seen','']].forEach(function(x){var k=el('button',x[2],x[0]);k.type='button';k.onclick=function(){hacer(p,x[1],d,er)};if(falta&&x[1]!=='seen'){k.disabled=true;k.dataset.falta='1'}b.append(k)});d.append(b,er);L.append(d)});
  c.append(L);caja.replaceChildren(c);L.scrollTop=y}

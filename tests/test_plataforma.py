@@ -80,13 +80,18 @@ def start(extra=None):
   except Exception: time.sleep(.1)
  raise RuntimeError('el servidor no arrancó')
 def stop(): SERVER.terminate(); SERVER.wait(10)
+def AUTO(on):
+ """En las pruebas los negocios nuevos nacen con domicilios autorizados y pagados; las del control lo apagan."""
+ c=sqlite3.connect(DATA+'/plataforma.db',timeout=15); c.execute('DROP TRIGGER IF EXISTS prueba_autorizado')
+ if on: c.execute("CREATE TRIGGER prueba_autorizado AFTER INSERT ON bars BEGIN INSERT OR REPLACE INTO courier_control(bar_id,authorized,pay,updated) VALUES(NEW.id,1,'pagado',0); END")
+ c.commit(); c.close()
 def setUpModule():
  global DATA,ENV,BASE,LOG,FAKE,SU
  DATA=tempfile.mkdtemp(); p=port(); f=port(); BASE='http://127.0.0.1:%d'%p; LOG=open(os.path.join(DATA,'log'),'w')
  FAKE=http.server.ThreadingHTTPServer(('127.0.0.1',f),Fake); threading.Thread(target=FAKE.serve_forever,daemon=True).start()
  ENV={**os.environ,'PYTHONDONTWRITEBYTECODE':'1','DB_PATH':DATA+'/rockola.db','PORT':str(p),'ADMIN_PASSWORD':'admin-prueba-1','SUPERADMIN_PASSWORD':'super-prueba-123','YOUTUBE_API_KEY':os.environ.get('YT_PRUEBA',''),'COOKIE_SECURE':'0','WELCOME_CREDITS':'0','PUBLIC_URL':'https://prueba.example','COMMERCIAL_HOST':'nebula.example',
   'YOUTUBE_API_URL':'http://127.0.0.1:%d/yt'%f,'NEQUI_CLIENT_ID':'cliente','NEQUI_CLIENT_SECRET':'secreto-nequi','NEQUI_API_KEY':'llave','NEQUI_COMMERCE_CODE':'NIT_1','NEQUI_WEBHOOK_SECRET':HOOK,'NEQUI_ENV':'produccion','NEQUI_API_URL':'http://127.0.0.1:%d/nequi'%f,'NEQUI_AUTH_URL':'http://127.0.0.1:%d/nequi/oauth2/token'%f,'WOMPI_PUBLIC_KEY':'pub_test_x','WOMPI_PRIVATE_KEY':'prv_test_x','WOMPI_INTEGRITY_SECRET':INTEGRITY,'WOMPI_EVENTS_SECRET':EVENTS,'WOMPI_API_URL':'http://127.0.0.1:%d'%f,'BREVO_API_KEY':'','MAIL_FROM':'','MAIL_API_URL':'http://127.0.0.1:%d/mail'%f}
- start(); SU=Person(); assert SU('/api/super/login',{'username':'superadmin','password':'super-prueba-123'})[0]==200
+ start(); AUTO(True); SU=Person(); assert SU('/api/super/login',{'username':'superadmin','password':'super-prueba-123'})[0]==200
 def tearDownModule(): stop(); FAKE.shutdown(); LOG.close(); shutil.rmtree(DATA,ignore_errors=True)
 def platform(): c=sqlite3.connect(DATA+'/plataforma.db',timeout=10); c.row_factory=sqlite3.Row; return c
 ADMIN_KEY,SUPER_KEY='admin-prueba-1','super-prueba-123'
@@ -401,7 +406,8 @@ class T(unittest.TestCase):
   units=lambda r: {x['name']:(x['units'],x['total']) for x in r['items'] if x['category']=='Pruebas 22'}; self.assertEqual(units(before),{}); want={'Cerveza 22':(5,25000),'Ron 22':(1,60000)}
   for q in ('period=dia','period=semana','period=mes','from=2020-01-01&to=2099-12-31'): r=ok(a(pa+'top?'+q)); self.assertEqual(units(r),want); self.assertEqual([x['units'] for x in r['items']],sorted((x['units'] for x in r['items']),reverse=True)); self.assertEqual(r['units'],sum(x['units'] for x in r['items']))
   self.assertEqual(ok(a(pa+'top?from=2020-01-01&to=2020-01-02'))['items'],[]); self.assertFalse(units(ok(b(pb+'top?period=mes')))); self.assertGreaterEqual(ok(a(pa+'top?period=dia'))['free'],10000)
-  # Domicilios: apagados al inicio; con dirección, sin mesa, cinco estados y su propia cuenta.
+  ok(a(pa+'delivery',{'on':False})); self.assertFalse(ok(a(A['base']+'/api/state'))['delivery'])
+  # Domicilios: el negocio los apaga y los enciende; con dirección, sin mesa, cinco estados y su propia cuenta.
   home={'address':'Calle 10 # 5-20','note':'Portón azul','phone':'3001112233'}; self.assertEqual(order([{'product':beer,'qty':1}],delivery=home)[0],409); h=Person(); self.assertEqual(h(A['base']+'/api/access',{'phone':'3105552202','name':'Leo Lejos','mesa':'','delivery':True})[0],400)
   ok(a(pa+'delivery',{'on':True})); self.assertEqual(h(A['base']+'/api/access',{'phone':'3105552202','name':'Leo Lejos','mesa':''})[0],400); ok(h(A['base']+'/api/access',{'phone':'3105552202','name':'Leo Lejos','mesa':'','delivery':True})); send=lambda n=1,**k: h(A['base']+'/api/menu/order',{'items':[{'product':beer,'qty':n}],'delivery':{**home,**k}})
   self.assertEqual(h(A['base']+'/api/menu/order',{'items':[{'product':beer,'qty':1}]})[0],400); self.assertEqual(send(address='x')[0],400); ok(send(2)); al=ok(a(pa+'alerts'))['items'][-1]; self.assertEqual((al['where'],al['address'],al['note'],al['contact'],al['total']),('Domicilio','Calle 10 # 5-20','Portón azul','3001112233',10000)); oid=al['id']
@@ -416,7 +422,7 @@ class T(unittest.TestCase):
   # Nadie más ve la dirección: ni otro cliente ni quien entra con ese número desde otro celular.
   self.assertEqual(mine(c),[]); z=Person(); ok(z(A['base']+'/api/access',{'phone':'3105552202','name':'x y','mesa':'','delivery':True})); self.assertEqual(mine(z)[0]['address'],''); self.assertEqual(mine()[0]['address'],'Calle 10 # 5-20'); w=Person(); ok(w(A['base']+'/api/access',{'phone':'3105552203','name':'Uno Fuera','mesa':'','delivery':True}))
   for path in ('/api/my/history','/api/my/table'): self.assertEqual(ok(w(A['base']+path))['orders'],[]); self.assertNotIn('Calle 10',json.dumps(ok(z(A['base']+path))))
-  self.assertFalse(ok(b(B['base']+'/api/state'))['delivery']); ok(a(pa+'delivery',{'on':False})); self.assertEqual(send()[0],409)
+  ok(a(pa+'delivery',{'on':False})); self.assertEqual(send()[0],409); self.assertTrue(ok(b(B['base']+'/api/state'))['delivery'])
   # Tres seguidos sin confirmar es el máximo, y la edición de perfil sigue abierta para todos.
   for who_,path in ((c,A['base']+'/api/perfil/cliente'),(e,A['base']+'/api/perfil/empleado'),(a,'/api/owner/perfil'),(SU,'/api/super/perfil')): self.assertIn('photo',ok(who_(path)))
  def test_06_mensajes_y_tiempo_real_separados(self):
@@ -1643,7 +1649,7 @@ class T(unittest.TestCase):
   ok=self.ok; X='/api/super/'; O='/api/owner/domiciliario'; P=DATA+'/plataforma.db'; import threading
   def bar(n):
    r=ok(SU(X+'onboard',{'name':'Bar Dom '+n,'plan':T.P['premium']['id'],'owner_name':'Dueña Dom '+n,'owner_email':'dom%s@c.co'%n})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-dom-2027','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-dom-2027'})); return a,'/bar/'+r['slug'],r['bar']
-  a,pa,ia=bar('Uno')
+  AUTO(False); self.addCleanup(AUTO,True); a,pa,ia=bar('Uno')
   # Al estrenar el módulo, los negocios que ya existían siguen pidiendo, sin inventarles un pago. Los que llegan después empiezan apagados.
   stop(); db=sqlite3.connect(P); db.execute('DROP TABLE IF EXISTS courier_control'); db.commit(); db.close(); start(); b,pb,ib=bar('Dos')
   row=lambda i:next(x for x in ok(SU(X+'domicilios_negocios'))['items'] if x['bar']==i); st=lambda i:(lambda x:(x['authorized'],x['pay_name'],x['can']))(row(i)); new=lambda o,n:o(O,{'key':'clave-dom-'+n,'address':'Carrera 9 # 1-20'}); put=lambda i,**v:SU(X+'domicilios_control',{'bar':i,**v}); num=lambda i:(lambda x:(x['total'],x['done'],x['open'],x['cancelled']))(row(i))
@@ -1671,7 +1677,7 @@ class T(unittest.TestCase):
    r=ok(SU(X+'onboard',{'name':'Bar Vista '+n,'plan':T.P['premium']['id'],'owner_name':'Dueña Vista '+n,'owner_email':'vista%s@c.co'%n})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-vista-27','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-vista-27'})); return a,'/bar/'+r['slug'],r['bar']
   a,pa,ia=bar('Uno'); b,pb,ib=bar('Dos'); V=pa+'/api/vista/'; add=lambda n,**e:ok(a(pa+'/api/pos/product',{'name':n,'category':'Cervezas','price':5000,'cost':2000,'stock':3,**e}))['id']; i=add('Cerveza Vista'); z=add('Ron Vista',price=60000,stock=0); ok(a(pa+'/api/pos/delivery',{'on':True}))
   # Es la misma página pública: solo se le agrega la protección, antes de todo lo demás.
-  public=ok(Person()(pa+'/cliente')); page=ok(a(pa+'/cliente?vista=1')); tag='<script src="/nebula/vista.js?v=1"></script>'; self.assertEqual((page.replace(tag,''),tag in public,ok(a(pa+'/cliente'))==public),(public,False,True)); self.assertLess(page.index(tag),page.index('</head>'))
+  public=ok(Person()(pa+'/cliente')); page=ok(a(pa+'/cliente?vista=1')); tag='<script src="/nebula/vista.js?v=2"></script>'; self.assertEqual((page.replace(tag,''),tag in public,ok(a(pa+'/cliente'))==public),(public,False,True)); self.assertLess(page.index(tag),page.index('</head>'))
   # La carta es la que ve un cliente, y cambia al momento.
   c=Person(); ok(c(pa+'/api/access',{'phone':'3004445566','name':'Cliente Vista','mesa':'4'})); same=lambda:(ok(a(V+'carta'))['items'],ok(a(V+'carta'))['delivery'])==((lambda m:(m['items'],m['delivery']))(ok(c(pa+'/api/menu')))); self.assertTrue(same()); ok(a(pa+'/api/pos/product',{'id':i,'name':'Cerveza Vista','category':'Cervezas','price':6500,'cost':2000})); self.assertTrue(same()); self.assertEqual([(x['name'],x['price'],x['soldout']) for x in ok(a(V+'carta'))['items']],[('Cerveza Vista',6500,0),('Ron Vista',60000,1)]); self.assertNotIn('cost',str(ok(a(V+'carta'))))
   # Probar un pedido usa las reglas reales y no deja rastro en la base.
@@ -1686,6 +1692,30 @@ class T(unittest.TestCase):
   ok(a(pa+'/api/pos/user',{'name':'Vis Mesa','email':'vismesa@c.co','role':'mesero','password':'segura-vis-1','force':False})); m=Person(); ok(m('/api/entrar',{'email':'vismesa@c.co','password':'segura-vis-1'}))
   for w in (b,c,m,Person()): self.assertEqual([w(pa+'/cliente?vista=1')[0],w(V+'carta')[0],w(V+'pedido',{'items':[{'product':i,'qty':1}],'mesa':'1'})[0]],[401]*3)
   ok(SU(X+'status',{'bar':ia,'status':'suspended'})); self.assertEqual((a(pa+'/cliente?vista=1')[0],a(V+'carta')[0]),(503,503))
+ def test_22zzzzzzzz_pide_desde_casa(self):
+  ok=self.ok; stop(); start(); X='/api/super/'; AUTO(False); self.addCleanup(AUTO,True)
+  def bar(n):
+   r=ok(SU(X+'onboard',{'name':'Bar Casa '+n,'plan':T.P['premium']['id'],'owner_name':'Dueña Casa '+n,'owner_email':'casa%s@c.co'%n})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-casa-27','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-casa-27'})); p='/bar/'+r['slug']; i=ok(a(p+'/api/pos/product',{'name':'Cerveza '+n,'category':'Cervezas','price':5000,'cost':2000,'stock':10}))['id']; return a,p,r['bar'],i
+  a,pa,ia,i=bar('Uno'); b,pb,ib,j=bar('Dos'); put=lambda x,**v:ok(SU(X+'domicilios_control',{'bar':x,**v})); on=lambda p:ok(Person()(p+'/api/state'))['delivery']; q=pa+'/api/pos/'; num=lambda x:next(y for y in ok(SU(X+'domicilios_negocios'))['items'] if y['bar']==x)['orders']
+  c=Person(); home={'address':'Calle 1 # 2-30','note':'Torre 2','phone':'3001234567','remark':'Bien fría','pay':'Nequi'}; ask=lambda p=pa,x=None,n=2,w=c,**e:w(p+'/api/menu/order',{'items':[{'product':x or i,'qty':n}],'delivery':{**home,**e}}); come=lambda p,w=c:w(p+'/api/access',{'phone':'3007778899','name':'Clara Casa','mesa':'','delivery':True})
+  # Encendido de fábrica en todos, pero sin autorización o sin pago nadie puede pedirle, ni saltándose la pantalla.
+  self.assertEqual((on(pa),on(pb),come(pa)[0]),(False,False,400)); put(ia,pay='pagado'); self.assertFalse(on(pa)); put(ia,authorized=True); self.assertEqual((on(pa),on(pb)),(True,False)); ok(come(pa)); self.assertEqual(come(pb)[0],400)
+  # Cada carta es la de su negocio; costo, medio de pago y observaciones.
+  m=ok(c(pa+'/api/menu')); self.assertEqual(([x['name'] for x in m['items']],m['fee'],'Nequi' in m['methods']),(['Cerveza Uno'],None,True)); ok(a(q+'delivery',{'fee':4000})); self.assertEqual(ok(c(pa+'/api/menu'))['fee'],4000)
+  self.assertEqual([a(q+'delivery',{'fee':v})[0] for v in (-1,'4000',True,999999)],[400]*4); self.assertEqual([ask(pay='Trueque')[0],ask(fee=1)[0],ask(address='x')[0]],[400,409,400]); self.assertEqual(ok(a(q+'orders'))['items'],[])
+  ok(ask(fee=4000)); o=ok(a(q+'orders'))['items'][0]; self.assertEqual((o['delivery'],o['total'],o['fee'],o['pay'],o['remark'],o['address'],o['run']),(1,14000,4000,'Nequi','Bien fría','Calle 1 # 2-30',None)); self.assertEqual(ok(b(pb+'/api/pos/orders'))['items'],[]); self.assertEqual(num(ia),{'asked':1,'taken':0,'waiting':1,'done':0,'cancelled':0}); self.assertEqual(num(ib)['asked'],0)
+  # Se acepta, cae a su cuenta con el domicilio y se pide el mensajero una sola vez.
+  C=q+'order_courier'; self.assertEqual(a(C,{'id':o['id'],'key':'casa-key-01'})[0],409); ok(a(q+'order',{'id':o['id'],'state':'preparing'})); acc=lambda:[(x['name'],x['balance']) for x in ok(a(q+'accounts'))['pending']]; self.assertEqual(acc(),[('Domicilio %d · Clara Casa'%o['id'],14000)]); self.assertEqual(b(pb+'/api/pos/order_courier',{'id':o['id'],'key':'casa-key-02'})[0],404)
+  r=[ok(a(C,{'id':o['id'],'key':'casa-key-1%d'%z}))['id'] for z in range(2)]; self.assertEqual(r[0],r[1]); P=sqlite3.connect(DATA+'/plataforma.db'); P.row_factory=sqlite3.Row; z=dict(P.execute('SELECT * FROM courier_requests WHERE id=?',(r[0],)).fetchone()); self.assertEqual((z['bar_id'],z['order_id'],z["to_address"],z['client'],z['contact']),(ia,o['id'],'Calle 1 # 2-30','Clara Casa','3001234567')); self.assertIn('Cobrar 14.000 pesos · Nequi',z['note']); self.assertIn('Bien fría',z['note'])
+  # Lo que marca el mensajero se ve en el pedido, para el negocio y para el cliente.
+  ok(b(pb+'/api/pos/user',{'name':'Casa Moto','full_name':'Casa Moto','email':'casamoto@c.co','role':'mensajero','password':'segura-casa-1','force':False})); w=Person(); ok(w('/api/entrar',{'email':'casamoto@c.co','password':'segura-casa-1'})); D=pb+'/api/pos/domiciliario'; st=lambda:(ok(c(pa+'/api/my/deliveries'))['items'][0]['state'],ok(a(q+'orders'))['items'][0]['run']['courier'])
+  self.assertEqual(st(),('preparacion','')); ok(w(D,{'id':r[0],'do':'accept'})); self.assertEqual(st(),('preparacion','Casa Moto')); ok(w(D,{'id':r[0],'do':'picked'})); ok(w(D,{'id':r[0],'do':'onway'})); self.assertEqual(st()[0],'camino'); ok(w(D,{'id':r[0],'do':'finish'})); self.assertEqual(st()[0],'entregado'); self.assertEqual((num(ia)['done'],acc()[0][1]),(1,14000)); self.assertEqual(ok(c(pa+'/api/my/deliveries'))['items'][0]['total'],14000)
+  # Cancelar un aceptado: devuelve inventario, quita el domicilio de la cuenta y retira la solicitud al mensajero.
+  ok(ask()); o=ok(a(q+'orders'))['items'][0]; ok(a(q+'order',{'id':o['id'],'state':'preparing'})); s=ok(a(C,{'id':o['id'],'key':'casa-key-20'}))['id']; ok(a(q+'order',{'id':o['id'],'state':'cancelled'})); self.assertEqual(P.execute('SELECT status FROM courier_requests WHERE id=?',(s,)).fetchone()[0],'cancelado'); self.assertEqual(sum(x[1] for x in acc()),14000); self.assertEqual(next(x['stock'] for x in ok(a(q+'products'))['items'] if x['id']==i),8); self.assertEqual(num(ia)['cancelled'],1)
+  # Foto de la carta: solo la de un producto activo de ese negocio.
+  self.assertEqual([Person()(pa+'/api/menu/photo?id='+v)[0] for v in (str(i),'x','999')],[404]*3); f=sqlite3.connect(DATA+'/bares/%d/rockola.db'%ia,timeout=15); f.execute('INSERT INTO pos_photos(product,data) VALUES(?,?)',(i,b'\x89PNGfoto')); f.commit(); self.assertEqual(Person()(pa+'/api/menu/photo?id=%d'%i,raw=True)[1],b'\x89PNGfoto'); self.assertEqual(Person()(pb+'/api/menu/photo?id=%d'%j)[0],404); f.execute('UPDATE pos_products SET active=0 WHERE id=?',(i,)); f.commit(); self.assertEqual(Person()(pa+'/api/menu/photo?id=%d'%i)[0],404); f.execute('UPDATE pos_products SET active=1 WHERE id=?',(i,)); f.commit(); f.close()
+  # Apagar en el Control Central rige de inmediato y conserva lo pedido; volver a encender lo deja igual. Lo apagado por el negocio no revive al reiniciar.
+  put(ia,pay='vencido'); self.assertEqual((on(pa),ask()[0]),(False,409)); r=ok(a(q+'orders')); self.assertTrue(r['blocked']); self.assertEqual((len(r['items']),num(ia)['asked']),(2,2)); put(ia,pay='pagado'); put(ia,authorized=True); self.assertTrue(on(pa)); ok(a(q+'delivery',{'on':False})); stop(); start(); self.assertFalse(on(pa))
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})

@@ -8,7 +8,7 @@ from multibar import Stop
 ROLE='mensajero'
 OPEN=('pendiente','aceptado','camino'); MOST=20   # solicitudes abiertas a la vez por bar
 # Datos que se agregaron después. «picked» es cuándo recogió el pedido; «declined», quién dijo que no podía.
-EXTRA=(('client',"TEXT NOT NULL DEFAULT ''"),('to_address',"TEXT NOT NULL DEFAULT ''"),('contact',"TEXT NOT NULL DEFAULT ''"),('to_lat','REAL'),('to_lng','REAL'),('from_lat','REAL'),('from_lng','REAL'),('assigned','INTEGER'),('picked','INTEGER'),('declined',"TEXT NOT NULL DEFAULT ''"),('notified','INTEGER NOT NULL DEFAULT 0'),('notices','INTEGER NOT NULL DEFAULT 0'))
+EXTRA=(('client',"TEXT NOT NULL DEFAULT ''"),('to_address',"TEXT NOT NULL DEFAULT ''"),('contact',"TEXT NOT NULL DEFAULT ''"),('to_lat','REAL'),('to_lng','REAL'),('from_lat','REAL'),('from_lng','REAL'),('assigned','INTEGER'),('picked','INTEGER'),('declined',"TEXT NOT NULL DEFAULT ''"),('notified','INTEGER NOT NULL DEFAULT 0'),('notices','INTEGER NOT NULL DEFAULT 0'),('order_id','INTEGER NOT NULL DEFAULT 0'))
 TRY={'every':(2,1,60),'times':(10,0,100)}   # reintentos: cada cuántos minutos y cuántas veces (valor inicial, mínimo, máximo)
 NEW='NEBULA CLUB – NUEVA SOLICITUD DE DOMICILIO'; TAKEN='DOMICILIO YA ASIGNADO'
 # Lo que hace el mensajero, en orden: acción -> desde, hasta
@@ -31,6 +31,7 @@ def setup():
   have={r['name'] for r in c.execute('PRAGMA table_info(courier_requests)')}
   for k,kind in EXTRA:
    if k not in have: c.execute('ALTER TABLE courier_requests ADD COLUMN %s %s'%(k,kind))
+  c.execute("CREATE UNIQUE INDEX IF NOT EXISTS courier_order ON courier_requests(bar_id,order_id) WHERE order_id!=0 AND status IN ('pendiente','aceptado','camino')")   # un pedido no pide dos mensajeros a la vez
 
 def log(c,rid,actor,action): c.execute('INSERT INTO courier_log(request,actor,action,created) VALUES(?,?,?,?)',(rid,actor[:60],action,int(time.time())))
 def number(v):
@@ -77,14 +78,14 @@ def ask(owner,d):
  try: lat,lng,_=geo.spot(d)
  except geo.Stop as e: raise Stop(str(e))
  with cuentas.bar_db(bar['id']) as c: site=geo.site(c)
- now=int(time.time())
+ now=int(time.time()); order=number(d['order']) if d.get('order') else 0   # pedido del POS al que pertenece
  with multibar.platform() as c:
   c.execute('BEGIN IMMEDIATE')
   old=c.execute('SELECT id FROM courier_requests WHERE bar_id=? AND key=?',(bar['id'],key)).fetchone()
   if old: return {'ok':True,'id':old['id']}
   despachos.allowed(c,bar['id'])   # otra vez, ya con la base tomada: apagarlo rige de inmediato
   if c.execute("SELECT COUNT(*) FROM courier_requests WHERE bar_id=? AND status IN ('pendiente','aceptado','camino')",(bar['id'],)).fetchone()[0]>=MOST: raise Stop('Ya tienes %d solicitudes abiertas. Cancela o espera a que termine una.'%MOST,409)
-  rid=c.execute('INSERT INTO courier_requests(bar_id,key,bar_name,address,city,note,asked_by,created,client,to_address,contact,to_lat,to_lng,from_lat,from_lng) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(bar['id'],key,bar['name'],site['address'],site['city'],multibar.clean(d.get('note'),200),owner['name'],now,client,address,phone,lat,lng,site['lat'],site['lng'])).lastrowid
+  rid=c.execute('INSERT INTO courier_requests(bar_id,key,bar_name,address,city,note,asked_by,created,client,to_address,contact,to_lat,to_lng,from_lat,from_lng,order_id,notified) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(bar['id'],key,bar['name'],site['address'],site['city'],multibar.clean(d.get('note'),200),owner['name'],now,client,address,phone,lat,lng,site['lat'],site['lng'],order,now)).lastrowid
   log(c,rid,owner['name'],'Solicitó domiciliario')
  offer(rid); return {'ok':True,'id':rid,'couriers':len(roster())}
 
@@ -185,7 +186,7 @@ def act(user,name,d):
   at=step_of(r)
   if do=='release':
    if at not in ('asignado','aceptado','recogido','camino'): raise Stop('Este domicilio está %s.'%NAMES[at].lower(),409)
-   c.execute("UPDATE courier_requests SET status='pendiente',courier_bar=0,courier_id=0,courier_name='',assigned=NULL,accepted=NULL,picked=NULL,onway=NULL,declined=?,notified=0,notices=0 WHERE id=?",(name[:60],rid)); c.execute('INSERT OR IGNORE INTO courier_rejects VALUES(?,?,?,?)',(rid,*me,now)); log(c,rid,name,'No puede hacerlo')
+   c.execute("UPDATE courier_requests SET status='pendiente',courier_bar=0,courier_id=0,courier_name='',assigned=NULL,accepted=NULL,picked=NULL,onway=NULL,declined=?,notified=?,notices=0 WHERE id=?",(name[:60],now,rid)); c.execute('INSERT OR IGNORE INTO courier_rejects VALUES(?,?,?,?)',(rid,*me,now)); log(c,rid,name,'No puede hacerlo')
   elif do not in STEPS: raise Stop('Acción no válida.')
   else:
    since,to=STEPS[do]

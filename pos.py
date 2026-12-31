@@ -371,13 +371,15 @@ def sync_order(c,oid,user=ADMIN,force=False):
    if not p: missing.append('%d × %s'%(x['qty'],x['name'])); continue
    found.append({'product':p['id'],'qty':x['qty']})
    if o['origin']=='carta' and type(x.get('price')) is int: prices[p['id']]=x['price']
-  if found: add_items(c,user,servicio.delivery_account(c,user,o) if o['delivery'] else table_account(c,user,o['mesa']),found,force,oid,prices)
+  if found:
+   sid=servicio.delivery_account(c,user,o) if o['delivery'] else table_account(c,user,o['mesa']); add_items(c,user,sid,found,force,oid,prices)
+   if o['delivery'] and o['fee']: c.execute("INSERT INTO pos_items(sale,product,name,qty,price,cost,order_id,actor,created) VALUES(?,0,'Costo del domicilio',1,?,0,?,?,?)",(sid,o['fee'],oid,user['name'],int(time.time())))
   c.execute('UPDATE orders SET posted=1,unpriced=? WHERE id=?',(', '.join(missing),oid))
   log(c,user,'Pedido a la cuenta','Pedido %d · %s'%(oid,servicio.where(o)))
  elif o['status']=='rejected' and o['posted']:
   for x in rows(c,'SELECT i.*,s.status FROM pos_items i JOIN pos_sales s ON s.id=i.sale WHERE i.order_id=? AND i.qty>0',oid):
    if x['status']!='open': raise Stop('Ese pedido ya se cobró: anula o devuelve la venta.',409)
-   c.execute('UPDATE pos_items SET qty=0 WHERE id=?',(x['id'],)); stock(c,user,x['product'],x['qty'],'pedido cancelado','pedido %d'%oid)
+   c.execute('UPDATE pos_items SET qty=0 WHERE id=?',(x['id'],)); x['product'] and stock(c,user,x['product'],x['qty'],'pedido cancelado','pedido %d'%oid)
    not_below_paid(c,x['sale'])
   log(c,user,'Pedido cancelado','Pedido %d'%oid)
 
@@ -388,14 +390,14 @@ def busy(c,mesa):
 
 # ---- carta del cliente ----
 def menu(c):
- return rows(c,'SELECT id,name,category,price,CASE WHEN '+servicio.SOLD_OUT+' THEN 1 ELSE 0 END AS soldout FROM pos_products WHERE active=1 ORDER BY category,name')
+ return rows(c,'SELECT id,name,category,price,photo,CASE WHEN '+servicio.SOLD_OUT+' THEN 1 ELSE 0 END AS soldout FROM pos_products WHERE active=1 ORDER BY category,name')
 
 def client_order(c,phone,mesa,items,delivery=None,device=0):
  if not isinstance(items,list) or not 1<=len(items)<=30: raise Stop('Elige al menos un producto.')
- address=note=contact=''
+ address=note=contact=pay=remark=''; cost=0
  if delivery is not None:
   if not servicio.delivers(c): raise Stop('Este bar no está recibiendo domicilios ahora.',409)
-  mesa=''; address,note,contact=servicio.address_of(delivery)
+  mesa=''; address,note,contact=servicio.address_of(delivery); cost,pay,remark=servicio.extras(c,delivery)
   if val(c,"SELECT COUNT(*) FROM orders WHERE delivery=1 AND phone=? AND status='pending'",phone)>=3: raise Stop('Ya tienes domicilios esperando confirmación.',429)
  elif val(c,"SELECT COUNT(*) FROM orders WHERE mesa=? AND delivery=0 AND status='pending'",mesa)>=3: raise Stop('Tu mesa ya tiene pedidos esperando confirmación.',429)
  out=[]
@@ -404,8 +406,8 @@ def client_order(c,phone,mesa,items,delivery=None,device=0):
   p=product(c,x.get('product')); qty=number(x.get('qty'),'Cantidad',1,99)
   if p['soldout'] or (p['track'] and p['stock']<qty): raise Stop('%s está agotado o no alcanza.'%p['name'],409)
   out.append({'name':p['name'],'qty':qty,'product':p['id'],'price':p['price']})
- c.execute("INSERT INTO orders(mesa,items,status,origin,phone,created,delivery,address,note,contact,device) VALUES(?,?,'pending','carta',?,?,?,?,?,?,?)",(mesa,json.dumps(out,ensure_ascii=False),phone,int(time.time()),0 if delivery is None else 1,address,note,contact,device))
- return sum(x['qty']*x['price'] for x in out)
+ c.execute("INSERT INTO orders(mesa,items,status,origin,phone,created,delivery,address,note,contact,device,fee,pay,remark) VALUES(?,?,'pending','carta',?,?,?,?,?,?,?,?,?,?)",(mesa,json.dumps(out,ensure_ascii=False),phone,int(time.time()),0 if delivery is None else 1,address,note,contact,device,cost,pay,remark))
+ return sum(x['qty']*x['price'] for x in out)+cost
 
 # ---- caja ----
 def cash_summary(c,box):
@@ -601,12 +603,12 @@ def read(c,user,what,q):
   need(user,'cobrar','mesas','reportes','anular')
   return detail(c,ident(int(q.get('id','0')) if q.get('id','0').isdigit() else 0),finance)
  if what=='orders':
-  need(user,'pedidos')
+  need(user,'pedidos'); live=servicio.track(c)
   data=rows(c,"SELECT o.*,u.name FROM orders o LEFT JOIN customers u ON u.phone=o.phone WHERE o.created>? OR o.status IN ('pending','accepted') ORDER BY o.id DESC LIMIT 100",int(time.time())-86400)
   for o in servicio.priced(c,data):
    o.pop('phone',None); o.pop('device',None)
-   if o['delivery']: import geo; o['geo']=geo.of_order(c,o['id']); o['state']=servicio.state_of(o); o['sale']=(one(c,"SELECT s.id FROM pos_items i JOIN pos_sales s ON s.id=i.sale WHERE i.order_id=? AND i.qty>0 AND s.status='open'",o['id']) or {'id':0})['id']
-  return {'items':data,'delivery':setting(c,'domicilios')=='1',**servicio.link()}
+   if o['delivery']: import geo; o['run']=live.get(o['id']); o['geo']=geo.of_order(c,o['id']); o['state']=servicio.state_of(o); o['sale']=(one(c,"SELECT s.id FROM pos_items i JOIN pos_sales s ON s.id=i.sale WHERE i.order_id=? AND i.qty>0 AND s.status='open'",o['id']) or {'id':0})['id']
+  return {'items':data,'delivery':setting(c,'domicilios')=='1','blocked':servicio.blocked(),'fee':servicio.fee(c),**servicio.link()}
  if what=='inventory':
   need(user,'inventario')
   only=int(q['product']) if q.get('product','').isdigit() else 0
@@ -877,6 +879,7 @@ def write(c,user,action,d,admin_password):
   c.execute('INSERT INTO pos_returns(sale,item,qty,amount,cost,reason,actor,created) VALUES(?,?,?,?,?,?,?,?)',(s['id'],item['id'],qty,amount,qty*item['cost'],reason,user['name'],now))
   if amount: c.execute('INSERT INTO pos_payments(sale,method,amount,cash,actor,created) VALUES(?,?,?,?,?,?)',(s['id'],method,-amount,box,user['name'],now))
   stock(c,user,item['product'],qty,'devolución','cuenta %d'%s['id']); log(c,user,'Devolución','%d × %s · $%d · %s'%(qty,item['name'],amount,reason)); return {'ok':True,'amount':amount}
+ if action=='order_courier': need(user,'pedidos'); return servicio.send_courier(c,user,d)
  if action=='order':
   need(user,'pedidos'); o=one(c,'SELECT * FROM orders WHERE id=?',ident(d.get('id'))); state=d.get('state')
   if not o: raise Stop('Pedido no encontrado.',404)
@@ -885,6 +888,9 @@ def write(c,user,action,d,admin_password):
   if not change: raise Stop('Estado no válido.')
   if state=='cancelled' and o['status']!='pending': need(user,'anular')
   c.execute('UPDATE orders SET status=?,stage=?,accepted=COALESCE(accepted,?),closed=? WHERE id=?',(change[0],change[1],None if state=='cancelled' else now,now if state in ('delivered','cancelled') else None,o['id']))
+  if state=='cancelled' and o['delivery']:
+   run=servicio.runs().get(o['id'])
+   if run and run['step'] not in ('cancelado','entregado'): courier(mensajeros.withdraw,{'bar_id':multibar.current_id(),'name':user['name']},{'id':run['id']})
   sync_order(c,o['id'],user,force); log(c,user,'Cambió pedido','Pedido %d · %s'%(o['id'],state)); return ok
  if action=='cash_open':
   need(user,'caja')

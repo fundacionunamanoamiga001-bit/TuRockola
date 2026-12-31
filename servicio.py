@@ -24,7 +24,12 @@ def setup(c):
  c.execute('''CREATE TABLE IF NOT EXISTS fiados(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,phone TEXT NOT NULL DEFAULT '',note TEXT NOT NULL DEFAULT '',active INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL)''')
  c.execute('CREATE INDEX IF NOT EXISTS pos_sales_fiado ON pos_sales(fiado) WHERE fiado>0')
  c.execute("CREATE INDEX IF NOT EXISTS orders_open ON orders(status) WHERE status IN ('pending','accepted')")
- c.execute("INSERT OR IGNORE INTO settings VALUES('domicilios','0')")
+ columns('orders',(('fee',whole),('pay',"TEXT NOT NULL DEFAULT ''"),('remark',"TEXT NOT NULL DEFAULT ''")))
+ c.execute("INSERT OR IGNORE INTO settings VALUES('domicilio_valor','')")   # vacío: el negocio todavía no dijo cuánto cobra
+ # Una sola vez: los domicilios quedan listos en todos los negocios, menos en el que los haya apagado a propósito. Quién puede recibirlos lo decide el Control Central.
+ if not pos.one(c,"SELECT 1 FROM settings WHERE key='domicilios_todos'"):
+  last=pos.one(c,"SELECT action FROM pos_log WHERE action IN ('Activó domicilios','Desactivó domicilios') ORDER BY id DESC LIMIT 1")
+  c.execute("INSERT OR REPLACE INTO settings VALUES('domicilios',?)",('0' if last and last['action']=='Desactivó domicilios' else '1',)); c.execute("INSERT INTO settings VALUES('domicilios_todos','1')")
  # Los empleados que ya eran administradores reciben el permiso nuevo una sola vez.
  if c.execute("INSERT OR IGNORE INTO settings VALUES('perm_fiados','1')").rowcount:
   for u in pos.rows(c,"SELECT id,perms FROM pos_users WHERE role='administrador'"):
@@ -44,7 +49,45 @@ def back(c,user,p):
  if c.execute('UPDATE pos_products SET soldout=0 WHERE id=? AND soldout=1',(p['id'],)).rowcount: pos.log(c,user,'Reactivó producto',p['name'])
 
 # ---------- domicilios ----------
-def delivers(c): return pos.setting(c,'domicilios')=='1' and 'orders' not in multibar.disabled(multibar.get(multibar.current_id()))
+def blocked():
+ """Por qué el Control Central no deja que este negocio reciba domicilios, o vacío."""
+ import despachos
+ return despachos.blocked(multibar.current_id())
+def delivers(c): return pos.setting(c,'domicilios')=='1' and 'orders' not in multibar.disabled(multibar.get(multibar.current_id())) and not blocked()
+def fee(c):
+ v=pos.setting(c,'domicilio_valor'); return int(v) if v else None
+def terms(c): return {'delivery':delivers(c),'fee':fee(c),'methods':pos.methods(c)}
+def extras(c,d):
+ """Lo que el cliente elige al confirmar: medio de pago y observaciones. El costo lo pone el negocio, nunca el celular."""
+ pay=str(d.get('pay') or ''); cost=fee(c)
+ if pay and pay not in pos.methods(c): raise pos.Stop('Elige un medio de pago de la lista.')
+ if 'fee' in d and d['fee']!=cost: raise pos.Stop('El costo del domicilio cambió. Revisa el total y confirma otra vez.',409)
+ return cost or 0,pay,pos.words(d.get('remark'),160)
+# ---- entrega con los mensajeros de NEBULA ----
+def runs(bar_id=None):
+ """Último servicio de mensajería de cada pedido de este negocio."""
+ import mensajeros
+ with multibar.platform() as c: return {r['order_id']:{'id':r['id'],'step':mensajeros.step_of(r),'state':mensajeros.NAMES[mensajeros.step_of(r)],'courier':r['courier_name']} for r in c.execute('SELECT * FROM courier_requests WHERE bar_id=? AND order_id!=0 AND created>? ORDER BY id',(multibar.current_id(),int(time.time())-7*86400))}
+def track(c):
+ """Lo que marca el mensajero se ve en el pedido: va en camino o entregado. La cuenta sigue abierta hasta cobrarla."""
+ live=runs(); now=int(time.time())
+ for oid,r in live.items():
+  if r['step'] in ('camino','entregado') and c.execute("UPDATE orders SET stage='onway' WHERE id=? AND delivery=1 AND status='accepted' AND stage!='onway'",(oid,)).rowcount: pos.log(c,{'name':r['courier'] or 'Mensajero'},'Cambió pedido','Pedido %d · onway'%oid)
+  if r['step']=='entregado' and c.execute("UPDATE orders SET status='served',stage='',closed=? WHERE id=? AND delivery=1 AND status='accepted'",(now,oid)).rowcount: pos.log(c,{'name':r['courier'] or 'Mensajero'},'Cambió pedido','Pedido %d · delivered'%oid)
+ return live
+def send_courier(c,user,d):
+ """Pide un mensajero para un pedido ya aceptado, con los datos que dejó el cliente."""
+ import geo, mensajeros
+ o=pos.one(c,'SELECT * FROM orders WHERE id=?',pos.ident(d.get('id')))
+ if not o or not o['delivery']: raise pos.Stop('Pedido no encontrado.',404)
+ if o['status']!='accepted': raise pos.Stop('Primero acepta el pedido.',409)
+ old=runs().get(o['id'])
+ if old and old['step'] not in ('cancelado','entregado'): return {'ok':True,'id':old['id']}
+ if pos.one(c,"SELECT 1 FROM geo_entregas WHERE order_id=? AND status!='cancelado'",o['id']): raise pos.Stop('Ese pedido ya tiene un mensajero de tu negocio en Geolocalización.',409)
+ who=pos.one(c,'SELECT name FROM customers WHERE phone=?',o['phone']); sale=pos.one(c,"SELECT s.id FROM pos_items i JOIN pos_sales s ON s.id=i.sale WHERE i.order_id=? AND i.qty>0 AND s.status='open'",o['id']); due=pos.totals(c,sale['id'])['balance'] if sale else 0; place=geo.of_order(c,o['id']) or {}
+ note=' · '.join(x for x in ('Pedido %d'%o['id'],'Cobrar %s pesos%s'%(format(due,',').replace(',','.'),' · '+o['pay'] if o['pay'] else '') if due>0 else 'Ya está pagado' if not sale else '',o['note'],o['remark']) if x)
+ try: return mensajeros.ask({'bar_id':multibar.current_id(),'name':user['name']},{'key':'pedido-%d-%d'%(o['id'],old['id'] if old else 0),'order':o['id'],'address':o['address'],'client':who['name'] if who else '','phone':o['contact'] or '+'+str(o['phone']),'note':note,**{k:place[k] for k in ('lat','lng') if k in place}})
+ except multibar.Stop as e: raise pos.Stop(str(e),e.status)
 def address_of(d):
  address=pos.words(d.get('address'),120); note=pos.words(d.get('note'),160)
  if len(address)<6: raise pos.Stop('Escribe la dirección completa para el domicilio.')
@@ -61,10 +104,10 @@ def delivery_account(c,user,o):
  sid=pos.new_account(c,user,''); c.execute('UPDATE pos_sales SET title=? WHERE id=?',(('Domicilio %d · %s'%(o['id'],who['name'] if who else 'cliente'))[:60],sid)); return sid
 def mine(c,device,limit=20):
  """Domicilios del cliente. La dirección solo se muestra en el celular desde el que se pidió o a quien entró con contraseña."""
- locked=pos.one(c,'SELECT clave FROM customers WHERE phone=?',device['phone']); safe=bool(locked and locked['clave']); out=[]
+ track(c); locked=pos.one(c,'SELECT clave FROM customers WHERE phone=?',device['phone']); safe=bool(locked and locked['clave']); out=[]
  for o in priced(c,pos.rows(c,'SELECT * FROM orders WHERE delivery=1 AND phone=? ORDER BY id DESC LIMIT %d'%limit,device['phone'])):
   show=safe or o['device']==device['id']
-  out.append({'id':o['id'],'state':state_of(o),'items':o['items'],'total':o['total'],'created':o['created'],'accepted':o['accepted'],'closed':o['closed'],'address':o['address'] if show else '','note':o['note'] if show else ''})
+  out.append({'id':o['id'],'state':state_of(o),'items':o['items'],'total':o['total'],'fee':o['fee'],'pay':o['pay'],'created':o['created'],'accepted':o['accepted'],'closed':o['closed'],'address':o['address'] if show else '','note':o['note'] if show else ''})
  return out
 def live(c,phone):
  """Estado del último domicilio en curso, para mostrarlo en el inicio del cliente."""
@@ -83,7 +126,7 @@ def priced(c,data):
  prices={r['name'].lower():r['price'] for r in c.execute('SELECT name,price FROM pos_products WHERE active=1')}
  for o in data:
   if isinstance(o['items'],str): o['items']=json.loads(o['items'])
-  o['where']=where(o); o['total']=sum(x['qty']*(x.get('price') if type(x.get('price')) is int else prices.get(x['name'].lower(),0)) for x in o['items'])
+  o['where']=where(o); o['total']=sum(x['qty']*(x.get('price') if type(x.get('price')) is int else prices.get(x['name'].lower(),0)) for x in o['items'])+(o.get('fee') or 0)
  return data
 def account_of(c,o):
  """La cuenta abierta del cliente de un pedido: la que tiene sus pedidos anteriores o, si no hay, la de la mesa del pedido."""
@@ -92,7 +135,7 @@ def account_of(c,o):
  return {'sale':s['id'],'mesa':s['mesa'],'place':pos.label(s['mesa']),'balance':pos.totals(c,s['id'])['balance']} if s else None
 def alerts(c):
  """Pedidos de clientes que nadie ha revisado. Viven en la base: cerrar la página o reiniciar no los borra."""
- data=priced(c,pos.rows(c,"SELECT o.id,o.mesa,o.items,o.origin,o.created,o.delivery,o.address,o.note,o.contact,o.phone,u.name FROM orders o LEFT JOIN customers u ON u.phone=o.phone WHERE o.status='pending' AND o.seen=0 AND o.origin IN ('carta','tanda') ORDER BY o.id LIMIT 50"))
+ data=priced(c,pos.rows(c,"SELECT o.id,o.mesa,o.items,o.origin,o.created,o.delivery,o.address,o.note,o.contact,o.fee,o.pay,o.remark,o.phone,u.name FROM orders o LEFT JOIN customers u ON u.phone=o.phone WHERE o.status='pending' AND o.seen=0 AND o.origin IN ('carta','tanda') ORDER BY o.id LIMIT 50"))
  for o in data: o['account']=None if o['delivery'] else account_of(c,o)
  for o in data: del o['phone']
  spots=[{k:p[k] for k in ('key','kind','name','state','balance')} for p in pos.board(c)] if any(not o['delivery'] for o in data) else []
@@ -181,6 +224,10 @@ def write(c,user,action,d):
   c.execute('UPDATE pos_products SET soldout=? WHERE id=?',(1 if on else 0,p['id'])); pos.log(c,user,'Marcó agotado' if on else 'Reactivó producto',p['name']); return {'ok':True}
  if action=='delivery':
   if user['role']!='administrador': raise pos.Stop('Solo el administrador activa los domicilios.',403)
+  if 'fee' in d:
+   v=d['fee']
+   if v is not None and (type(v) is not int or not 0<=v<=200000): raise pos.Stop('Escribe el costo del domicilio en pesos, sin puntos.')
+   c.execute("INSERT OR REPLACE INTO settings VALUES('domicilio_valor',?)",('' if v is None else str(v),)); pos.log(c,user,'Cambió el costo del domicilio','por confirmar' if v is None else '$%d'%v); return {'ok':True}
   c.execute("UPDATE settings SET value=? WHERE key='domicilios'",('1' if on else '0',)); pos.log(c,user,'Activó domicilios' if on else 'Desactivó domicilios'); return {'ok':True}
  pos.need(user,'fiados')
  if action=='fiado_client':
