@@ -11,7 +11,7 @@ MAIN=('super','admin'); MOVABLE=('propietario','administrador','empleado','vende
 COURIER=mensajeros.ROLE; TYPES={**{k:KINDS[k] for k in MOVABLE},COURIER:'Mensajero'}
 def type_of(kind,role=''): return TYPES[COURIER] if kind=='empleado' and role==COURIER else KINDS[kind]
 # Cada acceso de la pantalla principal deja pasar solo a su tipo de cuenta.
-DOORS={'bar':('ADMINISTRAR MI BAR',('propietario','administrador','admin')),'equipo':('EMPLEADOS',('empleado','vendedor')),'maestra':('Súper administrador',('super',))}
+DOORS={'bar':('MI NEGOCIO',('propietario','administrador','admin')),'equipo':('EMPLEADOS',('empleado','vendedor')),'maestra':('Súper administrador',('super',))}
 WRONG='Correo o contraseña incorrectos.'; WAIT='Demasiados intentos. Espera quince minutos o pide que desbloqueen tu cuenta.'
 MIN=10; TRIES=8; WINDOW=900
 

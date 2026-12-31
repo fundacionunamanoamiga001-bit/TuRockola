@@ -78,7 +78,7 @@ Si alguien pide borrar sus datos: las solicitudes comerciales se borran en **Sol
 ## Gestión general de usuarios
 En **Resumen** toca **GESTIÓN GENERAL DE USUARIOS**. Ahí están todas las cuentas: súper administrador, administradores, propietarios, empleados y vendedores.
 
-- La portada tiene tres accesos (**ADMINISTRAR MI BAR**, **EMPLEADOS** y **CLIENTES**) y, abajo en gris, **Súper administrador**. Cada uno deja pasar solo a su tipo de cuenta.
+- La portada tiene tres accesos (**MI NEGOCIO**, **EMPLEADOS** y **CLIENTES**) y, abajo en gris, **Súper administrador**. Cada uno deja pasar solo a su tipo de cuenta.
 - Todos entran en `/entrar` con su correo y su contraseña, sin códigos ni enlaces. Cualquier otra página de acceso también sirve: NEBULA lleva a cada quien a su panel.
 - Un correo es de una sola cuenta. Las cuentas antiguas sin correo entran con su usuario hasta que les asignes uno; búscalas con el filtro **Sin correo o con correo repetido**.
 - En **Administrar** cambias datos, correo, permisos, tipo y bar; generas o asignas contraseñas; pides que la cambien al entrar; cierras sesiones; desbloqueas, desactivas o eliminas.

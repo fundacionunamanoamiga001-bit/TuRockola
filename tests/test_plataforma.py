@@ -560,7 +560,7 @@ class T(unittest.TestCase):
  # ---- página comercial ----
  def test_20_pagina_y_dominio(self):
   html=self.ok(Person()('/nebula-club')); self.assertIn('NEBULA CLUB',html); self.assertIn('"monthly": 60000',html); self.assertNotIn('welcomeMenu',html)
-  self.assertIn('Solicitar demostración',self.ok(Person()('/',host='nebula.example'))); self.assertIn('ADMINISTRAR MI BAR',self.ok(Person()('/'))); self.assertIn('welcomeMenu',self.ok(Person()('/cliente'))); self.assertIn('welcomeMenu',self.ok(Person()('/cliente',host='nebula.example')))
+  self.assertIn('Solicitar demostración',self.ok(Person()('/',host='nebula.example'))); self.assertIn('MI NEGOCIO',self.ok(Person()('/'))); self.assertIn('welcomeMenu',self.ok(Person()('/cliente'))); self.assertIn('welcomeMenu',self.ok(Person()('/cliente',host='nebula.example')))
   for f in ('logo-claro.svg','favicon.svg','montserrat.woff','cap-cliente.webp','cap-tv.webp','cap-portal.webp','cap-pos.webp','cap-juegos.webp'): self.assertEqual(Person()('/nebula/'+f,raw=True)[0],200,f)
   for f in ('../app.py','..%2fapp.py','app.py','x.svg'): self.assertEqual(Person()('/nebula/'+f,raw=True)[0],404,f)
  def test_20a_precios_internos(self):
@@ -936,7 +936,7 @@ class T(unittest.TestCase):
   self.assertEqual(last,429)
  def test_22h_pantalla_de_ingreso(self):
   ok=self.ok; stop(); start(); IN='/api/entrar'; X='/api/super/'; page=ok(Person()('/')); self.assertEqual(page,ok(Person()('/entrar')))
-  for text in ('Tu Bar en la Nube','ADMINISTRAR MI BAR','EMPLEADOS','CLIENTES','Súper administrador'): self.assertIn(text,page)
+  for text in ('Tu Bar en la Nube','MI NEGOCIO','EMPLEADOS','CLIENTES','Súper administrador'): self.assertIn(text,page)
   for text in ('CREAR NUEVA CUENTA','Crear cuenta','Olvid','Recuperar'): self.assertNotIn(text,page)
   other=ok(Person()('/cuenta')); self.assertIn('CREAR NUEVA CUENTA',other); self.assertIn('Olvidé mi contraseña',other); self.assertIn('cuenta.html',open(ROOT+'/Dockerfile').read())
   # Cada acceso deja pasar solo a su tipo de cuenta, y no revela nada sin la contraseña correcta.
@@ -950,7 +950,7 @@ class T(unittest.TestCase):
   ok(SU(X+'usuario_crear',{'kind':'empleado','name':'Eva Puerta','email':'eva@p.co','bar':1,'role':'mesero','password':'clave-eva-2026','force':True})); self.assertIn('change',ok(Person()(IN,{'email':'eva@p.co','password':'clave-eva-2026','door':'equipo'}))); e=Person(); self.assertEqual(ok(e(IN,{'email':'eva@p.co','password':'clave-eva-2026','new':'propia-eva-2026','door':'equipo'}))['url'],'/pos'); self.assertEqual(ok(e('/api/pos/me'))['user']['perms'],['ventas','pedidos','mesas'])
   # Clientes: solo bares activos, solo datos públicos, y quien ya entró llega directo.
   items=ok(Person()(IN+'/bares'))['items']; self.assertEqual({tuple(sorted(i)) for i in items},{('base','city','delivery','name')}); self.assertEqual(len(items),sum(b['status']=='active' for b in state()['bars'])); self.assertEqual(items[0]['base'],'')
-  c=Person(); ok(c('/api/access',{'name':'Cliente Portada','phone':'3017654321','mesa':'4'})); self.assertIn('welcomeMenu',ok(c('/'))); self.assertIn('ADMINISTRAR MI BAR',ok(c('/entrar')))
+  c=Person(); ok(c('/api/access',{'name':'Cliente Portada','phone':'3017654321','mesa':'4'})); self.assertIn('welcomeMenu',ok(c('/'))); self.assertIn('MI NEGOCIO',ok(c('/entrar')))
  def test_22i_categorias_del_pos(self):
   ok=self.ok; stop(); start(); a=Person(); ok(a('/api/login',{'password':ADMIN_KEY})); P='/api/pos/'; self.assertIn('categorias.py',open(ROOT+'/Dockerfile').read()); cats=lambda: {c['name']:c for c in ok(a(P+'categories'))['items']}; prod=lambda n: next(p for p in ok(a(P+'products'))['items'] if p['name']==n)
   self.assertIn('Nequi',ok(a(P+'me'))['methods']); first=cats(); self.assertIn('Cócteles',first); self.assertIn('Promociones',first)
@@ -987,7 +987,7 @@ class T(unittest.TestCase):
   sql('UPDATE subscriptions SET trial=1 WHERE bar_id=?',one); r=kill(one,'Baja Con Ventas'); self.assertEqual(r[0],409); self.assertIn('962',r[1]['error']); self.assertTrue(check(one)['cash_open'])
   ok(SU(X+'bar_restore',{'bar':one})); self.assertEqual(SU(X+'bar_restore',{'bar':one})[0],409); o1=Person(); ok(o1(IN,{'email':'v1@b.co','password':'segura-2027-y'})); self.assertEqual(next(p['stock'] for p in ok(o1(b1+'/api/pos/products'))['items'] if p['id']==pid),7); self.assertEqual(ok(o1(b1+'/api/pos/sales?period=dia'))['total'],10000)
   # El primer bar sostiene la plataforma: se archiva, no se elimina, y la portada sigue abriendo a sus clientes.
-  ok(arch(1,paying=True)); self.assertIn('ADMINISTRAR MI BAR',ok(c('/'))); self.assertEqual(kill(1,names()['NEBULA CLUB BAR']['name'] if 'NEBULA CLUB BAR' in names() else 'x')[0] in (400,409),True); ok(SU(X+'bar_restore',{'bar':1})); self.assertIn('welcomeMenu',ok(c('/')))
+  ok(arch(1,paying=True)); self.assertIn('MI NEGOCIO',ok(c('/'))); self.assertEqual(kill(1,names()['NEBULA CLUB BAR']['name'] if 'NEBULA CLUB BAR' in names() else 'x')[0] in (400,409),True); ok(SU(X+'bar_restore',{'bar':1})); self.assertIn('welcomeMenu',ok(c('/')))
   # Eliminación definitiva de un bar sin contabilidad.
   ok(SU(X+'status',{'bar':two,'active':False})); ok(arch(two)); self.assertEqual(check(two)['blockers'],[]); self.assertEqual([kill(two,'Otro nombre')[0],kill(two,'Baja Vacío',confirm=False)[0],kill(two,'Baja Vacío',auth='mala')[0],kill(two,'Baja Vacío',reason='')[0]],[400,400,403,400])
   folder=DATA; where=os.path.join(folder,'bares',str(two)); self.assertTrue(os.path.isdir(where)); r=ok(kill(two,'baja vacío')); copy=os.path.join(folder,'bajas',r['backup']); self.assertTrue(os.path.isfile(copy)); self.assertFalse(os.path.exists(where)); db=sqlite3.connect(copy); self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0],'ok'); db.close()
