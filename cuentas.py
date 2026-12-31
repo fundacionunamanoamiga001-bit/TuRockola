@@ -237,12 +237,12 @@ def add(kind,bar_id,v,hashed,force,by='Súper administrador'):
   with bar_db(bar_id) as c:
    sign=v['name'][:40]
    if sign.lower() in ('administrador','sistema') or any(r['name'].lower()==sign.lower() for r in c.execute('SELECT name FROM pos_users')): raise Stop('Ya hay un empleado con ese nombre en ese bar. Agrega un apellido.',409)
-   ref=c.execute('INSERT INTO pos_users(name,full_name,username,role,perms,pin,password,created,phone,email) VALUES(?,?,?,?,?,?,?,?,?,?)',(sign,v['name'],username_for(kind,v['email'],bar_id,c),role,json.dumps([p for p in pos.PERMS if p in perms]),'-'+secrets.token_hex(16),hashed,now,v['phone'],v['email'])).lastrowid
+   ref=c.execute('INSERT INTO pos_users(name,full_name,username,role,perms,pin,password,created,phone,email) VALUES(?,?,?,?,?,?,?,?,?,?)',(sign,v['name'],v.get('login') or username_for(kind,v['email'],bar_id,c),role,json.dumps([p for p in pos.PERMS if p in perms]),'-'+secrets.token_hex(16),hashed,now,v['phone'],v['email'])).lastrowid
    pos.log(c,{'name':by},'Creó empleado','%s · %s'%(sign,role))
  else:
   if kind=='propietario': perfiles.free_name(bar_id,v['name'])
   with multibar.platform() as c:
-   user=username_for(kind,v['email'],bar_id,c)
+   user=v.get('login') or username_for(kind,v['email'],bar_id,c)
    if kind=='administrador': ref=c.execute('INSERT INTO bar_admins(bar_id,name,username,password,created,phone,email) VALUES(?,?,?,?,?,?,?)',(bar_id,v['name'],user,hashed,now,v['phone'],v['email'])).lastrowid
    elif kind=='propietario':
     perms=v['perms'] if isinstance(v.get('perms'),list) else list(owners.PERMS)

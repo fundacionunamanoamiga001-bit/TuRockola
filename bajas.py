@@ -99,7 +99,7 @@ def remove(d):
    for x in ids: c.execute('DELETE FROM profile_photos WHERE kind=? AND ref=?',(kind,str(x)))
   c.execute('DELETE FROM catalog_prices WHERE bar_id=?',(b['id'],))   # la ficha general del producto queda; sus precios no
   for x in own: c.execute('DELETE FROM owner_tokens WHERE owner_id=?',(x,))
-  for table in ('owner_sessions','owners','bar_admins','registros','subscriptions'): c.execute('DELETE FROM %s WHERE bar_id=?'%table,(b['id'],))
+  for table in ('owner_sessions','owners','bar_admins','registros','subscriptions','inscripciones','inscripcion_enlaces'): c.execute('DELETE FROM %s WHERE bar_id=?'%table,(b['id'],))
   c.execute("DELETE FROM usuarios WHERE bar_id=? AND kind IN ('propietario','administrador','empleado')",(b['id'],))
   # Queda solo el nombre y el número, para que los pagos y el historial sigan diciendo de quién eran.
   c.execute("UPDATE bars SET slug=?,address='',city='',phone='',email='',welcome='',logo=NULL WHERE id=?",('eliminado-%d'%b['id'],b['id']))

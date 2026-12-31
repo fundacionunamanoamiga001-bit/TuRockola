@@ -2,7 +2,7 @@ import os, re, json, sqlite3, secrets, hashlib, hmac, time, urllib.request, urll
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from pathlib import Path
-import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia, mensajeros, geo
+import party, music, catalog, chat, pos, ruleta, clientes, parques, radio, multibar, owners, billing, sitio, vendedores, productos, perfiles, servicio, cuentas, bajas, rescate, edicion, botones, autorregistro, vigencia, mensajeros, geo, inscripciones
 ROOT=Path(__file__).resolve().parent
 DB=os.environ.get('DB_PATH',str(ROOT/'rockola.db'))
 KEY=os.environ.get('YOUTUBE_API_KEY','')
@@ -326,7 +326,7 @@ def init_bar(bar_id):
    counts=c.execute('SELECT (SELECT COUNT(*) FROM customers),(SELECT COUNT(*) FROM credits),(SELECT COALESCE(SUM(delta),0) FROM credits),(SELECT COUNT(*) FROM requests)').fetchone()
    print('Bar',bar_id,'| base:',multibar.path(),'| clientes: %d | movimientos: %d | créditos: %d | solicitudes: %d'%tuple(counts),flush=True)
 for _bar in multibar.all_bars(): init_bar(_bar['id'])
-mensajeros.setup(); cuentas.setup(); productos.start(); rescate.setup_platform(); edicion.setup(); autorregistro.setup(); autorregistro.start(); geo.start()
+mensajeros.setup(); cuentas.setup(); productos.start(); rescate.setup_platform(); edicion.setup(); autorregistro.setup(); autorregistro.start(); geo.start(); inscripciones.setup()
 def daily_backup():
  while True:
   try:
@@ -502,6 +502,7 @@ class Handler(BaseHTTPRequestHandler):
   u=urllib.parse.urlparse(self.path); p=u.path; multibar.enter(1); self.raw_page=False
   if p in ('/super','/super/manual','/super/comprobante') or p.startswith('/api/super/'): return self.super_area(method,p)
   if p in ('/entrar','/entrar/','/cuenta','/cuenta/') or p.startswith('/api/entrar'): return self.login_area(method,p)
+  if p.startswith('/unirse/') or p.startswith('/api/unirse'): return self.join_area(method,p)
   if p=='/favicon.ico': self.path=p='/nebula/favicon.svg'
   if p=='/salud': return self.send(200,{'ok':True}) if method=='GET' else self.send(405,{'error':'Solo GET'})
   if p=='/api/pagos/wompi': return self.wompi(method)
@@ -593,6 +594,19 @@ class Handler(BaseHTTPRequestHandler):
     cookies.append(multibar.cookie_name('session')+'='+tail%0)
   if a['kind']=='super': multibar.security_event('ingreso al control central','',self.ip())
   return self.send(200,{'ok':True,'url':url},cookie=cookies)
+ def join_area(self,method,p):
+  """Autorregistro de empleados: aquí solo se deja una solicitud. No abre sesión ni da acceso a ningún bar."""
+  self.raw_page=True
+  if method=='GET': return self.send(404,{'error':'No encontrado'}) if p.startswith('/api/') else self.send(200,(ROOT/'unirse.html').read_bytes(),'text/html; charset=utf-8')
+  if not self.headers.get('Content-Type','').startswith('application/json'): return self.send(415,{'error':'Se requiere JSON'})
+  d=self.body_json(4000)
+  if d is None: return self.send(400,{'error':'Solicitud inválida'})
+  try:
+   if p=='/api/unirse/enlace': return self.send(200,inscripciones.public(d.get('token')))
+   if p=='/api/unirse/estado': return self.send(200,inscripciones.follow(d))
+   if p=='/api/unirse': return self.send(200,inscripciones.apply(d,self.ip()))
+   return self.send(404,{'error':'No encontrado'})
+  except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
  def wompi(self,method):
   """Notificaciones de Wompi. No usa sesión: vale por su firma y por la consulta directa a Wompi."""
   if method!='POST': return self.send(405,{'error':'Solo POST'})
@@ -830,7 +844,7 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/super/comprobante' and ok: return self.receipt()
    if p in ('/super/manual','/super/comprobante'): return self.send_error_page(401,'Entra primero al Control Central.',p,'/super','Entrar')
    if not ok: return self.send(401,{'error':'Solo el superadministrador.','configured':multibar.configured(PASSWORD)})
-   if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),**vendedores.panel(),'leads':sitio.leads(),'registros':len(cuentas.requests()),'security':multibar.security_items(),'public_host':sitio.HOST})
+   if p=='/api/super/state': return self.send(200,{**multibar.overview(),'owners':owners.listing(),'owner_perms':owners.PERMS,'mail':owners.mail_ready(),**billing.panel(),**vendedores.panel(),'leads':sitio.leads(),'registros':len(cuentas.requests()),'inscripciones':inscripciones.waiting(),'security':multibar.security_items(),'public_host':sitio.HOST})
    if p=='/api/super/catalog': return self.send(200,productos.panel())
    if p=='/api/super/autorregistros': autorregistro.tick(); return self.send(200,autorregistro.listing())
    if p=='/api/super/autorregistro_logo':
@@ -841,6 +855,7 @@ class Handler(BaseHTTPRequestHandler):
     who=(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('bar') or [''])[0]
     try: return self.send(200,bajas.check(int(who) if re.fullmatch(r'\d{1,6}',who) else 0))
     except multibar.Stop as e: return self.send(e.status,{'error':str(e)})
+   if p=='/api/super/inscripciones': return self.send(200,inscripciones.listing())
    if p=='/api/super/usuarios': return self.send(200,{**cuentas.listing(),'changes':edicion.recent()})
    if p=='/api/super/ficha':
     q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query); whole=lambda k:int(q[k][0]) if re.fullmatch(r'\d{1,9}',(q.get(k) or [''])[0]) else -1
@@ -938,6 +953,7 @@ class Handler(BaseHTTPRequestHandler):
     if action=='usuario_eliminar' and d.get('confirm') is not True: raise multibar.Stop('Confirma que quieres eliminar la cuenta.')
     before=cuentas.get(str(d.get('kind')),cuentas.number(d.get('bar')),cuentas.number(d.get('ref'))) if action in edicion.ACTS and action!='usuario_crear' else None
     out=cuentas.manage(action,d,self.ip()); edicion.acted(action,d,out,before,self.ip()); return self.send(200,out)
+   if action.startswith('inscripcion_'): return self.send(200,inscripciones.manage(action,d,self.ip()))
    if action=='ficha_guardar':
     if edicion.sensitive(d): self.prove_super(d)
     return self.send(200,edicion.save(d,self.ip()))

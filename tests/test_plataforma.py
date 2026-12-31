@@ -1541,6 +1541,48 @@ class T(unittest.TestCase):
   ok(mv(e,'empleado',A['bar'],role='cajero')); self.assertEqual((find(e)['type'],find(e)['role'],find(e)['ref']),('Empleado','cajero',ref)); self.assertEqual(mv(e,'empleado',A['bar'],role='mesero')[0],400); ok(mv(e,'empleado',B['bar'],role='mesero')); self.assertEqual((find(e)['role'],find(e)['bar_id']),('cajero',B['bar']))
   ok(mv('moto@mens.co','mensajero',B['bar'])); u=find('moto@mens.co'); self.assertEqual((u['type'],u['bar_id']),('Mensajero',B['bar'])); o,x=enter('moto@mens.co'); self.assertEqual(ok(x)['url'],b+'/pos'); self.assertEqual(o(a+'/api/geo/entregas')[0],401)
   ok(mv('vendedor@mens.co','mensajero',A['bar'])); self.assertEqual(find('vendedor@mens.co')['type'],'Mensajero'); ok(mv('vendedor@mens.co','administrador',A['bar'])); self.assertEqual(find('vendedor@mens.co')['type'],'Administrador')
+ def test_22zzzz_autorregistro_empleados(self):
+  ok=self.ok; stop(); start(); X='/api/super/'; import threading; Y=[]; K='clave-inscrita-1'
+  for n in ('Uno','Dos'): Y.append(ok(SU(X+'onboard',{'name':'Bar Ins '+n,'plan':T.P['premium']['id'],'owner_name':'Dueña Ins '+n,'owner_email':'ins%s@c.co'%n})))
+  A,B=Y; a,b='/bar/'+A['slug'],'/bar/'+B['slug']; own=Person(); ok(own('/api/owner/reset',{'token':A['link'].split('=')[1],'password':'clave-duena-1','invite':True})); ok(own('/api/owner/login',{'login':A['username'],'password':'clave-duena-1'}))
+  box=lambda: ok(SU(X+'inscripciones')); row=lambda u: next(x for x in box()['items'] if x['username']==u); users=lambda: ok(SU(X+'usuarios'))['items']; find=lambda u: next((x for x in users() if x['username']==u),None)
+  # Solo el súper administrador: ni el dueño ni un visitante ven, generan ni aprueban.
+  for w in (own,Person()):
+   for q in ('','/bar/'+A['slug']): self.assertIn(w(q+X+'inscripciones')[0],(401,404))
+   for act in ('inscripcion_enlace','inscripcion_activar','inscripcion_aprobar','inscripcion_rechazar'): self.assertEqual(w(X+act,{'id':1,'name':'Intruso','type':'propietario','bar':A['bar'],'active':True})[0],401)
+  self.assertEqual(SU(X+'inscripcion_enlace',{'name':'x'})[0],400); one=ok(SU(X+'inscripcion_enlace',{'name':'Personal','bar':0}))['id']; two=ok(SU(X+'inscripcion_enlace',{'name':'Del Uno','bar':A['bar']}))['id']; L={l['id']:l for l in box()['links']}; self.assertIn('<svg',L[one]['qr']); self.assertTrue(L[one]['url'].endswith('/unirse/'+L[one]['token'])); self.assertNotEqual(L[one]['token'],L[two]['token']); t,t2=L[one]['token'],L[two]['token']
+  p=Person(); ok(p('/unirse/'+t)); r=ok(p('/api/unirse/enlace',{'token':t2})); self.assertEqual((r['bar'],[x[1] for x in r['types']]),('Bar Ins Uno',['Propietario','Administrador','Empleado','Vendedor','Mensajero']))
+  for bad in ('','x'*20,None,5,"' OR 1=1 --padding"): self.assertEqual(p('/api/unirse/enlace',{'token':bad})[0],404)
+  docs=[0]
+  def ask(user,kind='empleado',tk=t,**e):
+   docs[0]+=1; return p('/api/unirse',{'token':tk,'names':'Ana '+user.capitalize().rstrip('0123456789'),'surnames':"D'Ávila Núñez",'document':'10.%06d'%docs[0],'phone':'3001234567','email':'','username':user,'type':kind,'password':K,'confirm':K,**e})
+  for e in (dict(names='4'),dict(surnames=''),dict(document='12'),dict(phone=''),dict(email='malo'),dict(username='con espacio'),dict(password='corta',confirm='corta'),dict(confirm='otra-distinta-1'),dict(kind='super'),dict(kind='admin'),dict(kind='')): self.assertEqual(ask(e.pop('username','prueba'),**e)[0],400,e)
+  self.assertEqual(box()['items'],[])
+  # Pendiente: no hay cuenta ni acceso, y la contraseña no se guarda ni se muestra.
+  tick=ok(ask('insmesa','propietario',document='1.085.999.111',role='administrador',bar=B['bar'],perms=['caja'],status='aprobada'))['ticket']; x=row('insmesa'); self.assertEqual((x['status'],x['state'],x['document'],x['asked_name'],x['bar_id'],x['account']),('pendiente','Pendiente de aprobación','1085999111','Propietario',0,None)); self.assertNotIn('password',json.dumps(box())); self.assertIsNone(find('insmesa')); self.assertEqual(ok(SU(X+'state'))['inscripciones'],1)
+  raw=json.dumps([list(r) for r in sqlite3.connect(DATA+'/plataforma.db').execute('SELECT * FROM inscripciones')]); self.assertNotIn(K,raw); self.assertNotIn(tick,raw)
+  self.assertEqual(ok(p('/api/unirse/estado',{'ticket':tick}))['status'],'pendiente'); self.assertEqual(p('/api/unirse/estado',{'ticket':'otro'})[0],404)
+  tries=lambda u: [Person()(q+w,{k:u,'password':K})[0] for q,w,k in ((a,'/api/pos/login','username'),(a,'/api/login','username'),('','/api/owner/login','login'),('','/api/vendedor/login','username'))]
+  self.assertTrue(all(z in (400,401,403) for z in tries('insmesa')))
+  # Duplicados: documento, usuario y correo, pendientes o de cuentas que ya existen.
+  self.assertEqual([ask('otro1',document='1085999111')[0],ask('insmesa')[0],ask(A['username'])[0],ask('otro2',email='insuno@c.co')[0],ask('superadmin')[0]],[409]*5)
+  # El súper administrador define el tipo, el rol y el bar: pidió propietario y queda mesero.
+  i=x['id']; go=lambda i,**e: SU(X+'inscripcion_aprobar',{'id':i,'name':'Ana Mesa','username':'insmesa','type':'empleado','role':'mesero','bar':A['bar'],**e}); self.assertEqual([go(i,type='super')[0],go(i,role='jefe')[0],go(i,bar=0)[0],go(i,bar=99999)[0],go(i,username=A['username'])[0]],[400,400,404,404,409]); self.assertEqual(row('insmesa')['status'],'pendiente')
+  out=[]; th=[threading.Thread(target=lambda: out.append(go(i)[0])) for _ in range(4)]; [z.start() for z in th]; [z.join() for z in th]; self.assertEqual(sorted(out),[200,404,404,404]); u=find('insmesa'); self.assertEqual((u['kind'],u['role'],u['perms'],u['bar_id'],u['email']),('empleado','mesero',['ventas','pedidos','mesas'],A['bar'],'')); self.assertEqual(len([z for z in users() if z['username']=='insmesa']),1)
+  y=row('insmesa'); self.assertEqual((y['status'],y['account']['bar_name'],y['actor']),('aprobada','Bar Ins Uno','superadmin')); self.assertEqual(sqlite3.connect(DATA+'/plataforma.db').execute('SELECT password FROM inscripciones WHERE id=?',(i,)).fetchone()[0],'')
+  s=ok(p('/api/unirse/estado',{'ticket':tick})); self.assertEqual((s['status'],s['enter'],s['bar']),('aprobada',a+'/pos','Bar Ins Uno')); w=Person(); ok(w(a+'/api/pos/login',{'username':'insmesa','password':K})); ok(w(a+'/api/pos/accounts')); self.assertEqual((w(b+'/api/pos/accounts')[0],Person()(b+'/api/pos/login',{'username':'insmesa','password':K})[0]),(401,403))
+  self.assertEqual(w(a+'/api/pos/user',{'id':u['ref'],'name':'Ana Mesa','role':'administrador','perms':['caja']})[0],403); self.assertIn('insmesa',[z['username'] for z in ok(own(a+'/api/pos/users'))['items']]); self.assertEqual(ask('nuevo1',document='1085999111')[0],409)
+  # Desactivar y activar; y cada tipo entra solo por su puerta, con usuario o con correo.
+  k={'kind':u['kind'],'bar':u['bar_id'],'ref':u['ref']}; ok(SU(X+'usuario_estado',{**k,'active':False})); self.assertEqual((w(a+'/api/pos/accounts')[0],Person()(a+'/api/pos/login',{'username':'insmesa','password':K})[0],row('insmesa')['account']['active']),(401,403,False)); ok(SU(X+'usuario_estado',{**k,'active':True}))
+  for kind,url,q,key in (('propietario','/propietarios','/api/owner/login','login'),('administrador',a+'/admin',a+'/api/login','username'),('vendedor','/vendedores','/api/vendedor/login','username'),('mensajero',a+'/pos',a+'/api/pos/login','username')):
+   n='ins'+kind; mail=n+'@ins.co'; tk=ok(ask(n,'empleado',tk=t2,email=mail))['ticket']; self.assertEqual(row(n)['bar_id'],A['bar']); r=ok(go(row(n)['id'],name='Ana '+kind,username=n,type=kind,bar=A['bar'])); s=ok(p('/api/unirse/estado',{'ticket':tk})); self.assertEqual((s['enter'],s['active']),(url,True)); ok(Person()(q,{key:n,'password':K})); self.assertEqual(ok(Person()('/api/entrar',{'email':mail,'password':K}))['url'],url)
+  self.assertEqual((find('insmensajero')['type'],find('insmensajero')['perms']),('Mensajero',[]))
+  # Rechazo: queda en el historial, sin contraseña ni cuenta, y puede volver a pedirlo.
+  tk=ok(ask('insno',document='77007700'))['ticket']; ok(SU(X+'inscripcion_rechazar',{'id':row('insno')['id'],'reason':'No trabaja aquí'})); y=row('insno'); self.assertEqual((y['status'],y['reason'],y['account']),('rechazada','No trabaja aquí',None)); self.assertEqual((go(y['id'],username='insno')[0],ok(p('/api/unirse/estado',{'ticket':tk}))['status']),(404,'rechazada')); self.assertNotIn('No trabaja',json.dumps(ok(p('/api/unirse/estado',{'ticket':tk})))); ok(ask('insno',document='77007700'))
+  # Enlace desactivado: no recibe a nadie; al activarlo vuelve a servir. Cuenta eliminada: el documento queda libre.
+  ok(SU(X+'inscripcion_activar',{'id':one,'active':False})); self.assertEqual((p('/api/unirse/enlace',{'token':t})[0],ask('tarde')[0]),(404,404)); ok(SU(X+'inscripcion_activar',{'id':one,'active':True})); ok(ask('tarde'))
+  ok(SU(X+'usuario_eliminar',{**k,'confirm':True,'auth':SUPER_KEY})); self.assertEqual((row('insmesa')['status'],row('insmesa')['account']),('aprobada',None)); ok(ask('insmesa',document='1085999111'))
+  acts={r[0] for r in sqlite3.connect(DATA+'/plataforma.db').execute('SELECT action FROM audit')}; self.assertTrue({'Aprobó usuario por autorregistro','Rechazó usuario por autorregistro','Generó enlace de autorregistro de empleados'}<=acts)
  def test_23_limites_e_inyeccion(self):
   p=Person(); codes=[p('/api/owner/login',{'login':"x' OR 1=1 --",'password':'nada'})[0] for _ in range(12)]; self.assertEqual(codes[0],403); self.assertEqual(codes[-1],429); self.assertIn('demasiados intentos de propietario',[x['kind'] for x in state()['security']])
   self.ok(Person()("/bar/uno'--/api/state"),404); r=urllib.request.Request(BASE+'/api/owner/pay',b'plan=1',{'Content-Type':'application/x-www-form-urlencoded'})
