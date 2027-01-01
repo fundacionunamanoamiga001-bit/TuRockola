@@ -26,8 +26,12 @@ def off(bar_id):
  with multibar.platform() as c: return not rule(c,bar_id)['authorized']
 def module(bar_id):
  """Lo que muestra la casilla DOMICILIOS en la lista de módulos del Control Central."""
+ import cuentas
  with multibar.platform() as c: r=rule(c,bar_id)
- return {'on':bool(r['authorized']),'pay':r['pay']}
+ try:
+  with cuentas.bar_db(bar_id) as c: takes=(c.execute("SELECT value FROM settings WHERE key='domicilios'").fetchone() or ['1'])[0]=='1'   # el negocio puede pausarlos desde su POS
+ except sqlite3.Error: takes=False
+ return {'on':bool(r['authorized']),'pay':r['pay'],'paused':not takes,'live':not reason(r) and takes}
 def blocked(bar_id):
  with multibar.platform() as c: return reason(rule(c,bar_id))
 
@@ -59,7 +63,7 @@ def change(d):
  b=multibar.get(d.get('bar')) if type(d.get('bar')) is int else None; now=int(time.time())
  if not b: raise Stop('Negocio no encontrado.',404)
  with multibar.platform() as c:
-  c.execute('BEGIN IMMEDIATE'); r=rule(c,b['id']); was=r['authorized']
+  c.execute('BEGIN IMMEDIATE'); r=rule(c,b['id'])
   if 'pay' in d:
    if d['pay'] not in ('pagado','pendiente','vencido'): raise Stop('Elige el estado de pago.')
    if d['pay']!=r['pay']: multibar.audit(c,b['id'],'Cambió el pago de domicilios','%s → %s'%(PAY[r['pay']],PAY[d['pay']]))
@@ -70,7 +74,7 @@ def change(d):
    r['authorized']=1 if d['authorized'] else 0
   else: raise Stop('Acción no válida.')
   c.execute('INSERT OR REPLACE INTO courier_control(bar_id,authorized,pay,updated) VALUES(?,?,?,?)',(b['id'],r['authorized'],r['pay'],now))
- if r['authorized'] and not was:   # al encenderlo, el negocio queda recibiendo; después puede pausarlo desde su POS
+ if 'pay' not in d and d['authorized']:   # al encenderlo, el negocio queda recibiendo; después puede pausarlo desde su POS
   import cuentas
   with cuentas.bar_db(b['id']) as c: c.execute("INSERT OR REPLACE INTO settings VALUES('domicilios','1')")
  return {'ok':True}

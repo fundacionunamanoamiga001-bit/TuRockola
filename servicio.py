@@ -56,7 +56,7 @@ def blocked():
 def off():
  import despachos
  return despachos.off(multibar.current_id())
-def delivers(c): return pos.setting(c,'domicilios')=='1' and 'orders' not in multibar.disabled(multibar.get(multibar.current_id())) and not blocked()
+def delivers(c): return pos.setting(c,'domicilios')=='1' and not blocked()
 def fee(c):
  v=pos.setting(c,'domicilio_valor'); return int(v) if v else None
 def menu_open(): return multibar.menu_open(multibar.get(multibar.current_id()))
@@ -127,9 +127,9 @@ def link():
  """Enlace propio del bar que abre la carta: para compartir por WhatsApp, redes o en un código QR."""
  import owners, qr
  bar=multibar.get(multibar.current_id())
- if bar['status']!='active' or 'orders' in multibar.disabled(bar) or not bar['carta'] and blocked(): return {}
+ if bar['status']!='active' or not multibar.menu_open(bar) and blocked(): return {}
  url=owners.base_url()+('' if bar['id']==1 else '/bar/'+bar['slug'])+'/pedir'
- return {'menu':bool(bar['carta']),'link':url,'qr':qr.svg(url),'bar':bar['name']}
+ return {'menu':multibar.menu_open(bar),'link':url,'qr':qr.svg(url),'bar':bar['name']}
 def priced(c,data):
  prices={r['name'].lower():r['price'] for r in c.execute('SELECT name,price FROM pos_products WHERE active=1')}
  for o in data:

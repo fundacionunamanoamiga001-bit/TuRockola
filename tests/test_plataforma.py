@@ -1730,7 +1730,7 @@ class T(unittest.TestCase):
   # Apagado, guardar la configuración del bar no estropea nada: al encenderlo vuelve a funcionar.
   a,p,i=bars[0]; ok(put(i,authorized=False)); self.assertEqual([see(z) for z in bars],[no,no,yes]); ok(a(p+'/api/settings',{'delivery':False})); ok(a(p+'/api/pos/delivery',{'on':False})); ok(put(i,authorized=True)); self.assertEqual([see(z) for z in bars],[yes,no,yes])
   # Encendido, el negocio puede pausar y reanudar; un pago atrasado pausa sin desmarcar la casilla.
-  ok(a(p+'/api/pos/delivery',{'on':False})); self.assertEqual(see(bars[0])[:3],(True,False,True)); ok(a(p+'/api/pos/delivery',{'on':True})); ok(put(i,pay='vencido')); self.assertEqual((box(i),see(bars[0])[1]),({'on':True,'pay':'vencido'},False)); ok(put(i,pay='pagado'))
+  ok(a(p+'/api/pos/delivery',{'on':False})); self.assertEqual(see(bars[0])[:3],(True,False,True)); ok(a(p+'/api/pos/delivery',{'on':True})); ok(put(i,pay='vencido')); self.assertEqual((box(i),see(bars[0])[1]),({'on':True,'pay':'vencido','paused':False,'live':False},False)); ok(put(i,pay='pagado'))
   for w in (a,Person()): self.assertEqual(w(X+'domicilios_control',{'bar':bars[1][2],'authorized':True})[0],401)
   stop(); start(); self.assertEqual([see(z) for z in bars],[yes,no,yes])
  def test_22zzzzzzzz_permiso_de_carta(self):
@@ -1748,9 +1748,14 @@ class T(unittest.TestCase):
   full,table,house,none=(True,True,200,200,200),(True,False,200,200,409),(False,True,200,403,200),(False,False,403,403,409)
   self.assertEqual((see(A),see(B)),(table,table)); dom(A,True); self.assertEqual((see(A),see(B)),(full,table)); carta(A,False); self.assertEqual((see(A),see(B)),(house,table)); dom(A,False); self.assertEqual((see(A),see(B)),(none,table))
   # Lo demás sigue: atención, tanda, POS y productos. Tampoco toca los módulos.
-  a,p,i,_,c=A; ok(c(p+'/api/service',{'kind':'servicio'})); self.assertNotEqual(c(p+'/api/repeat',{})[0],403); self.assertEqual(len(ok(a(p+'/api/pos/products'))['items']),1); x=next(x for x in state()['bars'] if x['id']==i); self.assertEqual((x['off'],x['carta']),([],0)); self.assertNotIn('link',ok(a(p+'/api/pos/orders')))
+  a,p,i,_,c=A; ok(c(p+'/api/service',{'kind':'servicio'})); self.assertNotEqual(c(p+'/api/repeat',{})[0],403); self.assertEqual(len(ok(a(p+'/api/pos/products'))['items']),1); x=next(x for x in state()['bars'] if x['id']==i); self.assertEqual((x['off'],x['carta'],x['menu']),([],0,False)); self.assertNotIn('link',ok(a(p+'/api/pos/orders')))
   for w in (a,c,Person()): self.assertEqual(w(X+'carta',{'bar':i,'on':True})[0],401)
   self.assertEqual([SU(X+'carta',{'bar':i,'on':1})[0],SU(X+'carta',{'bar':99999,'on':True})[0]],[400,404]); stop(); start(); self.assertEqual((see(A),see(B)),(none,table)); carta(A,True); self.assertEqual(see(A),table)
+  # Los permisos mandan aunque «Carta y repetir tanda» esté apagado o el plan no lo tenga; apagar el módulo vuelve a ocultar la carta.
+  mod=lambda off:ok(SU(X+'modules',{'bar':i,'off':off})); eff=lambda:(lambda x:(x['menu'],x['delivery']['live']))(next(x for x in state()['bars'] if x['id']==i)); pub=lambda:Person()(p+'/api/carta')[0]
+  mod(['orders']); self.assertEqual((see(A),eff(),pub(),c(p+'/api/repeat',{})[0]),(none,(False,False),403,403)); carta(A,True); self.assertEqual((see(A),eff(),pub(),c(p+'/api/repeat',{})[0]),(table,(True,False),200,403)); dom(A,True); self.assertEqual((see(A),eff()),(full,(True,True))); carta(A,False); self.assertEqual((see(A),pub()),(house,403)); mod([]); self.assertEqual(see(A),house); carta(A,True)
+  ok(a(p+'/api/pos/delivery',{'on':False})); self.assertEqual(eff(),(True,False)); dom(A,True); self.assertEqual((see(A),eff()),(full,(True,True))); mod(['orders']); self.assertEqual(see(A),house); mod([])
+  q=Person()(p+'/api/carta')[1]; self.assertEqual([set(x) for x in q['items']],[{'id','name','category','price','photo','soldout'}]); self.assertEqual(see(B),table)
  def test_22zzzzzzzzz_centro_de_servicios(self):
   # Ninguna herramienta del portal queda por fuera ni repetida: cada una vive en una sola categoría.
   import re; page=self.ok(Person()('/propietarios')); parts=re.split(r'<div class="svcIn" id="svc-(\w+)" hidden>',page.split('<script>\nconst $=')[0]); S=dict(zip(parts[1::2],parts[2::2])); self.assertEqual(list(S),['negocio','carta','pedidos','domicilios','portal','operacion','cuenta'])

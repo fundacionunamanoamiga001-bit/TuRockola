@@ -5,7 +5,7 @@ import base64, contextlib, hashlib, hmac, html, json, os, re, secrets, sqlite3, 
 MODULES={'songs':'Solicitudes de canciones de clientes','games':'Juegos y ruleta','parques':'Parqués','solos':'Solos y solas',
  'services':'Pedir atención','orders':'Carta y repetir tanda','pos':'Punto de venta (POS)','tv':'Pantalla de televisión'}
 PATHS={'songs':('/api/request',),'games':('/api/party','/api/wheel'),'parques':('/parques','/api/parques'),'solos':('/api/chat',),
- 'services':('/api/service',),'orders':('/api/menu','/api/repeat'),'pos':('/pos','/api/pos'),'tv':('/tv','/api/tv')}
+ 'services':('/api/service',),'orders':('/api/repeat',),'pos':('/pos','/api/pos'),'tv':('/tv','/api/tv')}
 FIRST='nebula'
 MAIN_DB=''; _local=threading.local()
 
@@ -60,8 +60,8 @@ def plan_off(bar_id):
 def disabled(bar):
  off=set(switched_off(bar))|set(plan_off(bar['id'])); return [m for m in MODULES if m in off]
 def menu_open(bar):
- """Si los clientes pueden ver la carta: permiso del súper administrador y módulo encendido."""
- return bool(bar['carta']) and 'orders' not in disabled(bar)
+ """Si los clientes pueden ver la carta. 0: el súper administrador la ocultó; 2: la permitió, y eso manda; 1: no ha decidido y sigue a su módulo y su plan."""
+ return bar['carta']==2 or bar['carta']==1 and 'orders' not in disabled(bar)
 def module_off(bar,p):
  for m in disabled(bar):
   if any(p==x or p.startswith(x+'/') for x in PATHS[m]): return MODULES[m]
@@ -237,7 +237,7 @@ def overview():
   admins=[dict(r) for r in c.execute('SELECT id,bar_id,name,username,email,active FROM bar_admins ORDER BY id')]
   log=[dict(r) for r in c.execute('SELECT a.action,a.detail,a.created,b.name AS bar FROM audit a LEFT JOIN bars b ON b.id=a.bar_id ORDER BY a.id DESC LIMIT 40')]
  for b in all_bars():
-  b.pop('logo'); b['off']=switched_off(b); b['plan_off']=plan_off(b['id']); b['delivery']=despachos.module(b['id']); b['stats']=bar_stats(b['id']); b['admins']=[a for a in admins if a['bar_id']==b['id']]; bars.append(b)
+  b.pop('logo'); b['menu']=menu_open(b); b['off']=switched_off(b); b['plan_off']=plan_off(b['id']); b['delivery']=despachos.module(b['id']); b['stats']=bar_stats(b['id']); b['admins']=[a for a in admins if a['bar_id']==b['id']]; bars.append(b)
  everything=bars; bars=[b for b in bars if b['status']!='archived']   # los archivados no cuentan como establecimientos en operación
  total=lambda k:sum(b['stats'][k] for b in bars)
  return {'bars':everything,'modules':MODULES,'audit':log,'totals':{'bars':len(bars),'active':sum(b['status']=='active' for b in bars),'suspended':sum(b['status']!='active' for b in bars),'archived':len(everything)-len(bars),
@@ -265,10 +265,13 @@ def action(name,d,init_bar):
  elif name=='modules':
   if not isinstance(d.get('off'),list): raise Stop('Solicitud no válida.')
   off=[m for m in MODULES if m in d['off']]
-  with platform() as c: c.execute('UPDATE bars SET off=? WHERE id=?',(','.join(off),bar['id'])); audit(c,bar['id'],'Cambió los módulos','apagados: '+(', '.join(off) or 'ninguno'))
+  with platform() as c:
+   c.execute('UPDATE bars SET off=? WHERE id=?',(','.join(off),bar['id']))
+   if 'orders' in off and 'orders' not in switched_off(bar): c.execute('UPDATE bars SET carta=1 WHERE id=? AND carta=2',(bar['id'],))   # apagar el módulo también oculta la carta
+   audit(c,bar['id'],'Cambió los módulos','apagados: '+(', '.join(off) or 'ninguno'))
  elif name=='carta':
   if type(d.get('on')) is not bool: raise Stop('Solicitud no válida.')
-  with platform() as c: c.execute('UPDATE bars SET carta=? WHERE id=?',(int(d['on']),bar['id'])); audit(c,bar['id'],'Permitió ver la carta' if d['on'] else 'Ocultó la carta a los clientes','')
+  with platform() as c: c.execute('UPDATE bars SET carta=? WHERE id=?',(2 if d['on'] else 0,bar['id'])); audit(c,bar['id'],'Permitió ver la carta' if d['on'] else 'Ocultó la carta a los clientes','')
  elif name=='admin_create':
   who,user,password,mail=credentials(d,bar['id'])
   with platform() as c:

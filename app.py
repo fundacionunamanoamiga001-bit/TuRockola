@@ -1048,6 +1048,9 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c: r=c.execute('SELECT f.data FROM pos_photos f JOIN pos_products x ON x.id=f.product WHERE x.id=? AND x.active=1',(int(v) if re.fullmatch(r'\d{1,9}',v) else 0,)).fetchone()
    if not r: return self.send(404,{'error':'Sin imagen'})
    raw=bytes(r['data']); return self.send(200,raw,'image/png' if raw[:4]==b'\x89PNG' else 'image/jpeg',cache='public, max-age=86400')
+  if p=='/api/carta':   # VER CARTA sin registrarse: solo lectura
+   with db() as c: out={'items':pos.menu(c)} if servicio.menu_open() else None
+   return self.send(200,out) if out else self.send(403,{'error':servicio.NO_MENU})
   if p=='/api/menu':
    with db() as c:
     d=self.device(c)
