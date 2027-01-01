@@ -399,6 +399,7 @@ def client_order(c,phone,mesa,items,delivery=None,device=0):
   if not servicio.delivers(c): raise Stop('Este bar no está recibiendo domicilios ahora.',409)
   mesa=''; address,note,contact=servicio.address_of(delivery); cost,pay,remark=servicio.extras(c,delivery)
   if val(c,"SELECT COUNT(*) FROM orders WHERE delivery=1 AND phone=? AND status='pending'",phone)>=3: raise Stop('Ya tienes domicilios esperando confirmación.',429)
+ elif not servicio.menu_open(): raise Stop(servicio.NO_MENU,403)
  elif val(c,"SELECT COUNT(*) FROM orders WHERE mesa=? AND delivery=0 AND status='pending'",mesa)>=3: raise Stop('Tu mesa ya tiene pedidos esperando confirmación.',429)
  out=[]
  for x in items:

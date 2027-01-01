@@ -1052,6 +1052,8 @@ class Handler(BaseHTTPRequestHandler):
    with db() as c:
     d=self.device(c)
     if not d or not d['active'] or d['status']!='ok': return self.send(401,{'error':'Ingresa con tu número.'})
+    try: servicio.menu_needed(c)
+    except pos.Stop as e: return self.send(e.status,{'error':str(e)})
     out={'items':pos.menu(c),**servicio.terms(c)}
    return self.send(200,out)
   if p=='/api/my/deliveries':
@@ -1085,7 +1087,7 @@ class Handler(BaseHTTPRequestHandler):
      u=c.execute('SELECT name,blocked,mesa,off FROM customers WHERE phone=?',(d['phone'],)).fetchone(); ok=d['status']=='ok'
      me={'phone':d['phone'],'mesa':u['mesa'] if ok else '','name':u['name'] if ok else '','blocked':bool(u['blocked']) if ok else False,'status':d['status'],'ref':d['id'],'invites':c.execute("SELECT COUNT(*) FROM pq_invites i JOIN pq_rooms r ON r.id=i.room WHERE i.phone=? AND r.status='waiting'",(d['phone'],)).fetchone()[0],'off':clientes.off(u['off']),'credits':balance(c,d['phone']) if ok else None,'delivery':servicio.live(c,d['phone']) if ok else None,'song_note':clean(c.execute("SELECT id,title,note,note_at FROM requests WHERE phone=? AND note!='' AND note_at>? ORDER BY note_at DESC LIMIT 1",(d['phone'],int(time.time())-1800)).fetchone()) if ok else None}
     queue=music.marked(rows(c,"SELECT id,video,title,artist,thumb,mesa,genre,status FROM requests WHERE status IN ('queued','playing') ORDER BY status='playing' DESC,"+music.ORDER))
-    data={'delivery':servicio.delivers(c),'parques':parques.enabled(c),'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'tv_mode':setting(c,'tv_mode'),'tv_info':music.on(c,'tv_info'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
+    data={'carta':servicio.menu_open(),'delivery':servicio.delivers(c),'parques':parques.enabled(c),'party':party.flags(c),'me':me,'admin':admin,'room':setting(c,'room'),'approval':False,'autodj':music.on(c,'autodj'),'auto':radio.info(c),'show_next':music.on(c,'show_next'),'tv_mode':setting(c,'tv_mode'),'tv_info':music.on(c,'tv_info'),'cost':int(setting(c,'cost')),'current':setting(c,'current'),'paused':setting(c,'paused')=='1','requests':[r for r in queue if admin or r['status']!='pending'],'key_configured':bool(KEY)}
     if admin:
      data['delivery_off']=servicio.off(); me=args.get('equipo',[''])[0]
      if re.fullmatch(r'e[a-z0-9]{6,20}',me): sound_mark(me,args.get('suena')==['1'])

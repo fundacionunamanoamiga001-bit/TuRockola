@@ -1733,6 +1733,24 @@ class T(unittest.TestCase):
   ok(a(p+'/api/pos/delivery',{'on':False})); self.assertEqual(see(bars[0])[:3],(True,False,True)); ok(a(p+'/api/pos/delivery',{'on':True})); ok(put(i,pay='vencido')); self.assertEqual((box(i),see(bars[0])[1]),({'on':True,'pay':'vencido'},False)); ok(put(i,pay='pagado'))
   for w in (a,Person()): self.assertEqual(w(X+'domicilios_control',{'bar':bars[1][2],'authorized':True})[0],401)
   stop(); start(); self.assertEqual([see(z) for z in bars],[yes,no,yes])
+ def test_22zzzzzzzz_permiso_de_carta(self):
+  # PERMITIR VER CARTA y PERMITIR SOLICITAR DOMICILIOS: independientes entre sí y en cada negocio.
+  ok=self.ok; stop(); start(); X='/api/super/'; AUTO(False); self.addCleanup(AUTO,True); home={'delivery':{'address':'Calle 1 # 2-30','note':'','phone':''}}
+  def bar(n):
+   r=ok(SU(X+'onboard',{'name':'Bar Carta '+n,'plan':T.P['premium']['id'],'owner_name':'Dueña Carta '+n,'owner_email':'carta%s@c.co'%n})); a=Person(); ok(a('/api/owner/reset',{'token':r['link'].split('=')[1],'password':'clave-carta-27','invite':True})); ok(a('/api/owner/login',{'login':r['username'],'password':'clave-carta-27'})); p='/bar/'+r['slug']; i=ok(a(p+'/api/pos/product',{'name':'Agua','category':'Bebidas','price':3000,'cost':1000,'stock':90}))['id']; c=Person(); ok(c(p+'/api/access',{'phone':'3005550011','name':'Clara Carta','mesa':'2'})); return a,p,r['bar'],i,c
+  A,B=bar('Uno'),bar('Dos'); carta=lambda z,on:ok(SU(X+'carta',{'bar':z[2],'on':on})); dom=lambda z,on:ok(SU(X+'domicilios_control',{'bar':z[2],'authorized':on}))
+  def see(z):
+   a,p,_,i,c=z; s=ok(c(p+'/api/state')); m=c(p+'/api/menu'); order=lambda **e:c(p+'/api/menu/order',{'items':[{'product':i,'qty':1}],**e})[0]; r=(s['carta'],s['delivery'],m[0],order(),order(**home)); self.assertEqual(a(p+'/api/vista/carta')[0],m[0])
+   for o in ok(a(p+'/api/pos/orders'))['items']:
+    if o['status']=='pending': ok(a(p+'/api/pos/order',{'id':o['id'],'state':'cancelled'}))
+   return r
+  for z in (A,B): ok(SU(X+'domicilios_control',{'bar':z[2],'pay':'pagado'}))
+  full,table,house,none=(True,True,200,200,200),(True,False,200,200,409),(False,True,200,403,200),(False,False,403,403,409)
+  self.assertEqual((see(A),see(B)),(table,table)); dom(A,True); self.assertEqual((see(A),see(B)),(full,table)); carta(A,False); self.assertEqual((see(A),see(B)),(house,table)); dom(A,False); self.assertEqual((see(A),see(B)),(none,table))
+  # Lo demás sigue: atención, tanda, POS y productos. Tampoco toca los módulos.
+  a,p,i,_,c=A; ok(c(p+'/api/service',{'kind':'servicio'})); self.assertNotEqual(c(p+'/api/repeat',{})[0],403); self.assertEqual(len(ok(a(p+'/api/pos/products'))['items']),1); x=next(x for x in state()['bars'] if x['id']==i); self.assertEqual((x['off'],x['carta']),([],0)); self.assertNotIn('link',ok(a(p+'/api/pos/orders')))
+  for w in (a,c,Person()): self.assertEqual(w(X+'carta',{'bar':i,'on':True})[0],401)
+  self.assertEqual([SU(X+'carta',{'bar':i,'on':1})[0],SU(X+'carta',{'bar':99999,'on':True})[0]],[400,404]); stop(); start(); self.assertEqual((see(A),see(B)),(none,table)); carta(A,True); self.assertEqual(see(A),table)
  def test_22zzzzzzzzz_centro_de_servicios(self):
   # Ninguna herramienta del portal queda por fuera ni repetida: cada una vive en una sola categoría.
   import re; page=self.ok(Person()('/propietarios')); parts=re.split(r'<div class="svcIn" id="svc-(\w+)" hidden>',page.split('<script>\nconst $=')[0]); S=dict(zip(parts[1::2],parts[2::2])); self.assertEqual(list(S),['negocio','carta','pedidos','domicilios','portal','operacion','cuenta'])

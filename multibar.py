@@ -19,6 +19,7 @@ def init(main_db):
   CREATE TABLE IF NOT EXISTS super_sessions(token TEXT PRIMARY KEY,expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,bar_id INTEGER,action TEXT NOT NULL,detail TEXT NOT NULL,created INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS security_log(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,detail TEXT NOT NULL,ip TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL);''')
+  if 'carta' not in {r['name'] for r in c.execute('PRAGMA table_info(bars)')}: c.execute('ALTER TABLE bars ADD COLUMN carta INTEGER NOT NULL DEFAULT 1')   # PERMITIR VER CARTA
   c.execute("INSERT OR IGNORE INTO bars(id,slug,name,created) VALUES(1,?,'NEBULA CLUB BAR',?)",(FIRST,int(time.time())))
 
 def folder(): return os.path.dirname(os.path.abspath(MAIN_DB))
@@ -58,6 +59,9 @@ def plan_off(bar_id):
  return [m for m in MODULES if m not in r['modules'].split(',')] if r else []
 def disabled(bar):
  off=set(switched_off(bar))|set(plan_off(bar['id'])); return [m for m in MODULES if m in off]
+def menu_open(bar):
+ """Si los clientes pueden ver la carta: permiso del súper administrador y módulo encendido."""
+ return bool(bar['carta']) and 'orders' not in disabled(bar)
 def module_off(bar,p):
  for m in disabled(bar):
   if any(p==x or p.startswith(x+'/') for x in PATHS[m]): return MODULES[m]
@@ -262,6 +266,9 @@ def action(name,d,init_bar):
   if not isinstance(d.get('off'),list): raise Stop('Solicitud no válida.')
   off=[m for m in MODULES if m in d['off']]
   with platform() as c: c.execute('UPDATE bars SET off=? WHERE id=?',(','.join(off),bar['id'])); audit(c,bar['id'],'Cambió los módulos','apagados: '+(', '.join(off) or 'ninguno'))
+ elif name=='carta':
+  if type(d.get('on')) is not bool: raise Stop('Solicitud no válida.')
+  with platform() as c: c.execute('UPDATE bars SET carta=? WHERE id=?',(int(d['on']),bar['id'])); audit(c,bar['id'],'Permitió ver la carta' if d['on'] else 'Ocultó la carta a los clientes','')
  elif name=='admin_create':
   who,user,password,mail=credentials(d,bar['id'])
   with platform() as c:

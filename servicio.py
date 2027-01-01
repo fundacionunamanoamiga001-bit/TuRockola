@@ -59,7 +59,12 @@ def off():
 def delivers(c): return pos.setting(c,'domicilios')=='1' and 'orders' not in multibar.disabled(multibar.get(multibar.current_id())) and not blocked()
 def fee(c):
  v=pos.setting(c,'domicilio_valor'); return int(v) if v else None
-def terms(c): return {'delivery':delivers(c),'fee':fee(c),'methods':pos.methods(c)}
+def menu_open(): return multibar.menu_open(multibar.get(multibar.current_id()))
+NO_MENU='La carta de este establecimiento no está disponible.'
+def menu_needed(c):
+ """Sin carta, los productos solo se entregan para armar un domicilio."""
+ if not menu_open() and not delivers(c): raise pos.Stop(NO_MENU,403)
+def terms(c): return {'table':menu_open(),'delivery':delivers(c),'fee':fee(c),'methods':pos.methods(c)}
 def extras(c,d):
  """Lo que el cliente elige al confirmar: medio de pago y observaciones. El costo lo pone el negocio, nunca el celular."""
  pay=str(d.get('pay') or ''); cost=fee(c)
@@ -122,9 +127,9 @@ def link():
  """Enlace propio del bar que abre la carta: para compartir por WhatsApp, redes o en un código QR."""
  import owners, qr
  bar=multibar.get(multibar.current_id())
- if bar['status']!='active' or 'orders' in multibar.disabled(bar): return {}
+ if bar['status']!='active' or 'orders' in multibar.disabled(bar) or not bar['carta'] and blocked(): return {}
  url=owners.base_url()+('' if bar['id']==1 else '/bar/'+bar['slug'])+'/pedir'
- return {'link':url,'qr':qr.svg(url),'bar':bar['name']}
+ return {'menu':bool(bar['carta']),'link':url,'qr':qr.svg(url),'bar':bar['name']}
 def priced(c,data):
  prices={r['name'].lower():r['price'] for r in c.execute('SELECT name,price FROM pos_products WHERE active=1')}
  for o in data:
